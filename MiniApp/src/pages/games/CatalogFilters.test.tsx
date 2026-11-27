@@ -109,6 +109,43 @@ describe("catalog panel", () => {
     await act(async () => host.querySelector("dialog")!.dispatchEvent(new Event("cancel", { cancelable: true })));
     await click("Фильтры · 1"); expect(from().value).toBe("3"); expect(to().value).toBe("5");
   });
+  it.each(["Club", "Camp"] as const)("caps both %s bounds and previews the same open range that it applies", async mode => {
+    const playerCounts = Array.from({ length: 100 }, (_, i) => i + 1);
+    vi.mocked(api).mockImplementation(async url => url.includes("countOnly") ? { total: 1 }
+      : { ...result(), filters: { ...options, playerCounts } });
+    const key = mode.toLowerCase();
+    sessionStorage.setItem(filterStorageKey(key, mode), JSON.stringify({ fromPlayers: 75, toPlayers: 92 }));
+    await mount({ ...community, key, mode }); await click("Фильтры · 1");
+    const bound = (name: string) => host.querySelector<HTMLSelectElement>(`[aria-label="Игроков ${name}"]`)!;
+    const chooseLarge = (name: string) => changeField(`Игроков ${name}`, [...bound(name).options].find(o => o.text === "12+")!.value);
+    for (const [name, saved] of [["от", "75"], ["до", "92"]]) {
+      const field = bound(name);
+      expect(field.selectedOptions[0].text).toBe(saved);
+      expect(field.selectedOptions[0].disabled).toBe(true);
+      const labels = [...field.options].filter(o => !o.disabled).map(o => o.text);
+      expect(labels.filter(text => text !== "Любое")).toEqual([...playerCounts.slice(0, 12).map(String), "12+"]);
+    }
+    await changeField("Игроков до", "12");
+    expect(bound("от").value).toBe("12");
+    await tick();
+    expect(vi.mocked(api).mock.lastCall![0]).toContain("fromPlayers=12&toPlayers=12");
+    await chooseLarge("от");
+    expect(bound("до").selectedOptions[0].text).toBe("12+");
+    await changeField("Подбор по числу игроков", "best"); await tick();
+    const preview = new URLSearchParams(vi.mocked(api).mock.lastCall![0].split("?")[1]);
+    expect(Object.fromEntries(preview)).toMatchObject({ community: key, fromPlayers: "13", playerCountMode: "best", countOnly: "true" });
+    expect(preview.has("toPlayers")).toBe(false);
+    await click("Показать 1 игру", true); preview.delete("countOnly");
+    expect(listCalls().at(-1)![0]).toBe(`/catalog?${preview}`);
+    await click("Фильтры · 1");
+    expect(bound("от").selectedOptions[0].text).toBe("12+");
+    await selectPlayers("4", "12");
+    await chooseLarge("до");
+    await tick();
+    const opened = new URLSearchParams(vi.mocked(api).mock.lastCall![0].split("?")[1]);
+    expect(opened.get("fromPlayers")).toBe("4");
+    expect(opened.has("toPlayers")).toBe(false);
+  });
   it("keeps valid options on empty results and changes them when switching collections", async () => {
     vi.mocked(api).mockImplementation(async path => path.includes("community=other")
       ? { ...result(1), filters: { ...options, playerCounts: [2, 3] } } : result(0));

@@ -1,4 +1,4 @@
-import { maxQuickPlayerCount, playerFilterLabel, type FilterOptions, type Filters } from "../../app/catalogFilters";
+import { catalogPlayerChoices, largePartyLabel, largePartyMinimum, playerFilterLabel, type FilterOptions, type Filters } from "../../app/catalogFilters";
 
 export function ClubCatalogQuickFilters({ filters, options, change }: {
   filters: Filters; options?: FilterOptions; change: (next: Filters) => void;
@@ -7,8 +7,7 @@ export function ClubCatalogQuickFilters({ filters, options, change }: {
   const counts = options?.playerCounts ?? [];
   const { fromPlayers, toPlayers, importedBy } = filters;
   const hasPlayers = fromPlayers !== undefined || toPlayers !== undefined;
-  const exactCounts = counts.filter(count => count <= maxQuickPlayerCount);
-  const largePartyMinimum = maxQuickPlayerCount + 1;
+  const { exactCounts, hasLargeParty } = catalogPlayerChoices(counts);
   const largeParty = filters.playerCountMode === "supported" && fromPlayers === largePartyMinimum && toPlayers === undefined;
   const exact = filters.playerCountMode === "supported" && fromPlayers !== undefined && fromPlayers === toPlayers && exactCounts.includes(fromPlayers);
   const customRange = hasPlayers && !exact && !largeParty;
@@ -30,8 +29,7 @@ export function ClubCatalogQuickFilters({ filters, options, change }: {
         <option value="">Любое число</option>
         {customRange && <option value="range" disabled>{filters.playerCountMode === "best" ? "Лучше всего: " : ""}{playerFilterLabel(filters)}</option>}
         {exactCounts.map(count => <option key={count} value={count}>{count}</option>)}
-        {(largeParty || counts.some(count => count > maxQuickPlayerCount)) &&
-          <option value={largePartyMinimum}>{maxQuickPlayerCount}+</option>}
+        {(largeParty || hasLargeParty) && <option value={largePartyMinimum}>{largePartyLabel}</option>}
       </select>
     </label>
   </div>;

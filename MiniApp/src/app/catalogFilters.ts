@@ -8,12 +8,23 @@ export type Filters = { importedBy?: string; fromPlayers?: number; toPlayers?: n
 export type FilterOptions = CatalogResponse["filters"];
 export const emptyFilters = (): Filters => ({ playerCountMode: "supported", types: [], categories: [], ownership: "", availability: "", planning: "", providers: [], complexities: [], mechanics: [] });
 const validCount = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
-export const maxQuickPlayerCount = 12;
+export const largePartyMinimum = 13;
+export const largePartyLabel = `${largePartyMinimum - 1}+`;
+export function catalogPlayerChoices(counts: readonly number[], ...savedBounds: (number | undefined)[]) {
+  const exact = new Set<number>();
+  let hasLargeParty = false;
+  for (const count of [...counts, ...savedBounds]) {
+    if (!validCount(count)) continue;
+    if (count >= largePartyMinimum) hasLargeParty = true;
+    else exact.add(count);
+  }
+  return { exactCounts: [...exact].sort((a, b) => a - b), hasLargeParty };
+}
 export function playerFilterError(f: Pick<Filters, "fromPlayers" | "toPlayers">) {
   if (f.fromPlayers !== undefined && f.toPlayers !== undefined && f.fromPlayers > f.toPlayers) return "Число игроков «От» не должно быть больше «До».";
 }
 export function playerFilterLabel(f: Pick<Filters, "fromPlayers" | "toPlayers">) {
-  if (f.fromPlayers === maxQuickPlayerCount + 1 && f.toPlayers === undefined) return `${maxQuickPlayerCount}+`;
+  if (f.fromPlayers === largePartyMinimum && f.toPlayers === undefined) return largePartyLabel;
   if (f.fromPlayers !== undefined && f.toPlayers !== undefined) return f.fromPlayers === f.toPlayers ? String(f.fromPlayers) : `${f.fromPlayers}–${f.toPlayers}`;
   if (f.fromPlayers !== undefined) return `от ${f.fromPlayers}`;
   if (f.toPlayers !== undefined) return `до ${f.toPlayers}`;

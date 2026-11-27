@@ -3,7 +3,7 @@ import { DateInput } from "../../components/DateInput";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../../api/client";
 import type { Community, ComplexityInfo } from "../../api/types";
-import { availabilityLabels, catalogParams, emptyFilters, maxPublicationYear, minPublicationYear, normalizeFilters, ownershipLabels, planningLabels, showGames, yearFilterError, yearFilterLabel, playerFilterError, playerFilterLabel, type Filters, type FilterOptions } from "../../app/catalogFilters";
+import { availabilityLabels, catalogParams, catalogPlayerChoices, emptyFilters, largePartyLabel, largePartyMinimum, maxPublicationYear, minPublicationYear, normalizeFilters, ownershipLabels, planningLabels, showGames, yearFilterError, yearFilterLabel, playerFilterError, playerFilterLabel, type Filters, type FilterOptions } from "../../app/catalogFilters";
 import { toggleValue } from "../../app/catalogQuery";
 import { Field } from "../../components/Ui";
 import { BrowseSearch } from "../../components/BrowseSearch";
@@ -34,9 +34,17 @@ export function CatalogFilters({ community, applied, options, search, sort, onAp
   const yearError = yearFilterError(draft);
   const playerError = playerFilterError(draft);
   const filterError = yearError ?? playerError;
-  // Preserve explicit bounds if source updates remove that count from the catalog.
-  const playerCounts = [...new Set([...(options.playerCounts ?? []), normalized.fromPlayers, normalized.toPlayers]
-    .filter((count): count is number => count !== undefined))].sort((a, b) => a - b);
+  const { exactCounts, hasLargeParty } = catalogPlayerChoices(options.playerCounts ?? [], normalized.fromPlayers, normalized.toPlayers);
+  const hasCounts = hasLargeParty || exactCounts.length > 0;
+  function changePlayerBound(key: "fromPlayers" | "toPlayers", input: string) {
+    const value = input ? Number(input) : undefined;
+    const bounds = { fromPlayers: normalized.fromPlayers, toPlayers: normalized.toPlayers, [key]: value };
+    if (bounds.fromPlayers !== undefined && bounds.toPlayers !== undefined && bounds.fromPlayers > bounds.toPlayers) {
+      if (key === "toPlayers") bounds.fromPlayers = value;
+      else bounds.toPlayers = value === largePartyMinimum ? undefined : value;
+    }
+    setDraft({ ...draft, ...bounds });
+  }
   const params = catalogParams(community.key, community.mode, normalized, search, sort);
   const request = useMemo(() => ({ params, retry, filterError }), [params, retry, filterError]);
   useEffect(() => {
@@ -60,19 +68,21 @@ export function CatalogFilters({ community, applied, options, search, sort, onAp
           <label className="field catalog-player-mode"><span className="visually-hidden">Подбор по числу игроков</span><select aria-label="Подбор по числу игроков" value={normalized.playerCountMode} onChange={e => setDraft({ ...draft, playerCountMode: e.target.value === "best" ? "best" : "supported" })}>
             <option value="supported">Подходит для</option><option value="best">Лучше всего для</option>
           </select></label>
-          <div className="catalog-player-bounds">{(["fromPlayers", "toPlayers"] as const).map(key => <Field key={key} label={key === "fromPlayers" ? "От" : "До"}>
-            <select aria-label={key === "fromPlayers" ? "Игроков от" : "Игроков до"} value={normalized[key] ?? ""} disabled={!playerCounts.length}
-              aria-invalid={Boolean(playerError)} aria-describedby={playerError ? "catalog-filter-error" : undefined}
-              onChange={e => {
-                const value = e.target.value ? Number(e.target.value) : undefined;
-                setDraft({ ...draft, [key]: value,
-                  ...(key === "fromPlayers" && value !== undefined && normalized.toPlayers !== undefined && value > normalized.toPlayers ? { toPlayers: value } : {}),
-                  ...(key === "toPlayers" && value !== undefined && normalized.fromPlayers !== undefined && value < normalized.fromPlayers ? { fromPlayers: value } : {}) });
-              }}>
-              <option value="">{playerCounts.length ? "Любое" : "Нет данных"}</option>
-              {playerCounts.map(count => <option key={count} value={count}>{count}</option>)}
-            </select>
-          </Field>)}</div>
+          <div className="catalog-player-bounds">{(["fromPlayers", "toPlayers"] as const).map(key => {
+            const lower = key === "fromPlayers";
+            const bound = normalized[key];
+            const legacyBound = bound !== undefined && (lower ? bound > largePartyMinimum : bound >= largePartyMinimum);
+            return <Field key={key} label={lower ? "От" : "До"}>
+              <select aria-label={lower ? "Игроков от" : "Игроков до"} value={bound ?? ""} disabled={!hasCounts}
+                aria-invalid={Boolean(playerError)} aria-describedby={playerError ? "catalog-filter-error" : undefined}
+                onChange={e => changePlayerBound(key, e.target.value)}>
+                {(lower || !hasLargeParty) && <option value="">{hasCounts ? "Любое" : "Нет данных"}</option>}
+                {legacyBound && <option value={bound} disabled>{bound}</option>}
+                {exactCounts.map(count => <option key={count} value={count}>{count}</option>)}
+                {hasLargeParty && <option value={lower ? largePartyMinimum : ""}>{largePartyLabel}</option>}
+              </select>
+            </Field>;
+          })}</div>
         </FilterSection>
         <FilterSection title="Длительность" summary={normalized.maxDurationMinutes ? `До ${normalized.maxDurationMinutes} мин` : undefined}><Field label="Не дольше, минут"><input type="number" min="1" max="10080" value={normalized.maxDurationMinutes ?? ""} onChange={e => setDraft({ ...draft, maxDurationMinutes: e.target.value ? Number(e.target.value) : undefined })} /></Field></FilterSection>
         <FilterChoices title="Сложность" values={(options.complexities ?? []).map(x => ({ key: x.level, value: x.displayName, complexityInfo: x }))} selected={normalized.complexities} change={x => setDraft({ ...draft, complexities: toggleValue(normalized.complexities, x) })} />
