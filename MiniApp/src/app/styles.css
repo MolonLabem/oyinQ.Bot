@@ -291,6 +291,11 @@ a { color: var(--color-accent-ink); }.app-shell { min-height: 100vh; min-height:
 fieldset { min-width: 0; margin-inline: 0; }
 .datetime-field { padding: 0; border: 0; }
 .datetime-field legend { padding: 0; margin-bottom: 7px; }
+.calendar-input { position: relative; display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); min-height: var(--touch-target); min-width: 0; padding: 0 var(--space-3); border: var(--surface-border); border-radius: var(--radius-control); background: var(--surface); color: var(--text); font-variant-numeric: tabular-nums; }
+.calendar-input svg { width: 1.1rem; height: 1.1rem; color: var(--muted); flex: none; }
+.calendar-input input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.calendar-input:focus-within { outline: 2px solid var(--color-accent-ink); outline-offset: 2px; }
+.calendar-input:has(:disabled) { opacity: .65; }
 .datetime-controls { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, .65fr); gap: 8px; }
 .time-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 4px; }
 .time-controls select { padding-inline: 8px; font-variant-numeric: tabular-nums; }
@@ -481,6 +486,28 @@ body.game-picker-open { overflow: hidden; }.game-picker { position: relative; }.
 .admin-entity-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr)); gap: 14px; }
 .admin-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .admin-card-actions > button { flex: 1 1 auto; }
+.admin-community-summary { display: grid; grid-template-columns: 1fr auto; gap: var(--space-2); align-items: center; padding-bottom: var(--space-4); }
+.admin-community-summary h2 { margin: 0; font-size: var(--font-page); }
+.admin-community-summary p { grid-column: 1 / -1; margin: 0; color: var(--muted); }
+.admin-task-list { display: grid; border-block: var(--surface-border); margin-block: var(--space-4); }
+.admin-task-list button { display: flex; align-items: center; justify-content: space-between; min-height: var(--touch-target); padding: var(--space-3) var(--space-1); gap: var(--space-3); text-align: left; background: transparent; border: 0; box-shadow: none; border-radius: 0; }
+.admin-task-list button + button { border-top: var(--surface-border); }
+.admin-task-list button::after { content: ""; width: .5em; height: .5em; margin-inline-end: var(--space-2); border: solid var(--muted); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
+.admin-global-link { color: var(--color-accent-ink); }
+.admin-schedule-tabs { flex-wrap: wrap; padding-inline: 0; gap: 0; }
+.admin-schedule-tabs button { flex: 1 0 auto; padding-inline: var(--space-1); font-size: var(--font-small); }
+.admin-first-gathering { display: grid; gap: var(--space-2); }
+.admin-first-gathering h2, .admin-first-gathering p { margin: 0; }
+.admin-polls .content-section p, .proposal-comment { overflow-wrap: anywhere; white-space: pre-wrap; }
+.poll-totals { list-style: none; padding: 0; font-variant-numeric: tabular-nums; }
+.poll-totals li { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); padding-block: var(--space-2); }
+.proposal-time { display: grid; gap: var(--space-1); }
+.proposal-time > button { justify-self: end; }
+.proposal-editor h3, .proposal-editor p { margin: 0; }
+.proposal-time { container-type: inline-size; }
+@container (min-width: 17rem) {
+  .proposal-time .datetime-controls { grid-template-columns: minmax(0, 1fr) minmax(7.5rem, .85fr); }
+}
 .danger-actions { margin-top: 14px; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--danger) 30%, var(--separator)); }
 .danger-actions summary { min-height: 44px; padding: 11px 0; color: var(--danger); cursor: pointer; font-weight: 700; }
 .technical { margin-top: var(--space-3); padding-top: 10px; border-top: var(--surface-border); color: var(--muted); font-size: var(--font-small); }
@@ -972,3 +999,4 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .catalog-paging-options .catalog-result-status { margin: 0; }
 .catalog-page-select { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; }
 .catalog-page-select select { width: auto; min-height: 44px; padding: 7px 24px 7px 8px; }
+.linked-proposal { padding-bottom: var(--tg-content-safe-area-inset-bottom, env(safe-area-inset-bottom)); }

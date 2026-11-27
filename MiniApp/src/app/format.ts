@@ -16,10 +16,10 @@ export function formatLocalTime(value: string) {
 }
 
 // A datetime-local value is wall time in the selected community, not a browser-zone instant.
-export function formatLocalDateTime(value?: string) {
+export function formatLocalDateTime(value?: string, separator: "." | "/" = ".") {
   if (!value) return "Дата не указана";
   const [date, time] = value.split("T");
-  return `${formatDate(date)}, ${formatLocalTime(time)}`;
+  return `${formatDate(date).replaceAll(".", separator)}, ${formatLocalTime(time)}`;
 }
 
 export function formatShortDate(value: string) {

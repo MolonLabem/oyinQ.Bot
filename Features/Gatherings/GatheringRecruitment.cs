@@ -9,17 +9,19 @@ public sealed record RecruitmentState(int Priority, string Text, int FreeSeats, 
 
 public static class GatheringRecruitment
 {
-    public static RecruitmentState Describe(GameGathering g)
+    public static RecruitmentState Describe(GameGathering g, bool forAnnouncement = false)
     {
         var occupied = GatheringCapacity.OccupiedSeats(g);
         var free = Math.Max(0, g.MaximumPlayers - occupied);
         var minimum = g.MinimumPlayers - occupied;
         var desired = g.DesiredPlayers - occupied;
-        return minimum > 0 ? new(0, $"Нужен +{minimum}", free, true)
-            : desired > 0 ? new(1, $"Набрано · +{desired} до оптимального", free, true)
+        return minimum > 0 ? new(0, forAnnouncement ? Remaining("До минимума", minimum) : $"Нужен +{minimum}", free, true)
+            : desired > 0 ? new(1, forAnnouncement ? Remaining("До желаемого состава", desired) : $"Набрано · +{desired} до оптимального", free, true)
             : free > 0 ? new(2, $"Есть {free} {Plural(free, "место", "места", "мест")}", free, false)
             : new(3, "Состав набран", 0, false);
     }
+
+    private static string Remaining(string target, int count) => $"{target} — ещё {count} {Plural(count, "игрок", "игрока", "игроков")}.";
 
     private static bool IsOne(int count) => count % 10 == 1 && count % 100 != 11;
     private static string Plural(int count, string one, string few, string many) =>

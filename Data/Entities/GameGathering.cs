@@ -1,6 +1,6 @@
 namespace oyinQ.Bot.Data.Entities;
 
-public sealed class GameGathering
+public sealed class GameGathering : IGroupPublication
 {
     public bool? ConfirmedWasPlayed { get; set; }
     public DateTimeOffset? OutcomeRecordedAt { get; set; }

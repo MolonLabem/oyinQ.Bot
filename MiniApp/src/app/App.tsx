@@ -1,13 +1,13 @@
 import { SharedProfilePage } from "../pages/profile/SharedProfilePage";
 import { BackButtonScope } from "../hooks/useBackButton";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { Bootstrap, Capabilities, Community } from "../api/types";
 import { Navigation } from "../components/Navigation";
 import { ErrorState, Loading, Notice, Page } from "../components/Ui";
-import { AdminPage } from "../pages/admin/AdminPage";
 import { CampRegistrationGate } from "../pages/profile/ProfileCollectionPage";
 import type { ProposalSeed } from "../pages/games/timeProposal";
+import { LinkedWishTime } from "../pages/games/LinkedWishTime";
 import { GamesPage } from "../pages/games/GamesPage";
 import { GatheringsPage } from "../pages/gatherings/GatheringsPage";
 import { ProfilePage } from "../pages/profile/ProfilePage";
@@ -20,6 +20,7 @@ import { useAsync } from "../hooks/useAsync";
 import { profileDeletedEvent } from "./profileLifecycle";
 import { DeletedProfilePage } from "../pages/profile/ProfileDeletion";
 
+const AdminPage = lazy(() => import("../pages/admin/AdminPage").then(module => ({ default: module.AdminPage })));
 const tabs = [{ id: "gatherings", label: "Сборы", icon: "gatherings" as const }, { id: "games", label: "Игры", icon: "games" as const }, { id: "profile", label: "Профиль", icon: "profile" as const }];
 
 export function App() {
@@ -65,6 +66,7 @@ function ActiveApp({ launchContext }: { launchContext: ReturnType<typeof miniApp
   const adminMode = new URLSearchParams(location.search).get("admin") === "1";
   const [initialGatheringId, setInitialGatheringId] = useState(() => launchContext.gatheringId);
   const [creationProposal, setCreationProposal] = useState<ProposalSeed>();
+  const [linkedProposal, setLinkedProposal] = useState(launchContext.proposalId);
   const [creationGameId, setCreationGameId] = useState<number | undefined>(() => positiveGameId(new URLSearchParams(location.search).get("createGame")));
   const [initialCollectionGameId, setInitialCollectionGameId] = useState(() => positiveGameId(new URLSearchParams(location.search).get("game")));
   const [collectionReturnGatheringId, setCollectionReturnGatheringId] = useState<string>();
@@ -97,12 +99,23 @@ function ActiveApp({ launchContext }: { launchContext: ReturnType<typeof miniApp
         openGathering={() => setTab("communities")} />
     </GlobalProfileShell>;
   }
-  if (adminMode) return bootstrap.canOpenAdminPanel ? <AdminPage bggAvailable={capabilities.boardGameGeekAvailable} isSuperAdmin={bootstrap.isSuperAdmin} /> : <Page title="Нет доступа"><Notice kind="danger">Для подключения группы добавьте в неё бота и отправьте /oiynq. Настроить группу может её владелец или администратор.</Notice></Page>;
+  if (adminMode) return bootstrap.canOpenAdminPanel ? <Suspense fallback={<Loading />}>
+    <AdminPage bggAvailable={capabilities.boardGameGeekAvailable} isSuperAdmin={bootstrap.isSuperAdmin} />
+  </Suspense> : <Page title="Нет доступа"><Notice kind="danger">Для подключения группы добавьте в неё бота и отправьте /oiynq. Настроить группу может её владелец или администратор.</Notice></Page>;
   if (!community) return <GlobalProfileShell profile={mainTab(tab) === "profile"}
     select={setTab} communities={<CommunityPickerPage communities={bootstrap.communities} choose={key => { setCommunityKey(key); setTab("gatherings"); }} admin={bootstrap.canOpenAdminPanel} />}>
     <ProfilePage communities={bootstrap.communities} bggAvailable={capabilities.boardGameGeekAvailable}
       openGathering={(key, id) => { setProfileReturnCommunityKey(""); setCommunityKey(key); setInitialGatheringId(id); setTab("gatherings"); }} />
   </GlobalProfileShell>;
+  if (linkedProposal && community.key === launchContext.communityKey) {
+    return <LinkedWishTime community={community} id={linkedProposal} slot={launchContext.proposalSlot}
+      back={() => { setLinkedProposal(undefined); setTab("games"); }}
+      openGathering={id => { setInitialGatheringId(id); setLinkedProposal(undefined); setTab("gatherings"); }}
+      create={(id, seed) => {
+        setCreationGameId(id); setCreationProposal(seed); setInitialGatheringId(undefined);
+        setLinkedProposal(undefined); setTab("gatherings");
+      }} />;
+  }
   const editRegistration = () => { setRegistrationEditRequest(value => value + 1); setTab("profile"); };
   const openCollection = (bggId: number, gatheringId: string) => { const visit = collectionVisitFromGathering(bggId, gatheringId); setInitialCollectionGameId(visit.bggId); setCollectionReturnGatheringId(visit.returnGatheringId); setTab("games"); };
   const backToGathering = collectionReturnGatheringId ? () => { setInitialGatheringId(collectionReturnGatheringId); setCollectionReturnGatheringId(undefined); setTab("gatherings"); } : undefined;

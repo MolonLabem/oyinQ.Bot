@@ -1,4 +1,5 @@
 using oyinQ.Bot.Features.Collections;
+using oyinQ.Bot.Features.Communities;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json.Nodes;
 using oyinQ.Bot.Data;
@@ -24,6 +25,10 @@ public sealed class ProfileDeletionService(AppDbContext db, TimeProvider time, G
         if (participant is not null)
         {
             var id = participant.Id;
+            // Votes and their Telegram revisions share the same community lock as conversion.
+            var proposalKeys = await db.WishTimeProposals.Where(p => p.HostId == id || p.Votes.Any(v => v.ParticipantId == id))
+                .Select(p => p.CommunityKey).Distinct().OrderBy(key => key).ToArrayAsync(ct);
+            foreach (var key in proposalKeys) await CommunityMutationLock.AcquireAsync(db, key, ct);
             // Camp -> gathering is the existing mutation lock order. Include invisible and deleted communities.
             var campIds = await db.Camps.Where(x => x.Registrations.Any(r => r.ParticipantId == id)
                 || x.Contributions.Any(c => c.ParticipantId == id) || x.CreatedByTelegramUserId == telegramUserId)
@@ -92,8 +97,7 @@ public sealed class ProfileDeletionService(AppDbContext db, TimeProvider time, G
             if (db.Database.IsRelational()) await imports.ExecuteDeleteAsync(ct);
             else await RemoveAsync(imports, ct);
             await RemoveAsync(db.ParticipantCollectionItems.Where(x => x.ParticipantId == id), ct);
-            await RemoveAsync(db.WishTimeVotes.Where(x => x.ParticipantId == id), ct);
-            await RemoveAsync(db.WishTimeProposals.Where(x => x.HostId == id), ct);
+            await EraseWishTimeActivityAsync(id, ct);
             await RemoveAsync(db.GameWishes.Where(x => x.ParticipantId == id), ct);
             await RemoveAsync(db.CampGameContributions.Where(x => x.ParticipantId == id), ct);
             await RemoveAsync(db.CampParticipantVisibilities.Where(x => x.ParticipantId == id), ct);
@@ -143,6 +147,30 @@ public sealed class ProfileDeletionService(AppDbContext db, TimeProvider time, G
         await new ParticipantIdentityService(db, time).GetOrCreateAsync(identity.TelegramUserId,
             identity.TelegramUsername, identity.DisplayName, null, ct);
         await transaction.CommitAsync(ct);
+    }
+
+    private async Task EraseWishTimeActivityAsync(long id, CancellationToken ct)
+    {
+        var proposals = await db.WishTimeProposals.Include(p => p.Votes)
+            .Where(p => p.HostId == id || p.Votes.Any(v => v.ParticipantId == id)).ToArrayAsync(ct);
+        foreach (var proposal in proposals)
+        {
+            if (proposal.HostId == id)
+            {
+                if (proposal.TelegramMessageId == null && proposal.PublicationStatus is not
+                    (GatheringPublicationStatus.Delivering or GatheringPublicationStatus.DeliveryUnknown))
+                {
+                    db.Remove(proposal);
+                    continue;
+                }
+                // Keep the message identity through an in-flight send/closing edit. The host is now anonymous.
+                proposal.Comment = null;
+                proposal.Cancelled = true;
+            }
+            foreach (var vote in proposal.Votes.Where(v => v.ParticipantId == id).ToArray()) proposal.Votes.Remove(vote);
+            WishTimePublication.Request(proposal);
+        }
+        await RemoveAsync(db.WishTimeCallbacks.Where(x => x.ParticipantId == id), ct);
     }
 
     private async Task RemoveAsync<T>(IQueryable<T> query, CancellationToken ct) where T : class =>

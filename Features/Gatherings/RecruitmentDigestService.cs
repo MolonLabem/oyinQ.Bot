@@ -21,7 +21,7 @@ public sealed class RecruitmentDigestService(AppDbContext db, TimeProvider clock
 
     public async Task<string?> LatestStatusAsync(string key, CancellationToken ct)
     {
-        var row = await db.RecruitmentDigests.AsNoTracking().Where(x => x.CommunityKey == key)
+        var row = await db.RecruitmentDigests.AsNoTracking().Where(x => x.CommunityKey == key && x.GatheringId == null)
             .OrderByDescending(x => x.RequestedAt).ThenByDescending(x => x.Id).FirstOrDefaultAsync(ct);
         return row?.State switch
         {
@@ -71,8 +71,7 @@ public sealed class RecruitmentDigestService(AppDbContext db, TimeProvider clock
         }
         if (AvailableAt(community) is { } available && available > now)
             return new(false, CooldownMessage(available, now), available);
-        if (await db.RecruitmentDigests.AnyAsync(x => x.CommunityKey == key
-            && (x.State == RecruitmentDigestState.Pending || x.State == RecruitmentDigestState.Preparing || x.State == RecruitmentDigestState.Delivering), ct))
+        if (await ActiveManualRequests(db, key).AnyAsync(ct))
             return new(false, "Напоминание о сборах уже готовится.");
         community.LastRecruitmentDigestAt = now;
         Track(community);
@@ -93,6 +92,10 @@ public sealed class RecruitmentDigestService(AppDbContext db, TimeProvider clock
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
+
+    internal static IQueryable<RecruitmentDigest> ActiveManualRequests(AppDbContext db, string key) =>
+        db.RecruitmentDigests.Where(x => x.CommunityKey == key && (x.GatheringId == null || x.ExplicitAnnouncement)
+            && (x.State == RecruitmentDigestState.Pending || x.State == RecruitmentDigestState.Preparing || x.State == RecruitmentDigestState.Delivering));
 
     public async Task<bool> IsActiveAsync(OyinQCommunity community, CancellationToken ct)
     {

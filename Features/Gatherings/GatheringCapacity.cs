@@ -25,6 +25,13 @@ public static class GatheringCapacity
     public static bool HasAvailableSeat(GameGathering gathering) =>
         OccupiedSeats(gathering) < gathering.MaximumPlayers;
 
+    public static IQueryable<GameGathering> BelowDesired(IQueryable<GameGathering> query)
+    {
+        var parameter = OccupiedSeatsQuery.Parameters[0];
+        return query.Where(Expression.Lambda<Func<GameGathering, bool>>(
+            Expression.LessThan(OccupiedSeatsQuery.Body, Expression.Property(parameter, nameof(GameGathering.DesiredPlayers))), parameter));
+    }
+
     public static IQueryable<GameGathering> MinimumReached(IQueryable<GameGathering> query)
     {
         var parameter = OccupiedSeatsQuery.Parameters[0];

@@ -29,10 +29,10 @@ export function RecruitmentSettings({ communityKey, mode = "Club" }: { community
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   }
-  return <Card><h2>Напоминания о сборах</h2>
+  return <Card><h2>Ручной дайджест</h2>
     {state.loading ? <Loading /> : state.error ? <ErrorState message={state.error} retry={state.reload} /> : <>
-      <p>{mode === "Camp" ? "Сборы со свободными местами на весь кэмп." : "Сборы со свободными местами на ближайшие 36 часов."}</p>
-      <button disabled={busy} onClick={() => void send()}>Отправить в группу</button>
+      <p>{mode === "Camp" ? "Подборка сборов кэмпа, которым ещё нужны игроки." : "Подборка сборов на ближайшие 36 часов, которым ещё нужны игроки."}</p>
+      <button disabled={busy} onClick={() => void send()}>Отправить дайджест</button>
       {result && <Notice>{result}</Notice>}
       <Field label="Пауза между отправками" hint="Общая для организаторов и администраторов. Отправка только вручную.">
         <select value={hours} onChange={e => setHours(+e.target.value)}>{Array.from({ length: 24 }, (_, i) => i + 1).map(value =>

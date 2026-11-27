@@ -49,6 +49,6 @@ public static class RecruitmentDigestFormatter
         return new(text.ToString(), new InlineKeyboardMarkup(buttons), shown, ranked.Count);
     }
 
-    private static string Shorten(string value, int length) => value.Length <= length ? value
+    internal static string Shorten(string value, int length) => value.Length <= length ? value
         : value[..(char.IsHighSurrogate(value[length - 1]) ? length - 1 : length)] + "…";
 }

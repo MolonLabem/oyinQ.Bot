@@ -90,7 +90,11 @@ public sealed class GatheringManagementService(
         var gathering = GatheringRules.Create(community.Key, snapshot, participant.Id,
             command.StartsAt, command.MinimumPlayers, command.DesiredPlayers, command.MaximumPlayers,
             command.Description, command.CanTeachRules, now);
-        if (proposal != null) proposal.GatheringId = gathering.PublicId;
+        if (proposal != null)
+        {
+            proposal.GatheringId = gathering.PublicId;
+            WishTimePublication.Request(proposal);
+        }
         gathering.CreationOperationId = command.OperationId;
         gathering.CreationRequestHash = command.OperationId is null ? null : requestHash;
         if (command.AddToCollection)
@@ -107,7 +111,7 @@ public sealed class GatheringManagementService(
             expansionOwnership, bringExpansions, now, cancellationToken);
         dbContext.GameGatherings.Add(gathering);
         await dbContext.SaveChangesAsync(cancellationToken);
-        await notifications.NotifyWishlistAsync(gathering, cancellationToken);
+        await notifications.NotifyWishlistAsync(gathering, cancellationToken, proposal);
         await notifications.NotifyFullAsync(gathering.PublicId, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return gathering;

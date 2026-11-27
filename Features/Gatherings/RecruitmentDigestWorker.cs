@@ -9,7 +9,7 @@ using Telegram.Bot.Types.Enums;
 
 namespace oyinQ.Bot.Features.Gatherings;
 
-// Demand-driven outbox: the worker delivers explicit requests; it never schedules a digest.
+// Digests are always explicit. Individual announcements may be scheduled or requested.
 public sealed class RecruitmentDigestWorker(IServiceScopeFactory scopes, TimeProvider clock,
     ILogger<RecruitmentDigestWorker> logger) : BackgroundService
 {
@@ -18,6 +18,13 @@ public sealed class RecruitmentDigestWorker(IServiceScopeFactory scopes, TimePro
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(10), clock);
         do
         {
+            try
+            {
+                await using var planning = scopes.CreateAsyncScope();
+                await planning.ServiceProvider.GetRequiredService<RecruitmentAnnouncementService>().PlanDueAsync(stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception e) { logger.LogError(e, "Automatic recruitment planning failed"); }
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
@@ -39,20 +46,16 @@ public sealed class RecruitmentDigestDispatcher(AppDbContext db, TimeProvider cl
         var now = clock.GetUtcNow();
         await using (var transaction = await db.Database.BeginTransactionAsync(ct))
         {
-            var query = db.Database.IsRelational()
-                ? db.RecruitmentDigests.FromSqlInterpolated($"""
-                    SELECT * FROM "RecruitmentDigests" WHERE "State" = 0
-                    OR ("State" IN (1, 2) AND "LeaseExpiresAt" <= {now})
-                    ORDER BY "RequestedAt", "Id" FOR UPDATE SKIP LOCKED LIMIT 1
-                    """)
-                : db.RecruitmentDigests.Where(x => x.State == RecruitmentDigestState.Pending
-                    || ((x.State == RecruitmentDigestState.Preparing || x.State == RecruitmentDigestState.Delivering) && x.LeaseExpiresAt <= now))
-                    .OrderBy(x => x.RequestedAt).ThenBy(x => x.Id).Take(1);
-            row = await query.SingleOrDefaultAsync(ct);
+            row = await ClaimNextAsync(now, ct);
             if (row is null) return false;
+            var previous = db.RecruitmentDigests.Local.SingleOrDefault(x => x.Id == row.Id);
+            if (previous != null) db.Entry(previous).State = EntityState.Detached;
+            db.Attach(row);
             if (row.State == RecruitmentDigestState.Delivering)
             {
                 row.State = RecruitmentDigestState.DeliveryUnknown;
+                row.LeaseExpiresAt = null;
+                row.Error = "Результат отправки неизвестен. Проверьте чат.";
                 await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); return true;
             }
             row.State = RecruitmentDigestState.Preparing;
@@ -65,33 +68,45 @@ public sealed class RecruitmentDigestDispatcher(AppDbContext db, TimeProvider cl
         try
         {
             var community = await db.OyinQCommunities.AsNoTracking().SingleAsync(x => x.Key == row.CommunityKey, ct);
-            var games = await LoadGamesAsync(row.CommunityKey, now, row.IncludeAllUpcoming, ct);
             var username = (await bot.GetMe(ct)).Username;
             if (string.IsNullOrWhiteSpace(username)) throw new InvalidOperationException("Bot username is unavailable.");
-            var message = RecruitmentDigestFormatter.Build(games, community.Key, community.TimeZoneId, clock.GetUtcNow(), username, row.IncludeAllUpcoming);
-            if (message.Total == 0 || !await service.IsActiveAsync(community, ct))
+            var message = await MessageAsync(row, community, username, ct);
+            if (message == null || !await service.IsActiveAsync(community, ct))
             { await FinishAsync(row.Id, attempt, RecruitmentDigestState.Expired, null, ct); return true; }
-            var send = await sender.PrepareMessageAsync(community.Key, message.Text, ParseMode.Html, message.Keyboard, ct);
+            var send = row.GatheringId == null
+                ? await sender.PrepareMessageAsync(community.Key, message.Text, ParseMode.Html, message.Keyboard, ct)
+                : await sender.PrepareRecruitmentAsync(community.Key, message.Text, message.Keyboard, community.RecruitmentTopicOverride, ct);
             // A reclaimed preparation must not cross the send boundary with its old token.
             await using (var transaction = await db.Database.BeginTransactionAsync(ct))
             {
                 var current = await CommunityMutationLock.AcquireAsync(db, community.Key, ct);
                 var locked = await LockAsync(row.Id, ct);
                 if (locked.AttemptId != attempt || locked.State != RecruitmentDigestState.Preparing) return true;
-                var freshGames = await LoadGamesAsync(community.Key, clock.GetUtcNow(), locked.IncludeAllUpcoming, ct);
-                var freshMessage = RecruitmentDigestFormatter.Build(freshGames, community.Key, current.TimeZoneId, clock.GetUtcNow(), username, locked.IncludeAllUpcoming);
-                if (!await service.IsActiveAsync(current, ct) || row.RequestedAt.AddHours(36) <= clock.GetUtcNow())
+                // Roster mutations serialize on the gathering row. Eligibility and text must describe
+                // the roster committed before this send boundary, even after a slow destination lookup.
+                if (locked.GatheringId is { } gatheringId && db.Database.IsRelational())
+                    await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"GameGatherings\" WHERE \"Id\" = {gatheringId} FOR UPDATE", ct);
+                var freshMessage = await MessageAsync(locked, current, username, ct);
+                if (!await service.IsActiveAsync(current, ct) || freshMessage == null ||
+                    (locked.GatheringId == null && row.RequestedAt.AddHours(36) <= clock.GetUtcNow()))
                 { locked.State = RecruitmentDigestState.Expired; }
-                else if (freshMessage.Text != message.Text || !freshGames.Select(x => x.PublicId).Order().SequenceEqual(games.Select(x => x.PublicId).Order()))
+                else if (freshMessage.Text != message.Text || !Links(freshMessage).SequenceEqual(Links(message))
+                    || current.PostingMessageThreadId != community.PostingMessageThreadId
+                    || (locked.GatheringId != null && current.RecruitmentTopicOverride != community.RecruitmentTopicOverride))
                 { locked.State = RecruitmentDigestState.Pending; locked.LeaseExpiresAt = null; }
                 else
                 {
                     var boundary = clock.GetUtcNow();
                     locked.State = RecruitmentDigestState.Delivering; locked.LeaseExpiresAt = boundary.AddMinutes(2);
                     // Reserve at request time, then start the full interval at the actual send boundary.
-                    var trackedCommunity = await db.OyinQCommunities.SingleAsync(x => x.Key == community.Key, ct);
-                    trackedCommunity.LastRecruitmentDigestAt = boundary;
+                    if (locked.GatheringId == null || locked.ExplicitAnnouncement)
+                    {
+                        var trackedCommunity = await db.OyinQCommunities.SingleAsync(x => x.Key == community.Key, ct);
+                        trackedCommunity.LastRecruitmentDigestAt = boundary;
+                    }
                 }
+                if (locked.State == RecruitmentDigestState.Expired && (locked.ExplicitAnnouncement || locked.GatheringId == null))
+                    (await db.OyinQCommunities.SingleAsync(x => x.Key == community.Key, ct)).LastRecruitmentDigestAt = null;
                 await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
                 if (locked.State != RecruitmentDigestState.Delivering) return true;
             }
@@ -102,15 +117,51 @@ public sealed class RecruitmentDigestDispatcher(AppDbContext db, TimeProvider cl
         catch (Exception e)
         {
             logger.LogWarning(e, "Recruitment digest {DigestId} failed at {Stage}", row.Id, sendStarted ? "send" : "preparation");
-            var state = sendStarted && e is not ApiRequestException
+            var state = sendStarted && e is not ApiRequestException { ErrorCode: >= 400 and < 500 }
                 ? RecruitmentDigestState.DeliveryUnknown : RecruitmentDigestState.Failed;
-            await FinishAsync(row.Id, attempt, state, null, CancellationToken.None);
+            var error = !sendStarted ? "Не удалось подготовить публикацию." :
+                e is ApiRequestException api ? $"Telegram сообщил об ошибке {api.ErrorCode}." : "Telegram не подтвердил доставку.";
+            await FinishAsync(row.Id, attempt, state, null, CancellationToken.None, error);
         }
         return true;
     }
 
-    private Task<GameGathering[]> LoadGamesAsync(string key, DateTimeOffset now, bool includeAllUpcoming, CancellationToken ct) =>
-        GatheringRecruitment.LoadCandidatesAsync(db, key, now, includeAllUpcoming, ct);
+    private async Task<RecruitmentDigest?> ClaimNextAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var minimumReached = GatheringCapacity.MinimumReached(db.GameGatherings);
+        var ids = await Due(db.RecruitmentDigests, now)
+            .OrderBy(r => r.State == RecruitmentDigestState.Pending ? 1 : 0)
+            .ThenBy(r => r.GatheringId == null || r.ExplicitAnnouncement ? 0 :
+                minimumReached.Any(g => g.Id == r.GatheringId) ? 2 : 1)
+            .ThenBy(r => r.RequestedAt).ThenBy(r => r.Id).Select(r => r.Id).Take(16).ToArrayAsync(ct);
+        foreach (var id in ids)
+        {
+            // Rank in SQL using the shared occupancy expression, then claim a still-due row.
+            var query = db.Database.IsRelational()
+                ? db.RecruitmentDigests.FromSqlInterpolated($"SELECT * FROM \"RecruitmentDigests\" WHERE \"Id\" = {id} FOR UPDATE SKIP LOCKED")
+                : db.RecruitmentDigests.Where(x => x.Id == id);
+            var row = await Due(query, now).AsNoTracking().SingleOrDefaultAsync(ct);
+            if (row != null) return row;
+        }
+        return null;
+    }
+
+    private static IQueryable<RecruitmentDigest> Due(IQueryable<RecruitmentDigest> query, DateTimeOffset now) =>
+        query.Where(x => x.State == RecruitmentDigestState.Pending ||
+            ((x.State == RecruitmentDigestState.Preparing || x.State == RecruitmentDigestState.Delivering) && x.LeaseExpiresAt <= now));
+
+    private async Task<RecruitmentDigestMessage?> MessageAsync(RecruitmentDigest row, OyinQCommunity community, string username, CancellationToken ct)
+    {
+        if (row.GatheringId != null)
+            return await new RecruitmentAnnouncementService(db, clock).MessageAsync(row, community, username, ct);
+        var now = clock.GetUtcNow();
+        var games = await GatheringRecruitment.LoadCandidatesAsync(db, community.Key, now, row.IncludeAllUpcoming, ct);
+        var message = RecruitmentDigestFormatter.Build(games, community.Key, community.TimeZoneId, now, username, row.IncludeAllUpcoming);
+        return message.Total > 0 ? message : null;
+    }
+
+    private static IEnumerable<string?> Links(RecruitmentDigestMessage message) =>
+        message.Keyboard.InlineKeyboard.SelectMany(line => line).Select(button => button.Url);
 
     private async Task<RecruitmentDigest> LockAsync(long id, CancellationToken ct)
     {
@@ -123,7 +174,7 @@ public sealed class RecruitmentDigestDispatcher(AppDbContext db, TimeProvider cl
         db.Entry(tracked).CurrentValues.SetValues(current); return tracked;
     }
 
-    private async Task FinishAsync(long id, Guid? attempt, RecruitmentDigestState state, int? messageId, CancellationToken ct)
+    private async Task FinishAsync(long id, Guid? attempt, RecruitmentDigestState state, int? messageId, CancellationToken ct, string? error = null)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Same community -> digest lock order as request and send boundary.
@@ -132,10 +183,13 @@ public sealed class RecruitmentDigestDispatcher(AppDbContext db, TimeProvider cl
         var row = await LockAsync(id, ct);
         if (row.AttemptId != attempt || row.State == RecruitmentDigestState.Delivered) return;
         row.State = state; row.LeaseExpiresAt = null; row.TelegramMessageId = messageId;
+        row.Error = error;
         if (state == RecruitmentDigestState.Delivered) row.DeliveredAt = clock.GetUtcNow();
         // Definitive failure can be explicitly retried; uncertainty consumes the cooldown.
         if ((state is RecruitmentDigestState.Failed or RecruitmentDigestState.Expired)
-            && !await db.RecruitmentDigests.AnyAsync(x => x.CommunityKey == key && x.Id > row.Id, ct))
+            && (row.GatheringId == null || row.ExplicitAnnouncement)
+            && !await db.RecruitmentDigests.AnyAsync(x => x.CommunityKey == key && x.Id != id &&
+                (x.GatheringId == null || x.ExplicitAnnouncement) && x.RequestedAt > row.RequestedAt, ct))
         {
             var tracked = await db.OyinQCommunities.SingleAsync(x => x.Key == key, ct);
             tracked.LastRecruitmentDigestAt = null;

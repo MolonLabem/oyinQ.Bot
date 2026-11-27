@@ -5,7 +5,8 @@ public enum NotificationKind
     WaitlistPromotion, GatheringTimeChanged, GatheringCancelled, GatheringFailed,
     GatheringDetailsChanged, GatheringFull, OrganizerParticipantLeft, OrganizerReplacement,
     OrganizerBelowMinimum, OrganizerMissingProvider, ImportCompleted, Reminder, PostingTopicUnavailable, WishlistGathering,
-    PlayConfirmationReminder, CampBoxOffered, CampBoxConfirmed, CampBringRequested, CampBringDeclined
+    PlayConfirmationReminder, CampBoxOffered, CampBoxConfirmed, CampBringRequested, CampBringDeclined,
+    WishTimeThreshold, WishTimeGathering
 }
 public enum NotificationState { Pending, Delivered, Failed, SuppressedByPreference, CannotMessageUser, Delivering, DeliveryUnknown, Expired }
 
@@ -23,6 +24,8 @@ public sealed class Notification
     public string? CommunityKey { get; set; }
     public string Text { get; set; } = "";
     public Guid? ImportPublicId { get; set; }
+    public Guid? ProposalId { get; set; }
+    public int? ProposalSlot { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset NextAttemptAt { get; set; }
     public DateTimeOffset? LastAttemptAt { get; set; }

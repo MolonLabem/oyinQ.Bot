@@ -101,11 +101,15 @@ public sealed class PostingTopicService(
         {
             var community = await dbContext.OyinQCommunities.SingleOrDefaultAsync(x =>
                 x.TelegramChatId == message.Chat.Id && x.DeletedAt == null
-                    && x.PostingMessageThreadId == threadId, cancellationToken);
+                    && (x.PostingMessageThreadId == threadId || x.RecruitmentTopicOverride == threadId), cancellationToken);
             if (community is not null)
             {
-                community.PostingMessageThreadId = null;
-                community.PostingTopicInvalidatedAt = now;
+                if (community.PostingMessageThreadId == threadId)
+                {
+                    community.PostingMessageThreadId = null;
+                    community.PostingTopicInvalidatedAt = now;
+                }
+                if (community.RecruitmentTopicOverride == threadId) community.RecruitmentTopicOverride = 0;
                 community.UpdatedAt = now;
             }
         }
@@ -134,10 +138,11 @@ public sealed class PostingTopicService(
         {
             var community = await dbContext.OyinQCommunities.SingleOrDefaultAsync(
                 x => x.TelegramChatId == telegramChatId && x.DeletedAt == null
-                    && x.PostingMessageThreadId != null, cancellationToken);
+                    && (x.PostingMessageThreadId != null || x.RecruitmentTopicOverride != null), cancellationToken);
             if (community is not null)
             {
                 community.PostingMessageThreadId = null;
+                community.RecruitmentTopicOverride = null;
                 community.PostingTopicInvalidatedAt = null;
                 community.UpdatedAt = timeProvider.GetUtcNow();
             }

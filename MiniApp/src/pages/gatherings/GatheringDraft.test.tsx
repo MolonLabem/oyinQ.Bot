@@ -14,6 +14,8 @@ import { profileWasDeleted } from "../../app/profileLifecycle";
 import { CreateGathering, GatheringsPage } from "./GatheringsPage";
 import { clearGatheringDraft, readGatheringDraft, saveGatheringDraft, type GatheringDraft } from "./gatheringDraft";
 import { creationOperation } from "./gatheringCreationOperation";
+import type { TimeProposal } from "../games/timeProposal";
+import { proposalSeed } from "../games/timeProposal";
 
 const game: ClubGame = { bggId: 10, name: "Дюна", minPlayers: 2, maxPlayers: 4, expansions: [{ bggId: 20, name: "Иксианцы" }] };
 const club: Community = { key: "draft-club", name: "Клуб", mode: "Club", timeZoneId: "UTC" };
@@ -46,6 +48,46 @@ async function leave() { await act(async () => root.render(<div>Профиль</
 async function create(community = club, onDone = vi.fn(), initialGameId?: number, copy?: GatheringDetail) {
   await act(async () => root.render(<CreateGathering community={community} initialGameId={initialGameId} copy={copy} bggAvailable onDone={onDone} editRegistration={() => {}} />));
 }
+
+it("opens the explicitly linked slot of the same draft and displays fresh votes without losing the organizer's edits", async () => {
+  const times = ["2030-09-10T18:00", "2030-09-11T19:30"];
+  const proposal: TimeProposal = { id: "poll", bggId: game.bggId, game, canManage: true, status: "open", minimumPlayers: 3,
+    slots: times.map((startsAtLocal, index) => ({ startsAtLocal, index, startsAtUtc: startsAtLocal + ":00Z", voteCount: 1 + index, voted: false })) };
+  const base = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, options) => path.startsWith("/wishlist/proposals/")
+    ? { ...proposal, slots: proposal.slots.map(slot => ({ ...slot, voteCount: 3 })) } : base(path, options));
+  async function openSlot(index: number) {
+    await act(async () => root.render(<CreateGathering community={club} initialGameId={game.bggId} initialProposal={proposalSeed(proposal, proposal.slots[index])}
+      bggAvailable={false} onDone={vi.fn()} editRegistration={vi.fn()} />));
+  }
+  await openSlot(0); await description("Возьму свою коробку");
+  expect(readGatheringDraft(club.key)).toMatchObject({ minimum: 3, starts: times[0] });
+  await leave(); await openSlot(1);
+  expect(readGatheringDraft(club.key)).toMatchObject({ minimum: 3, starts: times[1], description: "Возьму свою коробку" });
+  expect(host.textContent).toContain("Это время выбрали 3 из 3");
+  expect(host.textContent).not.toContain("Выберите игру из каталога.");
+  expect(gatheringMutation).not.toHaveBeenCalled();
+});
+
+it("replays a lost creation receipt after the proposal has already converted", async () => {
+  const slot = { startsAtLocal: "2030-09-11T19:30", startsAtUtc: "2030-09-11T19:30:00Z", index: 0, voteCount: 3, voted: true };
+  const poll: TimeProposal = { id: "poll", bggId: game.bggId, game, canManage: true, status: "open", minimumPlayers: 3, slots: [slot] };
+  const base = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, options) => path.startsWith("/wishlist/proposals/") ? { ...poll } : base(path, options));
+  vi.mocked(gatheringMutation).mockRejectedValueOnce(new Error("Ответ потерян"));
+  await act(async () => root.render(<CreateGathering community={club} initialGameId={game.bggId} initialProposal={proposalSeed(poll, slot)}
+    bggAvailable onDone={vi.fn()} editRegistration={vi.fn()} />));
+  await act(async () => button("Создать сбор").click());
+  const sent = JSON.parse(vi.mocked(gatheringMutation).mock.calls[0][1]!.body as string);
+  await leave();
+  poll.status = "published"; poll.canManage = false; poll.gatheringId = "created";
+  await create(club);
+  expect(host.textContent).toContain("Голосование закрыто");
+  await act(async () => button("Создать сбор").click());
+  const replay = JSON.parse(vi.mocked(gatheringMutation).mock.calls[1][1]!.body as string);
+  expect(replay).toEqual(sent);
+  expect(readGatheringDraft(club.key)).toBeUndefined();
+});
 
 it.each([club, camp])("resumes all edited fields after leaving $mode creation and isolates communities", async community => {
   await create(community, vi.fn(), game.bggId);

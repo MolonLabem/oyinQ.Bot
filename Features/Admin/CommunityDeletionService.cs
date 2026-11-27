@@ -98,6 +98,13 @@ public sealed class CommunityDeletionService(
             GatheringRules.Cancel(gathering, "Сообщество удалено из OyinQ", now);
             GatheringPublication.Request(gathering);
         }
+        var polls = await dbContext.WishTimeProposals.Where(p => p.CommunityKey == community.Key
+            && !p.Cancelled && p.GatheringId == null && p.ExpiresAt > now).ToArrayAsync(cancellationToken);
+        foreach (var proposal in polls)
+        {
+            proposal.Cancelled = true;
+            WishTimePublication.Request(proposal);
+        }
 
         var permissions = await dbContext.ChatAdminPermissions
             .Where(x => x.CommunityKey == community.Key && x.RevokedAt == null)

@@ -18,6 +18,8 @@ using oyinQ.Bot.Common.Options;
 using oyinQ.Bot.Data;
 using oyinQ.Bot.Data.Entities;
 using oyinQ.Bot.Features.Admin;
+using oyinQ.Bot.Features.Catalog;
+using oyinQ.Bot.Features.Collections;
 using oyinQ.Bot.Features.Communities;
 using oyinQ.Bot.Features.Gatherings;
 using oyinQ.Bot.Features.MiniApp;
@@ -40,9 +42,17 @@ public sealed class CampConfigurationApiTests
         builder.Services.AddScoped<TelegramMiniAppAuthenticator>(); builder.Services.AddScoped<ParticipantIdentityService>();
         builder.Services.AddScoped<ICommunityStore, CommunityStore>(); builder.Services.AddScoped<CommunityContextResolver>();
         builder.Services.AddSingleton<ICommunityMembershipVerifier>(membership); builder.Services.AddScoped<CampRegistrationService>();
+        builder.Services.AddScoped<GatheringPresentationService>(); builder.Services.AddScoped<GameProviderService>();
+        builder.Services.AddScoped<RecruitmentAnnouncementService>();
+        builder.Services.AddScoped<RecruitmentDigestService>();
+        builder.Services.AddSingleton(new PrivateChatCapability(null!, NullLogger<PrivateChatCapability>.Instance));
+        builder.Services.AddScoped<GameCatalogService>(); builder.Services.AddScoped<EffectiveCampCatalogService>();
+        builder.Services.AddScoped<CampParticipationPolicy>(); builder.Services.AddScoped<CampContributionSelectionService>();
         builder.Services.AddScoped(provider => new GatheringPublicationService(provider.GetRequiredService<AppDbContext>(),
             provider.GetRequiredService<ICommunityStore>(), null!, clock, NullLogger<GatheringPublicationService>.Instance));
         await using var app = builder.Build(); var routes = app.MapGroup("/api/miniapp"); routes.AddEndpointFilter<MiniAppIdentityFilter>(); routes.MapCampRegistrationEndpoints(); routes.MapGroup("/admin").MapCampPricingPreviewEndpoints();
+        routes.MapGatheringReadEndpoints();
+        routes.MapAdminRecruitmentEndpoints();
         await using (var scope = app.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -120,6 +130,30 @@ public sealed class CampConfigurationApiTests
                 Assert.Equal(otherParticipantId, (await db.CampRegistrations.SingleAsync()).ParticipantId);
                 Assert.Contains(await db.Notifications.ToArrayAsync(), x => x.Kind == NotificationKind.GatheringCancelled && x.ParticipantId == otherParticipantId);
             }
+            const string adminHistory = "/api/miniapp/admin/gatherings?community=camp&scope=cancelled";
+            membership.Allowed = false;
+            var history = await client.GetFromJsonAsync<JsonElement>(adminHistory);
+            Assert.Equal(ownId, Assert.Single(history.GetProperty("items").EnumerateArray()).GetProperty("card").GetProperty("publicId").GetGuid());
+            var adminDetail = $"/api/miniapp/gatherings/{ownId}?community=camp&forAdministration=true";
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(adminDetail)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/miniapp/gatherings?community=camp")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(adminHistory.Replace("community=camp", "community=unmanaged"))).StatusCode);
+            const string announcements = "/api/miniapp/admin/communities/camp/recruitment/announcements";
+            var settings = new RecruitmentAnnouncementSettings(false, 6, null);
+            Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync(announcements, settings)).StatusCode);
+            Assert.Equal(settings, (await client.GetFromJsonAsync<RecruitmentAnnouncementOverview>(announcements))!.Settings);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(announcements.Replace("/camp/", "/unmanaged/"))).StatusCode);
+            Login(43);
+            membership.Allowed = true;
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(adminHistory)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(adminDetail)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(announcements)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync(announcements, settings with { Enabled = true })).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync($"{announcements}/{otherId}", null)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync($"{announcements}/{otherId}/retry", null)).StatusCode);
+            const string digest = "/api/miniapp/admin/communities/camp/recruitment";
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(digest)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync(digest, new { hours = 1 })).StatusCode);
         }
         finally { await app.StopAsync(); }
     }

@@ -6,6 +6,7 @@ import { GameCard } from "../../components/GameCard";
 import { GameSnapshotDialog } from "../../components/GameSnapshotDialog";
 import { RefreshButton } from "../../components/RefreshButton";
 import { useAsync } from "../../hooks/useAsync";
+import { useRefresh } from "../../hooks/useRefreshOnActivity";
 import { ProposeTimes, WishlistTimeProposal } from "./WishlistTimeProposal";
 import { futureProposalSlots, type ProposalSeed, type TimeProposal } from "./timeProposal";
 
@@ -16,6 +17,7 @@ export function CommunityDemand({ communityKey, timeZone, create, open }: {
 }) {
   const state = useAsync(() => api<Demand[]>(`/catalog/demand?community=${encodeURIComponent(communityKey)}`), [communityKey]);
   const proposals = useAsync(() => api<TimeProposal[]>(`/wishlist/proposals?community=${encodeURIComponent(communityKey)}`), [communityKey]);
+  useRefresh(proposals.reload);
   const [editing, setEditing] = useState<number>();
   const [viewedGame, setViewedGame] = useState<ClubGame>();
   const [newProposal, setNewProposal] = useState<string>();
@@ -49,7 +51,7 @@ export function CommunityDemand({ communityKey, timeZone, create, open }: {
       {polls.map(poll => <WishlistTimeProposal key={poll.id} proposal={poll} initiallyOpen={poll.id === newProposal} distinguish={polls.length > 1}
         communityKey={communityKey} timeZone={timeZone} saved={saved} create={create} open={open}
         createSeparate={demand && create && poll === ownPoll ? () => create(game.bggId) : undefined} />)}
-      {demand && !ownPoll && (editing === game.bggId ? <ProposeTimes communityKey={communityKey} timeZone={timeZone} bggId={game.bggId}
+      {demand && !ownPoll && (editing === game.bggId ? <ProposeTimes communityKey={communityKey} timeZone={timeZone} game={game}
         saved={value => { setNewProposal(value.id); saved(value); }} close={() => setEditing(undefined)} />
         : <div className="row club-wish-actions">{create && <button onClick={() => create(game.bggId)}>Создать сбор</button>}
           {proposals.data && <button onClick={() => setEditing(game.bggId)}>Предложить время</button>}</div>)}

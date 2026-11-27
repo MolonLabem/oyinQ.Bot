@@ -20,6 +20,40 @@ public sealed class GatheringNotificationReliabilityTests
 {
     private static readonly DateTimeOffset Now = new(2026, 9, 3, 12, 0, 0, TimeSpan.Zero);
 
+    [Theory]
+    [InlineData(NotificationKind.WishTimeThreshold, "Создать сбор")]
+    [InlineData(NotificationKind.WishTimeGathering, "Записаться на игру")]
+    public async Task WishTimeMessagesOpenTheSelectedSlotOrCreatedGathering(NotificationKind kind, string label)
+    {
+        using var telegram = new RecordingTelegramHandler(reject: false);
+        using var http = new HttpClient(telegram);
+        var transport = new TelegramNotificationTransport(new TelegramBotClient("123456:abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNO", http),
+            new MiniAppLinkBuilder(Options.Create(new BotOptions { PublicBaseUrl = "https://example.test" })));
+        var proposalId = Guid.NewGuid();
+        var gatheringId = Guid.NewGuid();
+        var message = new Notification { Kind = kind, ProposalId = proposalId, ProposalSlot = 1, CommunityKey = "club",
+            GatheringPublicId = kind == NotificationKind.WishTimeGathering ? gatheringId : null, Text = "Голосование" };
+        var result = await transport.SendAsync(message, new Participant { TelegramUserId = 42 }, default);
+        Assert.NotNull(result.MessageId);
+        var sent = Assert.Single(telegram.Requests);
+        Assert.Equal(label, sent.ButtonText);
+        Assert.Equal("https://example.test/app/?community=club&" + (kind == NotificationKind.WishTimeThreshold
+            ? $"proposal={proposalId}&slot=1" : $"gathering={gatheringId}"), sent.ButtonUrl);
+    }
+
+    [Fact]
+    public async Task ServerErrorSendingPrivateInvitationKeepsDeliveryUnknown()
+    {
+        using var telegram = new RecordingTelegramHandler(reject: false, serverError: true);
+        using var http = new HttpClient(telegram);
+        var transport = new TelegramNotificationTransport(new TelegramBotClient("123456:abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNO", http),
+            new MiniAppLinkBuilder(Options.Create(new BotOptions { PublicBaseUrl = "https://example.test" })));
+        var result = await transport.SendAsync(new Notification { Kind = NotificationKind.WishTimeGathering, Text = "Сбор",
+            GatheringPublicId = Guid.NewGuid(), CommunityKey = "club" }, new Participant { TelegramUserId = 42 }, default);
+        Assert.True(result.Uncertain);
+        Assert.False(result.Retryable);
+    }
+
     [Fact]
     public async Task ConfirmedLeave_PromotesFifoAndNotifiesPromotedParticipantAndOrganizerOnce()
     {
@@ -479,7 +513,7 @@ public sealed class GatheringNotificationReliabilityTests
 
     private sealed record TelegramRequest(long ChatId, string Text, string? ButtonText, string? ButtonUrl);
 
-    private sealed class RecordingTelegramHandler(bool reject) : HttpMessageHandler
+    private sealed class RecordingTelegramHandler(bool reject, bool serverError = false) : HttpMessageHandler
     {
         public List<TelegramRequest> Requests { get; } = [];
 
@@ -502,6 +536,7 @@ public sealed class GatheringNotificationReliabilityTests
                 buttonUrl = button.GetProperty("web_app").GetProperty("url").GetString();
             }
             Requests.Add(new(chatId, text, buttonText, buttonUrl));
+            if (serverError) return Json(HttpStatusCode.BadGateway, "{\"ok\":false,\"error_code\":502,\"description\":\"Bad Gateway\"}");
             return reject
                 ? Json(HttpStatusCode.Forbidden,
                     "{\"ok\":false,\"error_code\":403,\"description\":\"Forbidden: bot was blocked by the user\"}")

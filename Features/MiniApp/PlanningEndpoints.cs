@@ -33,7 +33,7 @@ internal static class PlanningEndpoints
         var identity = MiniAppEndpointSupport.Authenticate(request, auth);
         if (identity is null) return Results.Unauthorized();
         var admin = await authorization.CanAdministerCommunityAsync(identity.TelegramUserId, community, ct);
-        if (!admin && await MiniAppEndpointSupport.AuthorizeCommunityAsync(request, community, auth, resolver, ct) is null) return Results.Forbid();
+        if (!admin && await MiniAppEndpointSupport.AuthorizeCommunityAsync(request, community, auth, resolver, ct) is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var p = await db.Participants.SingleAsync(x => x.TelegramUserId == identity.TelegramUserId, ct);
         return Results.Ok(await service.OrganizerAsync(p.Id, community, admin, ct));
     }

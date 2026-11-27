@@ -91,7 +91,7 @@ internal static class ClubEndpoints
         TelegramMiniAppAuthenticator authenticator, IAdminAuthorizationService authorization,
         ClubCollectionService service, CancellationToken cancellationToken)
     {
-        if (await AdminAsync(request, clubId, authenticator, authorization, cancellationToken) is null) return Results.Forbid();
+        if (await AdminAsync(request, clubId, authenticator, authorization, cancellationToken) is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try { return Results.Ok(await service.GetAsync(clubId, cancellationToken)); }
         catch (Exception exception) { return MiniAppEndpointSupport.FromException(exception); }
     }
@@ -100,7 +100,7 @@ internal static class ClubEndpoints
         TelegramMiniAppAuthenticator authenticator, IAdminAuthorizationService authorization,
         ClubCollectionService service, CancellationToken cancellationToken)
     {
-        if (await AdminAsync(request, clubId, authenticator, authorization, cancellationToken) is null) return Results.Forbid();
+        if (await AdminAsync(request, clubId, authenticator, authorization, cancellationToken) is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try
         {
             var state = await service.GetAsync(clubId, cancellationToken);
@@ -116,7 +116,7 @@ internal static class ClubEndpoints
         IAdminAuthorizationService authorization, ClubCollectionService service,
         CancellationToken cancellationToken)
     {
-        if (await AdminAsync(request, clubId, authenticator, authorization, cancellationToken) is null) return Results.Forbid();
+        if (await AdminAsync(request, clubId, authenticator, authorization, cancellationToken) is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try
         {
             await service.ReplaceAsync(clubId, body.Document, body.ExpectedRevision,
@@ -131,7 +131,7 @@ internal static class ClubEndpoints
         ClubCollectionService service, IBoardGameGeekClient bggClient, IOptions<BggOptions> bggOptions,
         ILogger<BoardGameGeekClient> logger, CancellationToken cancellationToken)
     {
-        if (await AdminAsync(request, clubId, authenticator, authorization, cancellationToken) is null) return Results.Forbid();
+        if (await AdminAsync(request, clubId, authenticator, authorization, cancellationToken) is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var bggId = BggGameUrlParser.ParseInput(body.BggInput);
         if (bggId is null) return MiniAppEndpointSupport.Problem("validation", "Вставьте ссылку BGG или выберите игру из поиска.");
         try
@@ -171,7 +171,7 @@ internal static class ClubEndpoints
         IAdminAuthorizationService authorization, ClubCollectionService service,
         CancellationToken cancellationToken)
     {
-        if (await AdminAsync(request, clubId, authenticator, authorization, cancellationToken) is null) return Results.Forbid();
+        if (await AdminAsync(request, clubId, authenticator, authorization, cancellationToken) is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try
         {
             if (!await service.RemoveGameAsync(clubId, bggId, expectedRevision,
@@ -185,7 +185,7 @@ internal static class ClubEndpoints
         TelegramMiniAppAuthenticator authenticator, IAdminAuthorizationService authorization,
         ClubMetadataRefreshService service, IOptions<BggOptions> bggOptions, CancellationToken cancellationToken)
     {
-        if (await AdminAsync(request, clubId, authenticator, authorization, cancellationToken) is null) return Results.Forbid();
+        if (await AdminAsync(request, clubId, authenticator, authorization, cancellationToken) is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         if (!bggOptions.Value.IsAvailable) return MiniAppEndpointSupport.Problem("bgg_unavailable", "BGG временно отключён.", 503);
         try { return Results.Accepted(value: await service.QueueAsync(clubId, cancellationToken)); }
         catch (Exception exception) { return MiniAppEndpointSupport.FromException(exception); }
@@ -195,7 +195,7 @@ internal static class ClubEndpoints
         TelegramMiniAppAuthenticator authenticator, IAdminAuthorizationService authorization,
         ClubMetadataRefreshService service, CancellationToken cancellationToken)
     {
-        if (await AdminAsync(request, clubId, authenticator, authorization, cancellationToken) is null) return Results.Forbid();
+        if (await AdminAsync(request, clubId, authenticator, authorization, cancellationToken) is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try { return Results.Ok(await service.GetAsync(publicId, clubId, cancellationToken)); }
         catch (Exception exception) { return MiniAppEndpointSupport.FromException(exception); }
     }
@@ -205,7 +205,7 @@ internal static class ClubEndpoints
         IAdminAuthorizationService authorization, ClubBggImportService service, IOptions<BggOptions> bggOptions,
         CancellationToken cancellationToken)
     {
-        if (await AdminAsync(request, clubId, authenticator, authorization, cancellationToken) is null) return Results.Forbid();
+        if (await AdminAsync(request, clubId, authenticator, authorization, cancellationToken) is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         if (!bggOptions.Value.IsAvailable) return MiniAppEndpointSupport.Problem("bgg_unavailable", "BGG временно отключён.", 503);
         try { return Results.Accepted(value: await service.QueueAsync(clubId, body.BggInput, cancellationToken)); }
         catch (Exception exception) { return MiniAppEndpointSupport.FromException(exception); }
@@ -215,7 +215,7 @@ internal static class ClubEndpoints
         TelegramMiniAppAuthenticator authenticator, IAdminAuthorizationService authorization,
         ClubBggImportService service, CancellationToken cancellationToken)
     {
-        if (await AdminAsync(request, clubId, authenticator, authorization, cancellationToken) is null) return Results.Forbid();
+        if (await AdminAsync(request, clubId, authenticator, authorization, cancellationToken) is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try { return Results.Ok(await service.GetAsync(publicId, clubId, cancellationToken)); }
         catch (Exception exception) { return MiniAppEndpointSupport.FromException(exception); }
     }

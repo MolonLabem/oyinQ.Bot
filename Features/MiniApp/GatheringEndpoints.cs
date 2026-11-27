@@ -1,5 +1,6 @@
 using System.Globalization;
 using oyinQ.Bot.Features.Catalog;
+using oyinQ.Bot.Common.Options;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc;
 using oyinQ.Bot.Data;
@@ -40,8 +41,7 @@ internal static class GatheringEndpoints
     public static RouteGroupBuilder MapGatheringEndpoints(this RouteGroupBuilder group)
     {
         var gatherings = group.MapGroup("/gatherings");
-        gatherings.MapGet("/", ListAsync);
-        gatherings.MapGet("/{publicId:guid}", DetailAsync);
+        group.MapGatheringReadEndpoints();
         gatherings.MapPost("/", CreateAsync);
         gatherings.MapPut("/{publicId:guid}", UpdateAsync);
         gatherings.MapPost("/{publicId:guid}/join", JoinAsync);
@@ -55,6 +55,19 @@ internal static class GatheringEndpoints
     }
 
     private const int GatheringPageSize = 20;
+    private sealed record AdminGatheringList;
+
+    internal static RouteGroupBuilder MapGatheringReadEndpoints(this RouteGroupBuilder group)
+    {
+        group.MapGet("/gatherings", ListAsync);
+        group.MapGet("/gatherings/{publicId:guid}", DetailAsync);
+        group.MapGet("/admin/gatherings", ListAsync).WithMetadata(new AdminGatheringList());
+        return group;
+    }
+
+    private static async Task<BotCommunity?> ReadManagedCommunityAsync(AppDbContext db, string key, CancellationToken ct) =>
+        (await db.OyinQCommunities.AsNoTracking().Include(x => x.Camp)
+            .SingleOrDefaultAsync(x => x.Key == key && x.DeletedAt == null, ct))?.ToBotCommunity();
 
     private static async Task<IResult> ListAsync(HttpRequest request,
         [FromQuery(Name = "community")] string community,
@@ -65,12 +78,20 @@ internal static class GatheringEndpoints
         [FromQuery(Name = "bggId")] long? bggId,
         [FromQuery(Name = "seats")] string? seats,
         AppDbContext dbContext, TelegramMiniAppAuthenticator authenticator,
-        CommunityContextResolver resolver, GatheringPresentationService presentation,
+        CommunityContextResolver resolver, IAdminAuthorizationService authorization, GatheringPresentationService presentation,
         TimeProvider timeProvider, GameProviderService providers,
         CancellationToken cancellationToken)
     {
-        var access = await MiniAppEndpointSupport.AuthorizeCommunityAsync(request, community, authenticator, resolver, cancellationToken);
-        if (access is null) return Results.Forbid();
+        MiniAppCommunityAccess? access;
+        if (request.HttpContext.GetEndpoint()?.Metadata.GetMetadata<AdminGatheringList>() is not null)
+        {
+            var identity = await MiniAppEndpointSupport.AuthenticateCommunityAdminAsync(request, community, authenticator, authorization, cancellationToken);
+            if (identity is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var managed = await ReadManagedCommunityAsync(dbContext, community, cancellationToken);
+            access = managed is null ? null : new(identity, managed);
+        }
+        else access = await MiniAppEndpointSupport.AuthorizeCommunityAsync(request, community, authenticator, resolver, cancellationToken);
+        if (access is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         if (bggId is <= 0) return MiniAppEndpointSupport.Problem("validation", "Некорректный BGG ID.");
         if (seats is not (null or "all" or "available" or "full"))
             return MiniAppEndpointSupport.Problem("validation", "Неизвестный фильтр мест.");
@@ -105,21 +126,23 @@ internal static class GatheringEndpoints
         return Results.Ok(new GatheringListPageResponse(items, pageNumber, pageNumber > 1, hasNext));
     }
 
-    private static async Task<IResult> DetailAsync(HttpRequest request, Guid publicId, string community, bool? forEdit,
+    private static async Task<IResult> DetailAsync(HttpRequest request, Guid publicId, string community, bool? forEdit, bool? forAdministration,
         AppDbContext dbContext, TelegramMiniAppAuthenticator authenticator,
-        CommunityContextResolver resolver, ICommunityStore communityStore,
+        CommunityContextResolver resolver,
         IAdminAuthorizationService authorization, GatheringPresentationService presentation,
         TimeProvider timeProvider, PrivateChatCapability privateChat, GameProviderService providers, RecruitmentDigestService recruitment,
         CancellationToken cancellationToken)
     {
         var identity = MiniAppEndpointSupport.Authenticate(request, authenticator);
         if (identity is null) return Results.Unauthorized();
-        var access = await MiniAppEndpointSupport.AuthorizeCommunityAsync(request, community, authenticator, resolver, cancellationToken);
         var canAdminister = await authorization.CanAdministerCommunityAsync(identity.TelegramUserId, community, cancellationToken);
+        if (forAdministration == true && !canAdminister) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        var access = forAdministration == true ? null
+            : await MiniAppEndpointSupport.AuthorizeCommunityAsync(request, community, authenticator, resolver, cancellationToken);
         var resolvedCommunity = access?.Community;
         if (resolvedCommunity is null && canAdminister)
-            resolvedCommunity = await communityStore.FindByKeyAsync(community, cancellationToken);
-        if (resolvedCommunity is null) return Results.Forbid();
+            resolvedCommunity = await ReadManagedCommunityAsync(dbContext, community, cancellationToken);
+        if (resolvedCommunity is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var gathering = await dbContext.GameGatherings.AsNoTracking()
             .Include(x => x.OrganizerParticipant).Include(x => x.Expansions)
             .Include(x => x.Participants).ThenInclude(x => x.Participant)
@@ -143,7 +166,7 @@ internal static class GatheringEndpoints
         var localStart = TimeZoneInfo.ConvertTime(gathering.StartsAtUtc,
             TimeZoneInfo.FindSystemTimeZoneById(resolvedCommunity.TimeZoneId));
         var canManage = GatheringAccessPolicy.CanManage(gathering, organizerControls, now);
-        if (forEdit == true && !canManage) return Results.Forbid();
+        if (forEdit == true && !canManage) return Results.StatusCode(StatusCodes.Status403Forbidden);
         return Results.Ok(new
         {
             Gathering = presentation.BuildDetails(gathering, resolvedCommunity),
@@ -368,14 +391,14 @@ internal static class GatheringEndpoints
             authenticator, resolver, cancellationToken);
         var canAdminister = await authorization.CanAdministerCommunityAsync(
             identity.TelegramUserId, body.CommunityKey, cancellationToken);
-        if (access is null && !canAdminister) return Results.Forbid();
+        if (access is null && !canAdminister) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var organizerTelegramUserId = await dbContext.GameGatherings.AsNoTracking()
             .Where(x => x.PublicId == publicId && x.CommunityKey == body.CommunityKey)
             .Select(x => (long?)x.OrganizerParticipant.TelegramUserId)
             .SingleOrDefaultAsync(cancellationToken);
         if (organizerTelegramUserId is null) return Results.NotFound();
         var manages = access is not null && organizerTelegramUserId == identity.TelegramUserId;
-        if (!manages && !canAdminister) return Results.Forbid();
+        if (!manages && !canAdminister) return Results.StatusCode(StatusCodes.Status403Forbidden);
         return Results.Ok(new { Published = await publication.PublishAsync(publicId, cancellationToken) });
     }
 

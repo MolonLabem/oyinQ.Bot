@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using oyinQ.Bot.Data;
 using oyinQ.Bot.Data.Entities;
 using oyinQ.Bot.Features.Gatherings;
+using oyinQ.Bot.Features.Collections;
+using oyinQ.Bot.Features.Communities;
 using oyinQ.Bot.Integrations.Telegram;
 
 namespace oyinQ.Bot.Features.Notifications;
@@ -12,7 +14,8 @@ public interface INotificationTransport
     Task<NotificationReceipt> SendAsync(Notification notification, Participant recipient, CancellationToken ct);
 }
 
-public sealed class NotificationDispatcher(AppDbContext db, TimeProvider time, INotificationTransport transport, Features.Catalog.GameProviderService? providers = null)
+public sealed class NotificationDispatcher(AppDbContext db, TimeProvider time, INotificationTransport transport,
+    Features.Catalog.GameProviderService? providers = null, ICommunityMembershipVerifier? membership = null)
 {
     public async Task<bool> ProcessOneAsync(CancellationToken ct)
     {
@@ -55,9 +58,14 @@ public sealed class NotificationDispatcher(AppDbContext db, TimeProvider time, I
             var prefs = await db.NotificationPreferences.AsNoTracking().SingleOrDefaultAsync(x => x.ParticipantId == row.ParticipantId, ct)
                 ?? new NotificationPreferences();
             if (!NotificationPolicy.Allows(row.Kind, prefs)) row.State = NotificationState.SuppressedByPreference;
+            else if (row.Kind is NotificationKind.WishTimeThreshold or NotificationKind.WishTimeGathering
+                && row.Participant.PrivateChatStartedAt.HasValue && row.Participant.TelegramDeliveryBlockedAt is null
+                && !await CheckWishTimeMembershipAsync(row, ct)) { }
             else if (row.Kind is NotificationKind.CampBoxOffered or NotificationKind.CampBoxConfirmed or NotificationKind.CampBringRequested or NotificationKind.CampBringDeclined
                 && !await new CampWishlistNotifications(db, time).PrepareAsync(row, ct)) row.State = NotificationState.Expired;
-            else if (row.Kind == NotificationKind.WishlistGathering && !await PrepareWishlistAsync(row, now, ct)) row.State = NotificationState.Expired;
+            else if (row.Kind is NotificationKind.WishlistGathering or NotificationKind.WishTimeGathering
+                && !await PrepareWishlistAsync(row, time.GetUtcNow(), ct)) row.State = NotificationState.Expired;
+            else if (row.Kind == NotificationKind.WishTimeThreshold && !await PrepareThresholdAsync(row, time.GetUtcNow(), ct)) row.State = NotificationState.Expired;
             else if (row.Kind == NotificationKind.WaitlistPromotion && !await PromotionStillValidAsync(row, now, ct)) row.State = NotificationState.Expired;
             else if (row.Kind == NotificationKind.Reminder && !await PrepareReminderAsync(row, prefs, now, ct)) { }
             else if (row.Kind == NotificationKind.PlayConfirmationReminder && !await PreparePlayConfirmationAsync(row, now, ct)) { }
@@ -66,7 +74,10 @@ public sealed class NotificationDispatcher(AppDbContext db, TimeProvider time, I
             else if (row.Participant.PrivateChatStartedAt is null || row.Participant.TelegramDeliveryBlockedAt is not null)
             { row.State = NotificationState.CannotMessageUser; row.LastAttemptAt = now; row.LastErrorCategory = "private_chat_unavailable"; }
             else
-            { row.State = NotificationState.Delivering; row.AttemptCount++; row.LastAttemptAt = now; row.LeaseExpiresAt = now.AddMinutes(2); }
+            {
+                var boundary = time.GetUtcNow();
+                row.State = NotificationState.Delivering; row.AttemptCount++; row.LastAttemptAt = boundary; row.LeaseExpiresAt = boundary.AddMinutes(2);
+            }
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
         }
@@ -85,6 +96,26 @@ public sealed class NotificationDispatcher(AppDbContext db, TimeProvider time, I
         // Keep the observed response durable even if the HTTP request that initiated work was cancelled.
         await db.SaveChangesAsync(CancellationToken.None);
         return true;
+    }
+
+    private async Task<bool> CheckWishTimeMembershipAsync(Notification row, CancellationToken ct)
+    {
+        var chatId = await db.OyinQCommunities.Where(c => c.Key == row.CommunityKey && c.IsActive && c.DeletedAt == null)
+            .Select(c => (long?)c.TelegramChatId).SingleOrDefaultAsync(ct);
+        try
+        {
+            if (chatId.HasValue && membership != null && await membership.IsMemberAsync(chatId.Value, row.Participant.TelegramUserId, ct))
+                return true;
+            row.State = NotificationState.Expired;
+        }
+        catch (CommunityMembershipUnavailableException)
+        {
+            // No send was attempted; other recipients can proceed while Telegram recovers.
+            row.State = NotificationState.Pending;
+            row.NextAttemptAt = time.GetUtcNow().AddMinutes(1);
+            row.LastErrorCategory = "membership_unavailable";
+        }
+        return false;
     }
 
     private static bool IsCurrentGatheringNotice(NotificationKind kind) => kind is
@@ -157,11 +188,45 @@ public sealed class NotificationDispatcher(AppDbContext db, TimeProvider time, I
             || g.Participants.Any(x => x.ParticipantId == row.ParticipantId
                 && x.Status is GatheringParticipationStatus.Confirmed or GatheringParticipationStatus.Waitlisted)) return false;
         var game = GatheringGameSnapshotSerializer.Deserialize(g.GameSnapshotJson);
+        if (row.Kind == NotificationKind.WishTimeGathering)
+        {
+            if (!GatheringLifecycle.IsJoinOpen(g, now) || row.ProposalSlot is not { } slot) return false;
+            var slots = await db.WishTimeProposals.Where(p => p.Id == row.ProposalId && p.CommunityKey == g.CommunityKey
+                && p.GatheringId == g.PublicId && p.Votes.Any(v => v.Slot == slot && v.ParticipantId == row.ParticipantId))
+                .Select(p => p.Slots).SingleOrDefaultAsync(ct);
+            if (slots is null || slot < 0 || slot >= slots.Length) return false;
+            var current = GatheringPresentationService.FormatLocalDateTime(g.StartsAtUtc, g.Community.TimeZoneId);
+            var when = g.StartsAtUtc == slots[slot] ? $"Вы голосовали за это время: {current}."
+                : $"Вы выбрали {GatheringPresentationService.FormatLocalDateTime(slots[slot], g.Community.TimeZoneId)}. Сбор перенесли на {current}.";
+            row.Text = $"🎲 Открыта запись на «{game.Name}»\n\n{when}\nЧтобы занять место, запишитесь на сбор.";
+            return true;
+        }
         if (!await db.GameWishes.AnyAsync(x => x.CommunityKey == g.CommunityKey && x.ParticipantId == row.ParticipantId
             && x.BggId == game.BggId, ct)) return false;
         row.Text = $"🎲 Новый сбор: «{game.Name}»\n\nВы отмечали эту игру как «Хочу сыграть».\n"
             + GatheringPresentationService.FormatLocalDateTime(g.StartsAtUtc, g.Community.TimeZoneId)
             + $" · сейчас {GatheringCapacity.OccupiedSeats(g)}/{g.MaximumPlayers} игроков";
+        return true;
+    }
+
+    private async Task<bool> PrepareThresholdAsync(Notification row, DateTimeOffset now, CancellationToken ct)
+    {
+        if (row.ProposalSlot is not { } slot) return false;
+        var state = await (from proposal in db.WishTimeProposals.AsNoTracking()
+            join community in db.OyinQCommunities on proposal.CommunityKey equals community.Key
+            where proposal.Id == row.ProposalId && proposal.CommunityKey == row.CommunityKey && proposal.HostId == row.ParticipantId
+                && proposal.GatheringId == null && !proposal.Cancelled && proposal.ExpiresAt > now
+                && community.IsActive && community.DeletedAt == null
+            select new { Proposal = proposal, community.TimeZoneId, Count = proposal.Votes.Count(v => v.Slot == slot) })
+            .SingleOrDefaultAsync(ct);
+        if (state == null || slot < 0 || slot >= state.Proposal.Slots.Length || state.Proposal.Slots[slot] <= now) return false;
+        var p = state.Proposal;
+        var minimum = WishTimeProposalService.MinimumFor(p);
+        if (state.Count < minimum) return false;
+        var name = ClubCollectionSerializer.Deserialize(p.SnapshotJson).Games.Single().Name;
+        row.Text = $"🎲 На «{name}» набралось достаточно игроков!\n\n"
+            + GatheringPresentationService.FormatLocalDateTime(p.Slots[slot], state.TimeZoneId)
+            + $"\nГолосов: {state.Count}. Для игры нужно: {minimum}.\n\nМожно создавать сбор.";
         return true;
     }
 

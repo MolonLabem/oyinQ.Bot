@@ -10,8 +10,7 @@ export async function changeDateTime(host: Element, value: string, index = 0) {
   const group = host.querySelectorAll(".datetime-field")[index];
   await act(async () => {
     const date = group.querySelector<HTMLInputElement>('input[data-date-input]')!;
-    const text = value.slice(0, 10).split("-").reverse().join(".");
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(date, text);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(date, value.slice(0, 10));
     date.dispatchEvent(new Event("input", { bubbles: true }));
   });
   if (!value) return;

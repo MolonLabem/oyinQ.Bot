@@ -17,9 +17,38 @@ internal static class RecruitmentEndpoints
         group.MapPut("/wishlist/{bggId:long}", SetWishAsync);
         group.MapGet("/wishlist/{bggId:long}", GetWishAsync);
         group.MapPost("/gatherings/{id:guid}/recruitment", RequestAsync);
+        group.MapAdminRecruitmentEndpoints();
+    }
+
+    internal static void MapAdminRecruitmentEndpoints(this RouteGroupBuilder group)
+    {
         group.MapGet("/admin/communities/{key}/recruitment", GetSettingsAsync);
         group.MapPut("/admin/communities/{key}/recruitment", SetSettingsAsync);
         group.MapPost("/admin/communities/{key}/recruitment", RequestAsAdminAsync);
+        var announcements = group.MapGroup("/admin/communities/{key}/recruitment/announcements");
+        announcements.AddEndpointFilter(async (context, next) =>
+        {
+            var request = context.HttpContext.Request;
+            var key = (string)request.RouteValues["key"]!;
+            var services = request.HttpContext.RequestServices;
+            if (await MiniAppEndpointSupport.AuthenticateCommunityAdminAsync(request, key,
+                    services.GetRequiredService<TelegramMiniAppAuthenticator>(), services.GetRequiredService<IAdminAuthorizationService>(),
+                    request.HttpContext.RequestAborted) == null)
+                return MiniAppEndpointSupport.Problem("forbidden", "Нет доступа к управлению этим сообществом.", StatusCodes.Status403Forbidden);
+            try { return await next(context); }
+            catch (Exception e) { return MiniAppEndpointSupport.FromException(e); }
+        });
+        announcements.MapGet("", (string key, int? page, int? historyPage, RecruitmentAnnouncementService service, CancellationToken ct) =>
+            service.OverviewAsync(key, page ?? 1, historyPage ?? 1, ct));
+        announcements.MapPut("", async (string key, RecruitmentAnnouncementSettings body, RecruitmentAnnouncementService service, CancellationToken ct) =>
+        {
+            await service.SetAsync(key, body, ct);
+            return Results.Ok(body);
+        });
+        announcements.MapPost("/{gatheringId:guid}", (string key, Guid gatheringId, RecruitmentAnnouncementService service, CancellationToken ct) =>
+            service.RequestAsync(key, gatheringId, ct));
+        announcements.MapPost("/{gatheringId:guid}/retry", (string key, Guid gatheringId, RecruitmentAnnouncementService service, CancellationToken ct) =>
+            service.RetryAutomaticAsync(key, gatheringId, ct));
     }
 
     private static async Task<IResult> GetWishAsync(HttpRequest request, long bggId, string community,
@@ -63,7 +92,7 @@ internal static class RecruitmentEndpoints
         TelegramMiniAppAuthenticator auth, IAdminAuthorizationService authorization, RecruitmentDigestService service, CancellationToken ct)
     {
         var identity = MiniAppEndpointSupport.Authenticate(request, auth);
-        if (identity is null) return Results.Forbid();
+        if (identity is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try { return Results.Ok(await service.RequestAsAdminAsync(key, identity.TelegramUserId, authorization, ct)); }
         catch (Exception e) { return MiniAppEndpointSupport.FromException(e); }
     }
@@ -72,7 +101,7 @@ internal static class RecruitmentEndpoints
         TelegramMiniAppAuthenticator auth, IAdminAuthorizationService authorization, AppDbContext db, CancellationToken ct)
     {
         var identity = MiniAppEndpointSupport.Authenticate(request, auth);
-        if (identity is null || !await authorization.CanAdministerCommunityAsync(identity.TelegramUserId, key, ct)) return Results.Forbid();
+        if (identity is null || !await authorization.CanAdministerCommunityAsync(identity.TelegramUserId, key, ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
         return Results.Ok(new CooldownSettings(await db.OyinQCommunities.Where(x => x.Key == key).Select(x => x.RecruitmentCooldownHours).SingleAsync(ct)));
     }
 
@@ -80,7 +109,7 @@ internal static class RecruitmentEndpoints
         TelegramMiniAppAuthenticator auth, IAdminAuthorizationService authorization, RecruitmentDigestService service, CancellationToken ct)
     {
         var identity = MiniAppEndpointSupport.Authenticate(request, auth);
-        if (identity is null || !await authorization.CanAdministerCommunityAsync(identity.TelegramUserId, key, ct)) return Results.Forbid();
+        if (identity is null || !await authorization.CanAdministerCommunityAsync(identity.TelegramUserId, key, ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try { await service.SetCooldownAsync(key, body.Hours, ct); return Results.Ok(body); }
         catch (Exception e) { return MiniAppEndpointSupport.FromException(e); }
     }

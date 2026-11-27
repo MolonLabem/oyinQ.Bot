@@ -9,10 +9,10 @@ import { CommunityDemand } from "./CommunityDemand";
 import type { TimeProposal } from "./timeProposal";
 
 vi.mock("../../api/client", async original => ({ ...await original<object>(), api: vi.fn() }));
-const game = { bggId: 42, name: "Каркассон", expansions: [] };
+const game = { bggId: 42, name: "Каркассон", minPlayers: 2, maxPlayers: 5, expansions: [] };
 const slots = ["2028-09-10T19:00", "2028-09-11T19:00"].map((startsAtLocal, index) =>
   ({ index, startsAtLocal, startsAtUtc: startsAtLocal + ":00Z", voteCount: 0, voted: false }));
-const proposal: TimeProposal = { id: "proposal", game, bggId: 42, slots, status: "open", canManage: false };
+const proposal: TimeProposal = { id: "proposal", game, bggId: 42, minimumPlayers: 2, slots, status: "open", canManage: false };
 const props = { communityKey: "my-club", timeZone: "UTC", saved: vi.fn() };
 let host: HTMLDivElement, root: Root;
 const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent === label)!;
@@ -26,7 +26,7 @@ afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi
 it("requires distinct slots and submits local times for the selected club", async () => {
   const close = vi.fn();
   vi.mocked(api).mockResolvedValue(proposal);
-  await act(async () => root.render(<ProposeTimes {...props} bggId={42} close={close} />));
+  await act(async () => root.render(<ProposeTimes {...props} game={game} close={close} />));
   await changeDateTime(host, slots[0].startsAtLocal);
   await changeDateTime(host, slots[0].startsAtLocal, 1);
   const submit = () => act(async () => { host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
@@ -35,7 +35,7 @@ it("requires distinct slots and submits local times for the selected club", asyn
   expect(api).not.toHaveBeenCalled();
   await changeDateTime(host, slots[1].startsAtLocal, 1); await submit();
   expect(api).toHaveBeenCalledWith("/wishlist/42/proposals?community=my-club", {
-    method: "POST", body: JSON.stringify({ startsAtLocal: slots.map(s => s.startsAtLocal) }),
+    method: "POST", body: JSON.stringify({ startsAtLocal: slots.map(s => s.startsAtLocal), minimumPlayers: 2 }),
   });
   expect(close).toHaveBeenCalledOnce();
 });
@@ -48,7 +48,7 @@ it("saves multiple availability votes explicitly and keeps host controls private
   expect(api).not.toHaveBeenCalled();
   expect(button("Создать сбор")).toBeUndefined();
   await act(async () => button("Сохранить ответ").click());
-  expect(api).toHaveBeenCalledWith("/wishlist/42/proposals/proposal/votes?community=my-club", { method: "PUT", body: '{"slots":[0,1]}' });
+  expect(api).toHaveBeenCalledWith("/wishlist/42/proposals/proposal/votes?community=my-club", { method: "PUT", body: '{"slots":[0,1],"originalSlots":[]}' });
   expect(create).not.toHaveBeenCalled();
 });
 
@@ -58,8 +58,30 @@ it("opens the host’s selected time without publishing or reserving seats", asy
   expect(button("Создать сбор").disabled).toBe(true);
   await act(async () => { const pick = host.querySelector("select")!; pick.value = "1"; pick.dispatchEvent(new Event("change", { bubbles: true })); });
   await act(async () => button("Создать сбор").click());
-  expect(create).toHaveBeenCalledWith(42, { id: proposal.id, game, startsAtLocal: slots[1].startsAtLocal, availableTimes: slots.map(s => s.startsAtLocal) });
+  expect(create).toHaveBeenCalledWith(42, { id: proposal.id, game, startsAtLocal: slots[1].startsAtLocal, availableTimes: slots.map(s => s.startsAtLocal), minimumPlayers: 2 });
   expect(api).not.toHaveBeenCalled();
+});
+
+it("retains the original selection when a Telegram vote changes during Mini App editing", async () => {
+  vi.mocked(api).mockResolvedValue(proposal);
+  await act(async () => root.render(<WishlistTimeProposal {...props} proposal={proposal} />));
+  await act(async () => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+  const telegramVote = { ...proposal, slots: slots.map((slot, i) => ({ ...slot, voted: i === 1 })) };
+  await act(async () => root.render(<WishlistTimeProposal {...props} proposal={telegramVote} />));
+  await act(async () => button("Сохранить ответ").click());
+  expect(api).toHaveBeenCalledWith("/wishlist/42/proposals/proposal/votes?community=my-club",
+    { method: "PUT", body: '{"slots":[0],"originalSlots":[]}' });
+});
+
+it("disables an elapsed option while the ballot remains open", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(Date.parse(slots[0].startsAtUtc) - 1000));
+  await act(async () => root.render(<WishlistTimeProposal {...props} proposal={proposal} />));
+  const options = host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+  expect(options[0].disabled).toBe(false);
+  await act(async () => vi.advanceTimersByTime(1001));
+  expect(options[0].disabled).toBe(true); expect(options[1].disabled).toBe(false);
+  expect(host.textContent).toContain("Время прошло");
 });
 
 it("groups polls by game and keeps a poll visible after the last wish is removed", async () => {

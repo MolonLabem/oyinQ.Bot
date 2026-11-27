@@ -3,7 +3,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -61,7 +60,8 @@ public sealed class AdminOverviewPhotoTests
             NullLogger<TelegramCommunityPhotoService>.Instance);
         var authenticator = new TelegramMiniAppAuthenticator(Options.Create(new BotOptions { Token = "123:test" }), TimeProvider.System);
         var request = new DefaultHttpContext().Request;
-        Assert.IsType<ForbidHttpResult>(await AdminEndpoints.OverviewAsync(request, db, authenticator, authorization, photos, default));
+        var denied = await AdminEndpoints.OverviewAsync(request, db, authenticator, authorization, photos, default);
+        Assert.Equal(StatusCodes.Status403Forbidden, Assert.IsAssignableFrom<IStatusCodeHttpResult>(denied).StatusCode);
         request.Headers["X-Telegram-Init-Data"] = SignedData();
 
         var result = await AdminEndpoints.OverviewAsync(request, db, authenticator, authorization, photos, default);

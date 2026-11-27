@@ -1251,6 +1251,12 @@ namespace oyinQ.Bot.Data.Migrations
                     b.Property<long>("ParticipantId")
                         .HasColumnType("bigint");
 
+                    b.Property<Guid?>("ProposalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int?>("ProposalSlot")
+                        .HasColumnType("integer");
+
                     b.Property<int>("State")
                         .HasColumnType("integer");
 
@@ -1322,6 +1328,16 @@ namespace oyinQ.Bot.Data.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<bool>("AutoRecruitmentEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
+                    b.Property<int>("AutoRecruitmentLeadHours")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(12);
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1353,6 +1369,9 @@ namespace oyinQ.Bot.Data.Migrations
                         .HasColumnType("integer")
                         .HasDefaultValue(4);
 
+                    b.Property<int?>("RecruitmentTopicOverride")
+                        .HasColumnType("integer");
+
                     b.Property<long>("TelegramChatId")
                         .HasColumnType("bigint");
 
@@ -1372,6 +1391,8 @@ namespace oyinQ.Bot.Data.Migrations
 
                     b.ToTable("OyinQCommunities", null, t =>
                         {
+                            t.HasCheckConstraint("CK_Community_AutoRecruitmentLead", "\"AutoRecruitmentLeadHours\" BETWEEN 1 AND 168");
+
                             t.HasCheckConstraint("CK_Community_RecruitmentCooldown", "\"RecruitmentCooldownHours\" BETWEEN 1 AND 24");
                         });
                 });
@@ -1572,6 +1593,16 @@ namespace oyinQ.Bot.Data.Migrations
                     b.Property<DateTimeOffset?>("DeliveredAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Error")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
+
+                    b.Property<bool>("ExplicitAnnouncement")
+                        .HasColumnType("boolean");
+
+                    b.Property<long?>("GatheringId")
+                        .HasColumnType("bigint");
+
                     b.Property<bool>("IncludeAllUpcoming")
                         .HasColumnType("boolean");
 
@@ -1591,7 +1622,11 @@ namespace oyinQ.Bot.Data.Migrations
 
                     b.HasIndex("CommunityKey")
                         .IsUnique()
-                        .HasFilter("\"State\" IN (0, 1, 2)");
+                        .HasFilter("\"State\" IN (0, 1, 2) AND (\"GatheringId\" IS NULL OR \"ExplicitAnnouncement\")");
+
+                    b.HasIndex("GatheringId")
+                        .IsUnique()
+                        .HasFilter("\"GatheringId\" IS NOT NULL AND NOT \"ExplicitAnnouncement\"");
 
                     b.HasIndex("State", "RequestedAt");
 
@@ -1720,6 +1755,27 @@ namespace oyinQ.Bot.Data.Migrations
                     b.ToTable("TelegramMessageCleanups", (string)null);
                 });
 
+            modelBuilder.Entity("oyinQ.Bot.Data.Entities.WishTimeCallback", b =>
+                {
+                    b.Property<string>("CallbackId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<long>("ParticipantId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("ProposalId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("CallbackId");
+
+                    b.HasIndex("ParticipantId");
+
+                    b.HasIndex("ProposalId");
+
+                    b.ToTable("WishTimeCallbacks");
+                });
+
             modelBuilder.Entity("oyinQ.Bot.Data.Entities.WishTimeProposal", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1731,6 +1787,10 @@ namespace oyinQ.Bot.Data.Migrations
 
                     b.Property<bool>("Cancelled")
                         .HasColumnType("boolean");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(240)
+                        .HasColumnType("character varying(240)");
 
                     b.Property<string>("CommunityKey")
                         .IsRequired()
@@ -1748,6 +1808,26 @@ namespace oyinQ.Bot.Data.Migrations
                     b.Property<long>("HostId")
                         .HasColumnType("bigint");
 
+                    b.Property<int?>("MinimumPlayers")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("NextSlotExpiryAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("PublicationAttemptId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("PublicationLeaseExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("PublicationRevision")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("PublicationStatus")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(6);
+
                     b.PrimitiveCollection<DateTimeOffset[]>("Slots")
                         .IsRequired()
                         .HasColumnType("timestamp with time zone[]");
@@ -1756,11 +1836,19 @@ namespace oyinQ.Bot.Data.Migrations
                         .IsRequired()
                         .HasColumnType("jsonb");
 
+                    b.Property<long?>("TelegramChatId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int?>("TelegramMessageId")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("GatheringId");
 
                     b.HasIndex("HostId");
+
+                    b.HasIndex("PublicationStatus", "NextSlotExpiryAt");
 
                     b.HasIndex("CommunityKey", "BggId", "CreatedAt");
 
@@ -2192,7 +2280,14 @@ namespace oyinQ.Bot.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("oyinQ.Bot.Data.Entities.GameGathering", "Gathering")
+                        .WithMany()
+                        .HasForeignKey("GatheringId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
                     b.Navigation("Community");
+
+                    b.Navigation("Gathering");
                 });
 
             modelBuilder.Entity("oyinQ.Bot.Data.Entities.ReleaseAnnouncement", b =>
@@ -2228,6 +2323,21 @@ namespace oyinQ.Bot.Data.Migrations
                     b.HasOne("oyinQ.Bot.Data.Entities.KnownTelegramChat", null)
                         .WithMany()
                         .HasForeignKey("TelegramChatId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("oyinQ.Bot.Data.Entities.WishTimeCallback", b =>
+                {
+                    b.HasOne("oyinQ.Bot.Data.Entities.Participant", null)
+                        .WithMany()
+                        .HasForeignKey("ParticipantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("oyinQ.Bot.Data.Entities.WishTimeProposal", null)
+                        .WithMany()
+                        .HasForeignKey("ProposalId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

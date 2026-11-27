@@ -3,7 +3,6 @@ using oyinQ.Bot.Data;
 using oyinQ.Bot.Data.Entities;
 using oyinQ.Bot.Features.Communities;
 using oyinQ.Bot.Integrations.Telegram;
-using Telegram.Bot.Exceptions;
 using Telegram.Bot.Types;
 
 namespace oyinQ.Bot.Features.Gatherings;
@@ -25,10 +24,7 @@ public sealed class GatheringPublicationService(
             if (row.PublicationStatus is GatheringPublicationStatus.Preparing or GatheringPublicationStatus.Delivering)
             {
                 if (row.PublicationLeaseExpiresAt > now) return false;
-                row.PublicationStatus = row.PublicationStatus == GatheringPublicationStatus.Delivering && row.TelegramMessageId is null
-                    ? GatheringPublicationStatus.DeliveryUnknown : GatheringPublicationStatus.Failed;
-                row.PublicationAttemptId = null;
-                row.PublicationLeaseExpiresAt = null;
+                GroupPublicationAttempt.Recover(row);
                 row.PublicationError = row.PublicationStatus == GatheringPublicationStatus.DeliveryUnknown
                     ? "Не удалось подтвердить отправку объявления. Проверьте сообщения в группе; повторная отправка отключена."
                     : "Подготовка или обновление объявления прерваны. Повторите публикацию.";
@@ -45,10 +41,8 @@ public sealed class GatheringPublicationService(
                 await dbContext.SaveChangesAsync(cancellationToken); await transaction.CommitAsync(cancellationToken);
                 return false;
             }
-            attempt = Guid.NewGuid(); revision = row.PublicationRevision;
-            row.PublicationAttemptId = attempt;
-            row.PublicationStatus = GatheringPublicationStatus.Preparing;
-            row.PublicationLeaseExpiresAt = now.AddMinutes(2);
+            attempt = GroupPublicationAttempt.Prepare(row, now);
+            revision = row.PublicationRevision;
             row.LastPublicationAttemptAt = now;
             row.PublicationAttempts++;
             row.PublicationError = null;
@@ -78,13 +72,11 @@ public sealed class GatheringPublicationService(
                 if (row.PublicationAttemptId != attempt || row.PublicationStatus != GatheringPublicationStatus.Preparing) return false;
                 if (row.PublicationRevision != revision || row.PublicationLeaseExpiresAt <= timeProvider.GetUtcNow())
                 {
-                    row.PublicationStatus = GatheringPublicationStatus.Pending;
-                    row.PublicationAttemptId = null; row.PublicationLeaseExpiresAt = null;
+                    GroupPublicationAttempt.Reset(row, GatheringPublicationStatus.Pending);
                     await dbContext.SaveChangesAsync(cancellationToken); await transaction.CommitAsync(cancellationToken);
                     return false;
                 }
-                row.PublicationStatus = GatheringPublicationStatus.Delivering;
-                row.PublicationLeaseExpiresAt = timeProvider.GetUtcNow().AddMinutes(2);
+                GroupPublicationAttempt.Deliver(row, timeProvider.GetUtcNow());
                 await dbContext.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
             }
@@ -98,7 +90,7 @@ public sealed class GatheringPublicationService(
         catch (Exception e)
         {
             var unknown = sending && snapshot.TelegramMessageId is null
-                && !(e is ApiRequestException api && api.ErrorCode is >= 400 and < 500);
+                && GroupPublicationAttempt.UnknownSend(e);
             await FinishAsync(publicId, attempt, revision, null, e, unknown, CancellationToken.None);
             logger.LogWarning(e, "Gathering {GatheringPublicId} publication failed at {Stage}.", publicId, sending ? "send" : "preparation");
             if (cancellationToken.IsCancellationRequested) cancellationToken.ThrowIfCancellationRequested();
@@ -110,13 +102,7 @@ public sealed class GatheringPublicationService(
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
         var row = await LockAsync(publicId, ct);
-        // An expired sender cannot overwrite a replacement attempt. A known late receipt is still useful.
-        if (row.PublicationAttemptId != attempt && !(message is not null && row.PublicationStatus == GatheringPublicationStatus.DeliveryUnknown)) return;
-        if (message is not null) { row.TelegramChatId = message.Chat.Id; row.TelegramMessageId = message.Id; }
-        row.PublicationStatus = error is null
-            ? row.PublicationRevision == revision ? GatheringPublicationStatus.Published : GatheringPublicationStatus.Pending
-            : unknown ? GatheringPublicationStatus.DeliveryUnknown : GatheringPublicationStatus.Failed;
-        row.PublicationAttemptId = null; row.PublicationLeaseExpiresAt = null;
+        if (!GroupPublicationAttempt.Finish(row, attempt, revision, message, error is not null, unknown)) return;
         row.PublicationError = error is null ? null : unknown
             ? "Не удалось подтвердить отправку объявления. Проверьте сообщения в группе; повторная отправка отключена."
             : "Не удалось подготовить или обновить объявление. Повторите публикацию.";

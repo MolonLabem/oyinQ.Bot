@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { json } from "../../api/client";
 import { currentLocalMinute, formatLocalDateTime, isFutureLocalDateTime, plural, timeZoneLabel } from "../../app/format";
 import { DateTimeField } from "../../components/DateTimeField";
@@ -6,14 +6,20 @@ import { Field, Notice } from "../../components/Ui";
 import { useScreenRequest } from "../../hooks/useScreenRequest";
 import { useBackButton } from "../../hooks/useBackButton";
 import { telegram } from "../../telegram/webApp";
-import { futureProposalSlots, type ProposalSeed, type TimeProposal } from "./timeProposal";
+import { futureProposalSlots, proposalSeed, type ProposalSeed, type TimeProposal } from "./timeProposal";
+import type { ClubGame } from "../../api/types";
+import { normalizePlayerCountRange } from "../gatherings/playerCountRange";
+import { PlayerCountField } from "../gatherings/GatheringPlayerLimits";
 
 type Actions = { communityKey: string; timeZone: string; saved: (value: TimeProposal) => void };
 const pathFor = (key: string, game: number, suffix = "") =>
   `/wishlist/${game}/proposals${suffix}?community=${encodeURIComponent(key)}`;
 
-export function ProposeTimes({ communityKey, timeZone, bggId, saved, close }: Actions & { bggId: number; close: () => void }) {
+export function ProposeTimes({ communityKey, timeZone, game, saved, close }: Actions & { game: ClubGame; close: () => void }) {
   const request = useScreenRequest();
+  const range = normalizePlayerCountRange(game.minPlayers, game.maxPlayers);
+  const [minimumPlayers, setMinimum] = useState(range.minimum);
+  const [comment, setComment] = useState("");
   const [times, setTimes] = useState(["", ""]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -27,21 +33,26 @@ export function ProposeTimes({ communityKey, timeZone, bggId, saved, close }: Ac
     }
     setBusy(true); setError("");
     try {
-      saved(await request<TimeProposal>(pathFor(communityKey, bggId), json("POST", { startsAtLocal: times })));
+      saved(await request<TimeProposal>(pathFor(communityKey, game.bggId), json("POST", { startsAtLocal: times, minimumPlayers, comment: comment.trim() || undefined })));
       close();
     } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
     finally { setBusy(false); }
   }
   return <form className="proposal-editor" aria-busy={busy} onSubmit={submit}>
-    <p>Предложите два или три варианта. Часовой пояс клуба: {timeZoneLabel(timeZone)}.</p>
-    {times.map((time, index) => <DateTimeField key={index} label={`Вариант ${index + 1}`} value={time}
+    <h3>Голосование за время</h3>
+    <p className="muted">Время клуба · {timeZoneLabel(timeZone)}</p>
+    {times.map((time, index) => <div key={index} className="proposal-time"><DateTimeField label={`Вариант ${index + 1}`} value={time}
       min={currentLocalMinute(timeZone)} required disabled={busy}
-      onChange={value => setTimes(current => current.map((old, i) => i === index ? value : old))} />)}
-    <button type="button" disabled={busy} onClick={() => setTimes(current => current.length === 2 ? [...current, ""] : current.slice(0, 2))}>
-      {times.length === 2 ? "Добавить третий вариант" : "Убрать третий вариант"}
-    </button>
+      onChange={value => setTimes(current => current.map((old, i) => i === index ? value : old))} />
+      {times.length === 3 && <button type="button" className="ghost" disabled={busy} aria-label={`Удалить вариант ${index + 1}`}
+        onClick={() => setTimes(current => current.filter((_, i) => i !== index))}>Удалить</button>}</div>)}
+    {times.length === 2 && <button type="button" disabled={busy} onClick={() => setTimes(current => [...current, ""])}>Добавить третий вариант</button>}
+    <PlayerCountField label="Минимум игроков" min={range.minimum} max={range.maximum} value={minimumPlayers} onChange={setMinimum} disabled={busy} />
+    <p className="vote-note">Когда столько игроков выберут одно время, бот напишет вам. Свой голос тоже нужно отметить.</p>
+    <Field label="Комментарий (необязательно)"><textarea value={comment} maxLength={240} disabled={busy} rows={2}
+      onChange={event => setComment(event.target.value)} /></Field>
     {error && <Notice kind="danger">{error}</Notice>}
-    <div className="row"><button className="primary" disabled={busy} type="submit">{busy ? "Сохраняем…" : "Предложить варианты"}</button>
+    <div className="row"><button className="primary" disabled={busy} type="submit">{busy ? "Сохраняем…" : "Опубликовать в Telegram"}</button>
       <button type="button" disabled={busy} onClick={close}>Отмена</button></div>
   </form>;
 }
@@ -51,13 +62,21 @@ export function WishlistTimeProposal({ proposal, communityKey, timeZone, saved, 
   initiallyOpen?: boolean; distinguish?: boolean; createSeparate?: () => void;
 }) {
   const request = useScreenRequest();
-  const [editedVotes, setEditedVotes] = useState<number[]>();
+  const [editedVotes, setEditedVotes] = useState<{ original: number[]; selected: number[] }>();
   const [chosenSlot, setChosenSlot] = useState<number>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
   const future = futureProposalSlots(proposal);
-  const votes = editedVotes ?? future.filter(slot => slot.voted).map(slot => slot.index);
+  const nextExpiry = Math.min(...future.map(slot => Date.parse(slot.startsAtUtc)));
+  const [clockTick, tick] = useState(0);
+  useEffect(() => {
+    if (proposal.status !== "open" || !Number.isFinite(nextExpiry)) return;
+    const timer = window.setTimeout(() => tick(value => value + 1), Math.min(2_147_483_647, Math.max(0, nextExpiry - Date.now())));
+    return () => window.clearTimeout(timer);
+  }, [proposal.status, nextExpiry, clockTick]);
+  const currentVotes = future.filter(slot => slot.voted).map(slot => slot.index);
+  const votes = editedVotes?.selected ?? currentVotes;
   const chosen = future.find(slot => slot.index === chosenSlot);
   async function save(cancel = false) {
     if (busy) return;
@@ -65,7 +84,8 @@ export function WishlistTimeProposal({ proposal, communityKey, timeZone, saved, 
     try {
       if (cancel && !await telegram.confirm("Закрыть предложение времени для этой игры?")) return;
       const suffix = `/${proposal.id}${cancel ? "" : "/votes"}`;
-      const options = cancel ? json("DELETE") : json("PUT", { slots: future.filter(slot => votes.includes(slot.index)).map(s => s.index) });
+      const options = cancel ? json("DELETE") : json("PUT", { slots: future.filter(slot => votes.includes(slot.index)).map(s => s.index),
+        originalSlots: editedVotes?.original.filter(index => future.some(slot => slot.index === index)) });
       saved(await request<TimeProposal>(pathFor(communityKey, proposal.bggId, suffix), options));
       setEditedVotes(undefined); setFeedback(cancel ? "" : "Ответ сохранён.");
     } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
@@ -75,26 +95,31 @@ export function WishlistTimeProposal({ proposal, communityKey, timeZone, saved, 
     ? <button onClick={() => open(proposal.gatheringId!)}>Открыть сбор</button>
     : <p className="muted">{proposal.status === "cancelled" ? "Предложение закрыто." : "Предложенное время прошло."}</p>;
   return <div className="time-proposal">
-    <details className="proposal-vote" open={initiallyOpen}><summary>Выбрать время <small>{distinguish ? formatLocalDateTime(future[0].startsAtLocal) : plural(future.length, "вариант", "варианта", "вариантов")}</small></summary>
+    <details className="proposal-vote" open={initiallyOpen}><summary>Выбрать время <small>{distinguish ? formatLocalDateTime(future[0].startsAtLocal, "/") : plural(future.length, "вариант", "варианта", "вариантов")}</small></summary>
+      {proposal.comment && <p className="proposal-comment">{proposal.comment}</p>}
+      {proposal.canManage && (proposal.publicationState === "Failed" || proposal.publicationState === "DeliveryUnknown") &&
+        <Notice kind="warning">{proposal.publicationState === "Failed" ? "Не удалось опубликовать голосование. Администратор может повторить отправку."
+          : "Telegram не подтвердил отправку голосования. Проверьте чат клуба."}</Notice>}
       <fieldset disabled={busy} className="proposal-slots"><legend>Когда вам удобно?</legend>
         <small className="muted">Время клуба · {timeZoneLabel(timeZone)}</small>
         {proposal.slots.map(slot => <label className="check" key={slot.index}>
           <input type="checkbox" disabled={!future.includes(slot)} checked={future.includes(slot) ? votes.includes(slot.index) : slot.voted}
-            onChange={event => { setFeedback(""); setEditedVotes(event.target.checked ? [...votes, slot.index] : votes.filter(id => id !== slot.index)); }} />
-          <span>{formatLocalDateTime(slot.startsAtLocal)}</span><small>Могут: {slot.voteCount}</small>
+            onChange={event => { setFeedback(""); setEditedVotes({ original: editedVotes?.original ?? currentVotes,
+              selected: event.target.checked ? [...votes, slot.index] : votes.filter(id => id !== slot.index) }); }} />
+          <span>{formatLocalDateTime(slot.startsAtLocal, "/")}</span><small>{future.includes(slot)
+            ? `${slot.voteCount} из ${proposal.minimumPlayers}${slot.voteCount >= proposal.minimumPlayers ? " · минимум набран" : ""}` : "Время прошло"}</small>
         </label>)}
       </fieldset>
-      <p className="vote-note">Запись откроется после создания сбора.</p>
+      <p className="vote-note">Отметьте всё подходящее время. После создания сбора на игру нужно записаться отдельно.</p>
       <button type="button" disabled={busy || !editedVotes} onClick={() => void save()}>Сохранить ответ</button>
       {feedback && <p role="status">{feedback}</p>}
     </details>
     {proposal.canManage && create && <details className="proposal-management"><summary>Назначить сбор по голосованию</summary><div className="proposal-host">
         <Field label="Время для сбора"><select disabled={busy} value={chosen?.index ?? ""} onChange={event => setChosenSlot(Number(event.target.value))}>
           <option value="" disabled>Выберите время</option>
-          {future.map(slot => <option key={slot.index} value={slot.index}>{formatLocalDateTime(slot.startsAtLocal)} · могут {slot.voteCount}</option>)}
+          {future.map(slot => <option key={slot.index} value={slot.index}>{formatLocalDateTime(slot.startsAtLocal, "/")} · могут {slot.voteCount}</option>)}
         </select></Field>
-        <div className="row"><button className="primary" disabled={busy || !chosen} onClick={() => chosen && create(proposal.bggId,
-          { id: proposal.id, game: proposal.game, startsAtLocal: chosen.startsAtLocal, availableTimes: future.map(slot => slot.startsAtLocal) })}>Создать сбор</button>
+        <div className="row"><button className="primary" disabled={busy || !chosen} onClick={() => chosen && create(proposal.bggId, proposalSeed(proposal, chosen))}>Создать сбор</button>
           <button disabled={busy} onClick={() => void save(true)}>Закрыть предложение</button></div>
         {createSeparate && <button className="ghost" disabled={busy} onClick={createSeparate}>Создать отдельный сбор</button>}
       </div></details>}

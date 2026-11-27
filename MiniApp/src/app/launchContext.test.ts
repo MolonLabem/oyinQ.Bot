@@ -2,6 +2,14 @@ import { describe, expect, it } from "vitest";
 import { miniAppLaunchContext } from "./launchContext";
 
 describe("Mini App launch context", () => {
+  it("resolves group vote details and the organizer's private slot link", () => {
+    const id = "1b67be1d-caba-41d0-855d-04bc29bd042d";
+    const group = "w-Hb5nG7rK0EGFXQS8Kb0ELQ-club";
+    expect(miniAppLaunchContext("", group)).toEqual({ communityKey: "club", proposalId: id });
+    expect(miniAppLaunchContext("?community=club&proposal=" + id + "&slot=0"))
+      .toEqual({ communityKey: "club", proposalId: id, proposalSlot: 0 });
+    expect(miniAppLaunchContext("?community=other", group).proposalId).toBeUndefined();
+  });
   it("opens a gathering from the direct Main Mini App start parameter", () => {
     expect(miniAppLaunchContext("", "g-Hb5nG7rK0EGFXQS8Kb0ELQ-club-main")).toEqual({
       communityKey: "club-main",

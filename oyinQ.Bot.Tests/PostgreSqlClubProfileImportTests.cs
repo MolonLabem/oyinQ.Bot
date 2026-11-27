@@ -98,7 +98,7 @@ public sealed partial class PostgreSqlStabilizationTests
         Assert.DoesNotContain((await catalog.GetAsync(club.Id, default)).Collection.Games, x => x.BggId == 888);
         await catalog.ImportProfileAsync(club.Id, other.PublicId, current.Revision, new ImportMembership(other.TelegramUserId), Now, default);
         var handler = new Integrations.Telegram.TelegramUpdateHandler(db, null!, null!, null!, null!, null!,
-            new Features.Admin.PostingTopicService(db, null!, null!, Time), null!, null!, null!, null!, null!);
+            new Features.Admin.PostingTopicService(db, null!, null!, Time), null!, null!, null!, null!, null!, null!);
         var leftMessage = new Telegram.Bot.Types.Update { Message = new() {
             Chat = new() { Id = -10012345, Type = Telegram.Bot.Types.Enums.ChatType.Supergroup },
             From = new() { Id = actor.TelegramUserId, FirstName = "Администратор" },

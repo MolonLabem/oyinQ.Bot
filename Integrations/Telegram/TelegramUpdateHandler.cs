@@ -5,6 +5,7 @@ using oyinQ.Bot.Data.Entities;
 using oyinQ.Bot.Features.Admin;
 using oyinQ.Bot.Features.Communities;
 using oyinQ.Bot.Features.Collections;
+using oyinQ.Bot.Features.Gatherings;
 using Telegram.Bot;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
@@ -24,7 +25,8 @@ public sealed class TelegramUpdateHandler(
     TelegramPeerSelectionService peerSelectionService,
     CampBggImportCoordinator campImports,
     MiniAppLinkBuilder links,
-    ILogger<TelegramUpdateHandler> logger)
+    ILogger<TelegramUpdateHandler> logger,
+    WishTimeProposalService proposals)
 {
     public async Task HandleAsync(Update update, CancellationToken cancellationToken)
     {
@@ -60,6 +62,11 @@ public sealed class TelegramUpdateHandler(
         var command = await TelegramUpdateRouting.GetCommandAsync(update.Message?.Text, botClient, cancellationToken);
         if (command is null && update.Message?.Text?.StartsWith('/') == true) return;
         await using var profileOperation = await ParticipantOperationLock.AcquireAsync(dbContext, user.Id, cancellationToken);
+        if (callback is not null && WishTimeTelegramMessage.Parse(callback.Data, out var proposalId, out var slot))
+        {
+            await VoteAsync(callback, proposalId, slot, cancellationToken);
+            return;
+        }
         if (update.Message is { Chat.Type: ChatType.Private }
             && (command == "/deleteprofile" || await dbContext.DeletedProfiles.AnyAsync(x => x.TelegramUserId == user.Id, cancellationToken)))
         {
@@ -174,6 +181,40 @@ public sealed class TelegramUpdateHandler(
             cancellationToken);
     }
 
+    private async Task VoteAsync(CallbackQuery callback, Guid id, int slot, CancellationToken ct)
+    {
+        var answer = "Это голосование недоступно.";
+        var alert = true;
+        try
+        {
+            if (callback.Message is { Chat.Type: ChatType.Group or ChatType.Supergroup } message)
+            {
+                var key = await dbContext.WishTimeProposals.AsNoTracking()
+                    .Where(p => p.Id == id && p.TelegramChatId == message.Chat.Id && p.TelegramMessageId == message.Id)
+                    .Select(p => p.CommunityKey).SingleOrDefaultAsync(ct);
+                var community = await communityContextResolver.ResolveAuthorizedAsync(key, callback.From.Id, ct);
+                if (community is not null && community.TelegramChatId == message.Chat.Id)
+                {
+                    var actor = await new ParticipantIdentityService(dbContext, TimeProvider.System).GetOrCreateAsync(
+                        callback.From.Id, callback.From.Username, BuildDisplayName(callback.From), null, ct);
+                    var view = await proposals.ToggleAsync(community, actor.Id, id, slot, callback.Id, ct);
+                    answer = view.Slots[slot].Voted ? "Время отмечено." : "Голос снят.";
+                    alert = false;
+                }
+            }
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or KeyNotFoundException or UnauthorizedAccessException)
+        {
+            answer = e is ProfileDeletedException ? "Ваш профиль удалён." : "Этот вариант уже недоступен.";
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning("Could not record vote for proposal {Id} ({Type})", id, e.GetType().Name);
+            answer = "Не удалось проверить голос. Откройте подробности.";
+        }
+        await botClient.AnswerCallbackQuery(callback.Id, answer, showAlert: alert, cancellationToken: ct);
+    }
+
     private async Task HandleChatMigrationAsync(long oldChatId, long newChatId,
         CancellationToken cancellationToken)
     {
@@ -234,10 +275,11 @@ public sealed class TelegramUpdateHandler(
         {
             var community = await dbContext.OyinQCommunities.SingleOrDefaultAsync(
                 x => x.TelegramChatId == chat.Id && x.DeletedAt == null
-                    && x.PostingMessageThreadId != null, cancellationToken);
+                    && (x.PostingMessageThreadId != null || x.RecruitmentTopicOverride != null), cancellationToken);
             if (community is not null)
             {
                 community.PostingMessageThreadId = null;
+                community.RecruitmentTopicOverride = null;
                 community.PostingTopicInvalidatedAt = null;
                 community.UpdatedAt = now;
             }

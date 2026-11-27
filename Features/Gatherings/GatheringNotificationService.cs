@@ -20,13 +20,27 @@ public sealed class GatheringNotificationService(AppDbContext dbContext, Notific
         NotificationKind.GatheringFailed, value.GatheringPublicId.ToString("N"),
         $"Сбор «{value.GameName}» отменён: не набралось достаточно участников.\n\nНужно минимум {value.MinimumPlayers} игроков, ожидалось {value.OccupiedSeats}.", value.CommunityKey, value.GatheringPublicId, ct);
 
-    public async Task NotifyWishlistAsync(GameGathering g, CancellationToken ct)
+    public async Task NotifyWishlistAsync(GameGathering g, CancellationToken ct, WishTimeProposal? proposal = null)
     {
         var bggId = GatheringGameSnapshotSerializer.Deserialize(g.GameSnapshotJson).BggId;
-        var recipients = await dbContext.GameWishes.Where(x => x.CommunityKey == g.CommunityKey
+        var wishes = dbContext.GameWishes.Where(x => x.CommunityKey == g.CommunityKey
             && x.BggId == bggId && x.ParticipantId != g.OrganizerParticipantId
-            && !g.Participants.Select(p => p.ParticipantId).Contains(x.ParticipantId))
-            .Select(x => x.Participant.TelegramUserId).ToArrayAsync(ct);
+            && !g.Participants.Select(p => p.ParticipantId).Contains(x.ParticipantId));
+        if (proposal != null)
+        {
+            var slot = Array.IndexOf(proposal.Slots, g.StartsAtUtc);
+            var voters = dbContext.WishTimeVotes.Where(x => x.ProposalId == proposal.Id && x.Slot == slot)
+                .Select(x => x.ParticipantId);
+            var recipientsForTime = await dbContext.Participants.Where(x => x.DeletedAt == null
+                && x.Id != g.OrganizerParticipantId && voters.Contains(x.Id)).Select(x => x.TelegramUserId).ToArrayAsync(ct);
+            foreach (var voter in recipientsForTime)
+                await notifications.EnqueueAsync(new(voter, NotificationKind.WishTimeGathering, g.PublicId.ToString("N"),
+                    "На выбранное вами время создан сбор.", g.CommunityKey, g.PublicId,
+                    ProposalId: proposal.Id, ProposalSlot: slot), ct);
+            // A voter who also wished for this game receives the more specific invitation once.
+            wishes = wishes.Where(w => !voters.Contains(w.ParticipantId));
+        }
+        var recipients = await wishes.Select(x => x.Participant.TelegramUserId).ToArrayAsync(ct);
         await Many(recipients, NotificationKind.WishlistGathering, g.PublicId.ToString("N"),
             $"🎲 Собирают {Name(g)}\nВы отмечали эту игру как «Хочу сыграть».",
             g.CommunityKey, g.PublicId, ct);

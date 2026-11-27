@@ -72,7 +72,7 @@ internal static class AdminEndpoints
         CancellationToken cancellationToken)
     {
         var identity = MiniAppEndpointSupport.Authenticate(request, authenticator);
-        if (identity is null) return Results.Forbid();
+        if (identity is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         request.HttpContext.Response.Headers.CacheControl = "no-store";
         try { return Results.Ok(await participants.GetAsync(identity.TelegramUserId, campId, cancellationToken, ParticipantFilter(request))); }
         catch (Exception exception) { return MiniAppEndpointSupport.FromException(exception); }
@@ -102,7 +102,7 @@ internal static class AdminEndpoints
     {
         request.HttpContext.Response.Headers.CacheControl = "no-store";
         var identity = MiniAppEndpointSupport.Authenticate(request, authenticator);
-        if (identity is null) return Results.Forbid();
+        if (identity is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try
         {
             var file = await participants.ExportAsync(identity.TelegramUserId, campId, format, cancellationToken, ParticipantFilter(request, true));
@@ -116,7 +116,7 @@ internal static class AdminEndpoints
     {
         request.HttpContext.Response.Headers.CacheControl = "no-store";
         var identity = MiniAppEndpointSupport.Authenticate(request, authenticator);
-        if (identity is null) return Results.Forbid();
+        if (identity is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try
         {
             return Results.Ok(await participants.SendFileToActorAsync(identity.TelegramUserId, campId, format,
@@ -148,7 +148,7 @@ internal static class AdminEndpoints
         CancellationToken cancellationToken)
     {
         var identity = MiniAppEndpointSupport.Authenticate(request, authenticator);
-        if (identity is null) return Results.Forbid();
+        if (identity is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try
         {
             var result = await delete(identity.TelegramUserId, cancellationToken);
@@ -167,7 +167,7 @@ internal static class AdminEndpoints
     {
         request.HttpContext.Response.Headers.CacheControl = "no-store";
         var identity = MiniAppEndpointSupport.Authenticate(request, authenticator);
-        if (identity is null) return Results.Forbid();
+        if (identity is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try
         {
             return Results.Ok(await participants.SendToActorAsync(identity.TelegramUserId, campId,
@@ -181,7 +181,7 @@ internal static class AdminEndpoints
         CancellationToken cancellationToken)
     {
         var identity = MiniAppEndpointSupport.Authenticate(request, authenticator);
-        if (identity is null) return Results.Forbid();
+        if (identity is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try
         {
             return Results.Ok(await postingTopics.GetAsync(identity.TelegramUserId, communityKey,
@@ -195,7 +195,7 @@ internal static class AdminEndpoints
         PostingTopicService postingTopics, CancellationToken cancellationToken)
     {
         var identity = MiniAppEndpointSupport.Authenticate(request, authenticator);
-        if (identity is null) return Results.Forbid();
+        if (identity is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try
         {
             await postingTopics.SetAsync(identity.TelegramUserId, communityKey, body.MessageThreadId,
@@ -211,7 +211,7 @@ internal static class AdminEndpoints
     {
         var identity = await AdminIdentityAsync(request, authenticator, authorization, cancellationToken);
         if (identity is null)
-            return Results.Forbid();
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
         var access = await authorization.GetAdminPanelChatsAsync(identity.TelegramUserId, cancellationToken);
         var approvedKeys = access.Where(x => x.IsApproved && x.CommunityKey is not null)
             .Select(x => x.CommunityKey!).ToHashSet();
@@ -266,7 +266,7 @@ internal static class AdminEndpoints
     {
         var identity = MiniAppEndpointSupport.Authenticate(request, authenticator);
         if (identity is null || !await authorization.CanManageAdminsAsync(identity.TelegramUserId,
-                communityKey, cancellationToken)) return Results.Forbid();
+                communityKey, cancellationToken)) return Results.StatusCode(StatusCodes.Status403Forbidden);
         return Results.Ok(await authorization.ListGroupAdminsAsync(identity.TelegramUserId, communityKey,
             cancellationToken));
     }
@@ -276,7 +276,7 @@ internal static class AdminEndpoints
         CancellationToken cancellationToken)
     {
         var identity = MiniAppEndpointSupport.Authenticate(request, authenticator);
-        if (identity is null) return Results.Forbid();
+        if (identity is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try
         {
             return Results.Ok(await authorization.ListEligibleGroupAdminsAsync(identity.TelegramUserId,
@@ -290,7 +290,7 @@ internal static class AdminEndpoints
         IAdminAuthorizationService authorization, CancellationToken cancellationToken)
     {
         var identity = MiniAppEndpointSupport.Authenticate(request, authenticator);
-        if (identity is null) return Results.Forbid();
+        if (identity is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try
         {
             await authorization.GrantEligibleGroupAdminAsync(identity.TelegramUserId, communityKey,
@@ -306,17 +306,17 @@ internal static class AdminEndpoints
         CancellationToken cancellationToken)
     {
         var identity = await AdminIdentityAsync(request, authenticator, authorization, cancellationToken);
-        if (identity is null) return Results.Forbid();
+        if (identity is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         if (!Enum.TryParse<TelegramPeerSelectionPurpose>(body.Purpose, true, out var purpose))
             return MiniAppEndpointSupport.Problem("validation", "Неизвестное назначение выбора Telegram.");
         if (purpose is TelegramPeerSelectionPurpose.CreateClubChat or TelegramPeerSelectionPurpose.CreateCampChat)
         {
-            if (!authorization.IsSuperAdmin(identity.TelegramUserId)) return Results.Forbid();
+            if (!authorization.IsSuperAdmin(identity.TelegramUserId)) return Results.StatusCode(StatusCodes.Status403Forbidden);
         }
         else if (purpose == TelegramPeerSelectionPurpose.AddAdministrator
                  && (string.IsNullOrWhiteSpace(body.CommunityKey)
                      || !await authorization.CanManageAdminsAsync(identity.TelegramUserId, body.CommunityKey,
-                         cancellationToken))) return Results.Forbid();
+                         cancellationToken))) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try { return Results.Ok(await selections.CreateAsync(identity.TelegramUserId, purpose, cancellationToken)); }
         catch (Exception exception) { return MiniAppEndpointSupport.FromException(exception); }
     }
@@ -326,7 +326,7 @@ internal static class AdminEndpoints
         TelegramPeerSelectionService selections, CancellationToken cancellationToken)
     {
         var identity = await AdminIdentityAsync(request, authenticator, authorization, cancellationToken);
-        if (identity is null) return Results.Forbid();
+        if (identity is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try { return Results.Ok(await selections.GetAsync(publicId, identity.TelegramUserId, cancellationToken)); }
         catch (Exception exception) { return MiniAppEndpointSupport.FromException(exception); }
     }
@@ -336,7 +336,7 @@ internal static class AdminEndpoints
         TelegramPeerSelectionService selections, CancellationToken cancellationToken)
     {
         var identity = await AdminIdentityAsync(request, authenticator, authorization, cancellationToken);
-        if (identity is null) return Results.Forbid();
+        if (identity is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try
         {
             await selections.SendFallbackAsync(publicId, identity.TelegramUserId, cancellationToken);
@@ -351,9 +351,9 @@ internal static class AdminEndpoints
         CancellationToken cancellationToken)
     {
         var identity = MiniAppEndpointSupport.Authenticate(request, authenticator);
-        if (identity is null) return Results.Forbid();
+        if (identity is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         if (!await authorization.CanManageAdminsAsync(identity.TelegramUserId, body.CommunityKey,
-                cancellationToken)) return Results.Forbid();
+                cancellationToken)) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try
         {
             var result = await selections.ConsumeAsync(body.SelectionId, identity.TelegramUserId,
@@ -375,7 +375,7 @@ internal static class AdminEndpoints
         CancellationToken cancellationToken)
     {
         var identity = MiniAppEndpointSupport.Authenticate(request, authenticator);
-        if (identity is null) return Results.Forbid();
+        if (identity is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try
         {
             await authorization.RevokeGroupAdminAsync(identity.TelegramUserId, communityKey,
@@ -393,7 +393,7 @@ internal static class AdminEndpoints
         CancellationToken cancellationToken)
     {
         var identity = MiniAppEndpointSupport.Authenticate(request, authenticator);
-        if (identity is null) return Results.Forbid();
+        if (identity is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try
         {
             var chat = await ResolveSelectedChatAsync(body.SelectionId, body.KnownTelegramChatId,
@@ -421,12 +421,16 @@ internal static class AdminEndpoints
         var clubKey = await dbContext.Clubs.AsNoTracking().Where(x => x.Id == clubId)
             .Select(x => x.BotChatKey).SingleOrDefaultAsync(cancellationToken);
         if (clubKey is null || await MiniAppEndpointSupport.AuthenticateCommunityAdminAsync(request, clubKey,
-                authenticator, authorization, cancellationToken) is null) return Results.Forbid();
+                authenticator, authorization, cancellationToken) is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try
         {
             _ = CommunityOptions.RequireTimeZone(body.TimeZoneId);
+            await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+            var current = await CommunityMutationLock.AcquireAsync(dbContext, clubKey, cancellationToken);
+            if (current.DeletedAt is not null) throw new KeyNotFoundException("Клуб недоступен.");
             var club = await dbContext.Clubs.Include(x => x.BotChat).SingleOrDefaultAsync(x => x.Id == clubId,
                 cancellationToken) ?? throw new KeyNotFoundException("Клуб не найден.");
+            dbContext.Entry(club.BotChat).CurrentValues.SetValues(current);
             if (string.IsNullOrWhiteSpace(body.Name) || body.Name.Trim().Length > 160)
                 throw new InvalidOperationException("Название клуба некорректно.");
             CommunityTimeZonePolicy.EnsureChangeAllowed(club.BotChat.TimeZoneId, body.TimeZoneId,
@@ -436,7 +440,10 @@ internal static class AdminEndpoints
             club.BotChat.TimeZoneId = body.TimeZoneId;
             club.BotChat.IsActive = body.IsActive;
             club.UpdatedAt = club.BotChat.UpdatedAt = DateTimeOffset.UtcNow;
+            if (current.TimeZoneId != body.TimeZoneId || current.IsActive != body.IsActive)
+                await WishTimePublication.RefreshClubAsync(dbContext, clubKey, body.IsActive, club.UpdatedAt, cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
             return Results.NoContent();
         }
         catch (Exception exception) { return MiniAppEndpointSupport.FromException(exception); }
@@ -449,7 +456,7 @@ internal static class AdminEndpoints
         CancellationToken cancellationToken)
     {
         var identity = MiniAppEndpointSupport.Authenticate(request, authenticator);
-        if (identity is null) return Results.Forbid();
+        if (identity is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try
         {
             if (body.SourceClubId is { } source && !await authorization.CanAdministerClubAsync(identity.TelegramUserId, source, cancellationToken))
@@ -521,7 +528,7 @@ internal static class AdminEndpoints
             || !await authorization.CanAdministerCommunityAsync(identity.TelegramUserId,
                 keys.Single(x => x.Id == clubId).BotChatKey, cancellationToken)
             || !await authorization.CanAdministerCommunityAsync(identity.TelegramUserId,
-                keys.Single(x => x.Id == body.SourceClubId).BotChatKey, cancellationToken)) return Results.Forbid();
+                keys.Single(x => x.Id == body.SourceClubId).BotChatKey, cancellationToken)) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try
         {
             await collections.CopyFromClubAsync(clubId, body.SourceClubId, body.ExpectedRevision,
@@ -544,7 +551,7 @@ internal static class AdminEndpoints
         if (identity is null || campKey is null || sourceKey is null
             || !await authorization.CanAdministerCommunityAsync(identity.TelegramUserId, campKey, cancellationToken)
             || !await authorization.CanAdministerCommunityAsync(identity.TelegramUserId, sourceKey,
-                cancellationToken)) return Results.Forbid();
+                cancellationToken)) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try
         {
             await communities.CopyCampBaseCollectionAsync(campId, body.SourceClubId, cancellationToken);
@@ -562,7 +569,7 @@ internal static class AdminEndpoints
         var campKey = await dbContext.Camps.AsNoTracking().Where(x => x.Id == campId)
             .Select(x => x.BotChatKey).SingleOrDefaultAsync(cancellationToken);
         if (campKey is null || await MiniAppEndpointSupport.AuthenticateCommunityAdminAsync(request, campKey,
-                authenticator, authorization, cancellationToken) is null) return Results.Forbid();
+                authenticator, authorization, cancellationToken) is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         if (!Enum.TryParse<CampStatus>(body.Status, true, out var status))
             return MiniAppEndpointSupport.Problem("validation", "Неизвестный статус кэмпа.");
         if (status is not CampStatus.Active and not CampStatus.Cancelled)
@@ -588,7 +595,7 @@ internal static class AdminEndpoints
         var campKey = await dbContext.Camps.AsNoTracking().Where(x => x.Id == campId)
             .Select(x => x.BotChatKey).SingleOrDefaultAsync(cancellationToken);
         if (campKey is null || await MiniAppEndpointSupport.AuthenticateCommunityAdminAsync(request, campKey,
-                authenticator, authorization, cancellationToken) is null) return Results.Forbid();
+                authenticator, authorization, cancellationToken) is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try
         {
             await communities.UpdateCampAsync(campId,
@@ -603,10 +610,10 @@ internal static class AdminEndpoints
         CsvExportService exports, CancellationToken cancellationToken)
     {
         var identity = MiniAppEndpointSupport.Authenticate(request, authenticator);
-        if (identity is null) return Results.Forbid();
-        if (community is null && !authorization.IsSuperAdmin(identity.TelegramUserId)) return Results.Forbid();
+        if (identity is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        if (community is null && !authorization.IsSuperAdmin(identity.TelegramUserId)) return Results.StatusCode(StatusCodes.Status403Forbidden);
         if (community is not null && !await authorization.CanAdministerCommunityAsync(identity.TelegramUserId,
-                community, cancellationToken)) return Results.Forbid();
+                community, cancellationToken)) return Results.StatusCode(StatusCodes.Status403Forbidden);
         var files = await exports.CreateAllAsync(identity.TelegramUserId, community, cancellationToken);
         await using var output = new MemoryStream();
         using (var archive = new ZipArchive(output, ZipArchiveMode.Create, true))

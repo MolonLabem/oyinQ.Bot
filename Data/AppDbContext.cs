@@ -13,6 +13,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<CampBringRequester> CampBringRequesters => Set<CampBringRequester>();
     public DbSet<WishTimeProposal> WishTimeProposals => Set<WishTimeProposal>();
     public DbSet<WishTimeVote> WishTimeVotes => Set<WishTimeVote>();
+    public DbSet<WishTimeCallback> WishTimeCallbacks => Set<WishTimeCallback>();
     public DbSet<GameWish> GameWishes => Set<GameWish>();
     public DbSet<RecruitmentDigest> RecruitmentDigests => Set<RecruitmentDigest>();
     public DbSet<ReleaseAnnouncement> ReleaseAnnouncements => Set<ReleaseAnnouncement>();
@@ -78,6 +79,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         });
         modelBuilder.Entity<WishTimeProposal>(b =>
         {
+            b.HasIndex(x => new { x.PublicationStatus, x.NextSlotExpiryAt });
+            b.Property(x => x.PublicationStatus).HasDefaultValue(GatheringPublicationStatus.NotRequired)
+                .HasSentinel(GatheringPublicationStatus.NotRequired);
+            b.Property(x => x.Comment).HasMaxLength(240);
             b.HasIndex(x => new { x.CommunityKey, x.BggId, x.CreatedAt });
             b.Property(x => x.SnapshotJson).HasColumnType("jsonb");
             b.HasOne<OyinQCommunity>().WithMany().HasForeignKey(x => x.CommunityKey);
@@ -88,6 +93,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         {
             b.HasKey(x => new { x.ProposalId, x.ParticipantId, x.Slot });
             b.HasOne<WishTimeProposal>().WithMany(x => x.Votes).HasForeignKey(x => x.ProposalId);
+            b.HasOne<Participant>().WithMany().HasForeignKey(x => x.ParticipantId);
+        });
+        modelBuilder.Entity<WishTimeCallback>(b =>
+        {
+            b.HasKey(x => x.CallbackId);
+            b.Property(x => x.CallbackId).HasMaxLength(128);
+            b.HasOne<WishTimeProposal>().WithMany().HasForeignKey(x => x.ProposalId);
             b.HasOne<Participant>().WithMany().HasForeignKey(x => x.ParticipantId);
         });
         modelBuilder.Entity<GameWish>(b =>
@@ -103,10 +115,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         {
             b.HasKey(x => x.Id);
             b.HasIndex(x => new { x.State, x.RequestedAt });
-            b.HasIndex(x => x.CommunityKey).IsUnique().HasFilter("\"State\" IN (0, 1, 2)");
+            b.HasIndex(x => x.CommunityKey).IsUnique().HasFilter("\"State\" IN (0, 1, 2) AND (\"GatheringId\" IS NULL OR \"ExplicitAnnouncement\")");
+            b.HasIndex(x => x.GatheringId).IsUnique().HasFilter("\"GatheringId\" IS NOT NULL AND NOT \"ExplicitAnnouncement\"");
+            b.HasOne(x => x.Gathering).WithMany().HasForeignKey(x => x.GatheringId).OnDelete(DeleteBehavior.Cascade);
+            b.Property(x => x.Error).HasMaxLength(250);
             b.HasOne(x => x.Community).WithMany().HasForeignKey(x => x.CommunityKey).OnDelete(DeleteBehavior.Restrict);
         });
         modelBuilder.Entity<OyinQCommunity>().Property(x => x.RecruitmentCooldownHours).HasDefaultValue(4);
+        modelBuilder.Entity<OyinQCommunity>().Property(x => x.AutoRecruitmentLeadHours).HasDefaultValue(12);
+        modelBuilder.Entity<OyinQCommunity>().Property(x => x.AutoRecruitmentEnabled).HasDefaultValue(true);
+        modelBuilder.Entity<OyinQCommunity>().ToTable(t => t.HasCheckConstraint("CK_Community_AutoRecruitmentLead", "\"AutoRecruitmentLeadHours\" BETWEEN 1 AND 168"));
         modelBuilder.Entity<OyinQCommunity>().ToTable(t => t.HasCheckConstraint("CK_Community_RecruitmentCooldown", "\"RecruitmentCooldownHours\" BETWEEN 1 AND 24"));
         modelBuilder.Entity<ReleaseAnnouncement>(b =>
         {

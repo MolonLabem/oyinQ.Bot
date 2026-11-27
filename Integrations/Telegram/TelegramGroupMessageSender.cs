@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using oyinQ.Bot.Common.Options;
 using oyinQ.Bot.Data;
 using oyinQ.Bot.Data.Entities;
+using oyinQ.Bot.Features.Communities;
 using oyinQ.Bot.Features.Notifications;
 using Telegram.Bot;
 using Telegram.Bot.Exceptions;
@@ -14,6 +15,10 @@ namespace oyinQ.Bot.Integrations.Telegram;
 
 public interface ITelegramGroupMessageSender
 {
+    Task<Func<CancellationToken, Task<Message>>> PrepareRecruitmentAsync(string communityKey, string text,
+        ReplyMarkup replyMarkup, int? topicOverride, CancellationToken ct) =>
+        topicOverride is null ? PrepareMessageAsync(communityKey, text, ParseMode.Html, replyMarkup, ct)
+            : throw new NotSupportedException("A recruitment topic requires destination resolution.");
     Task<Func<CancellationToken, Task<Message>>> PreparePhotoAsync(string communityKey, InputFile photo, string caption, ParseMode parseMode,
         ReplyMarkup? replyMarkup, CancellationToken cancellationToken) =>
         Task.FromResult<Func<CancellationToken, Task<Message>>>(ct => SendPhotoAsync(communityKey, photo, caption, parseMode, replyMarkup, ct));
@@ -45,10 +50,19 @@ public sealed class TelegramGroupMessageSender(
     public async Task<Func<CancellationToken, Task<Message>>> PrepareMessageAsync(string communityKey, string text,
         ParseMode parseMode, ReplyMarkup? replyMarkup, CancellationToken cancellationToken)
     {
-        var destination = await ResolveAsync(communityKey, cancellationToken);
-        return ct => SendResolvedAsync(communityKey, destination,
-            (target, token) => botClient.SendMessage(target.ChatId, text, parseMode: parseMode, replyMarkup: replyMarkup,
-                messageThreadId: target.MessageThreadId, cancellationToken: token), ct);
+        return await PrepareTextAsync(communityKey, text, parseMode, replyMarkup, null, cancellationToken);
+    }
+    public Task<Func<CancellationToken, Task<Message>>> PrepareRecruitmentAsync(string communityKey, string text,
+        ReplyMarkup replyMarkup, int? topicOverride, CancellationToken ct) =>
+        PrepareTextAsync(communityKey, text, ParseMode.Html, replyMarkup, topicOverride, ct);
+
+    private async Task<Func<CancellationToken, Task<Message>>> PrepareTextAsync(string key, string text,
+        ParseMode parseMode, ReplyMarkup? markup, int? topicOverride, CancellationToken ct)
+    {
+        var target = await ResolveAsync(key, ct, topicOverride);
+        return token => SendResolvedAsync(key, target, (destination, sendToken) =>
+            botClient.SendMessage(destination.ChatId, text, parseMode: parseMode, replyMarkup: markup,
+                messageThreadId: destination.MessageThreadId, cancellationToken: sendToken), token);
     }
     public Task<Message> SendMessageAsync(string communityKey, string text, ParseMode parseMode,
         ReplyMarkup? replyMarkup, CancellationToken cancellationToken) => SendWithFallbackAsync(
@@ -90,7 +104,7 @@ public sealed class TelegramGroupMessageSender(
     }
 
     private async Task<TelegramChatDestination> ResolveAsync(string communityKey,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, int? topicOverride = null)
     {
         var community = await dbContext.OyinQCommunities.AsNoTracking()
             .Where(x => x.Key == communityKey)
@@ -99,7 +113,8 @@ public sealed class TelegramGroupMessageSender(
         var isForum = await dbContext.KnownTelegramChats.AsNoTracking()
             .Where(x => x.TelegramChatId == community.TelegramChatId)
             .Select(x => x.IsForum).SingleOrDefaultAsync(cancellationToken);
-        return new(community.TelegramChatId, isForum ? community.PostingMessageThreadId : null);
+        var topic = topicOverride ?? community.PostingMessageThreadId;
+        return new(community.TelegramChatId, isForum && topic > 0 ? topic : null);
     }
 
     private async Task InvalidateAsync(string communityKey, long chatId, int threadId,
@@ -108,12 +123,21 @@ public sealed class TelegramGroupMessageSender(
         logger.LogWarning(exception,
             "Configured Telegram topic {MessageThreadId} for {CommunityKey}/{TelegramChatId} is unavailable; retrying in the default chat.",
             threadId, communityKey, chatId);
-        var community = await dbContext.OyinQCommunities.SingleAsync(x => x.Key == communityKey,
-            cancellationToken);
-        if (community.PostingMessageThreadId != threadId) return;
-        community.PostingMessageThreadId = null;
-        community.PostingTopicInvalidatedAt = timeProvider.GetUtcNow();
-        community.UpdatedAt = timeProvider.GetUtcNow();
+        await using var transaction = dbContext.Database.IsRelational()
+            ? await dbContext.Database.BeginTransactionAsync(cancellationToken) : null;
+        var current = await CommunityMutationLock.AcquireAsync(dbContext, communityKey, cancellationToken);
+        var community = await dbContext.OyinQCommunities.SingleAsync(x => x.Key == communityKey, cancellationToken);
+        dbContext.Entry(community).OriginalValues.SetValues(current);
+        dbContext.Entry(community).CurrentValues.SetValues(current);
+        if (community.PostingMessageThreadId != threadId && community.RecruitmentTopicOverride != threadId) return;
+        var now = timeProvider.GetUtcNow();
+        if (community.PostingMessageThreadId == threadId)
+        {
+            community.PostingMessageThreadId = null;
+            community.PostingTopicInvalidatedAt = now;
+        }
+        if (community.RecruitmentTopicOverride == threadId) community.RecruitmentTopicOverride = 0;
+        community.UpdatedAt = now;
         var topic = await dbContext.TelegramForumTopics.SingleOrDefaultAsync(x =>
             x.TelegramChatId == chatId && x.MessageThreadId == threadId, cancellationToken);
         if (topic is not null)
@@ -123,10 +147,11 @@ public sealed class TelegramGroupMessageSender(
             topic.LastSeenAt = timeProvider.GetUtcNow();
         }
         await dbContext.SaveChangesAsync(cancellationToken);
-        await NotifyAdministratorsAsync(community, cancellationToken);
+        if (transaction != null) await transaction.CommitAsync(cancellationToken);
+        await NotifyAdministratorsAsync(community, now, cancellationToken);
     }
 
-    private async Task NotifyAdministratorsAsync(Data.Entities.OyinQCommunity community,
+    private async Task NotifyAdministratorsAsync(Data.Entities.OyinQCommunity community, DateTimeOffset invalidatedAt,
         CancellationToken cancellationToken)
     {
         var approved = await dbContext.ChatAdminPermissions.AsNoTracking()
@@ -138,7 +163,7 @@ public sealed class TelegramGroupMessageSender(
             try
             {
                 await notifications.EnqueueAsync(new(telegramUserId, NotificationKind.PostingTopicUnavailable,
-                    $"{community.Key}:{community.PostingTopicInvalidatedAt?.UtcTicks}",
+                    $"{community.Key}:{invalidatedAt.UtcTicks}",
                     $"Тема для публикаций в группе «{community.Name}» больше недоступна. Выберите её заново в админ-панели.",
                     community.Key), cancellationToken);
             }

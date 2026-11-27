@@ -37,6 +37,25 @@ public sealed class TelegramGroupMessageSenderTests
     }
 
     [Fact]
+    public async Task RecruitmentTopicFallbackKeepsGatheringDestinationAndUsesRealGeneralChat()
+    {
+        await using var fixture = new Fixture(configuredThreadId: 42, failFirstAsMissingThread: true);
+        var community = await fixture.Db.OyinQCommunities.SingleAsync();
+        community.RecruitmentTopicOverride = 71;
+        await fixture.Db.SaveChangesAsync();
+        var keyboard = new Telegram.Bot.Types.ReplyMarkups.InlineKeyboardMarkup(
+            Telegram.Bot.Types.ReplyMarkups.InlineKeyboardButton.WithUrl("Играть", "https://example.test/app"));
+        var send = await fixture.Sender.PrepareRecruitmentAsync("club", "Поиск игроков", keyboard, 71, default);
+        await send(default);
+        Assert.Equal(2, fixture.Handler.Bodies.Count);
+        Assert.Contains("\"message_thread_id\":71", fixture.Handler.Bodies[0]);
+        Assert.DoesNotContain("message_thread_id", fixture.Handler.Bodies[1]);
+        Assert.Equal(42, community.PostingMessageThreadId);
+        Assert.Null(community.PostingTopicInvalidatedAt);
+        Assert.Equal(0, community.RecruitmentTopicOverride);
+    }
+
+    [Fact]
     public async Task ThreadNotFound_ClearsConfigurationAndRetriesOnlyInDefaultChat()
     {
         await using var fixture = new Fixture(configuredThreadId: 42, failFirstAsMissingThread: true);

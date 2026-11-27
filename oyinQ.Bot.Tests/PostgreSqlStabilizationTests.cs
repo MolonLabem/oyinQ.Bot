@@ -617,8 +617,10 @@ public sealed partial class PostgreSqlStabilizationTests
         }
         else if (pending.Contains("20261127071810_LiveCollectionSources"))
         {
-            db.OyinQCommunities.Add(community);
-            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO "OyinQCommunities" ("Key","Name","TelegramChatId","Mode","TimeZoneId","IsActive","CreatedAt","UpdatedAt")
+                VALUES ('club','Сообщество',-10012345,0,'UTC',true,{Now},{Now})
+                """);
             var document = ClubCollectionSerializer.Serialize(new(2, []));
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO "Clubs" ("BotChatKey","BotChatMode","Name","CollectionJson","CollectionRevision","CreatedAt","UpdatedAt")

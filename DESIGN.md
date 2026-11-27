@@ -129,6 +129,8 @@ Game covers have modest rounded corners. Form fields and buttons share a larger 
 - **Actions and fields.** A filled button marks the principal action. A neutral button handles alternatives such as member search. Tinted link and destructive buttons carry their own text and border colors. Inputs sit under visible labels, with hints or errors adjacent. Focus gets a 3px outline with a 2px offset on standard fields and buttons.
 - **Game cards.** The shared card places the cover at the leading edge and the difficulty badge near the upper right. Player count and duration occupy the same positions in different contexts. An absent cover gets a die placeholder. Gathering cards use occupied seats in the player slot.
 - **Navigation.** Player navigation pairs icons with «Сборы», «Игры» and «Профиль». Administration supplies its own destinations using the same bar. Use page tabs for subsections and segmented controls for a short set of filters.
+- **Community administration.** Keep the selected community in the header. The bottom bar contains «Обзор», «Сборы» and «Уведомления». The overview gives the next setup action and contextual links to the Club collection or Camp roster. Place global actions in the community directory.
+- **Voting for a time.** Reuse the gathering calendar and 24-hour controls. Put the count and minimum beside each proposed time. The creation form shows how many people chose the selected time and lets the organizer confirm the gathering.
 - **Notices.** Use a full border and a tinted surface. Success, warning and error variants keep the same geometry. The message names the outcome and gives a recovery action when one exists.
 
 ## Do's and Don'ts

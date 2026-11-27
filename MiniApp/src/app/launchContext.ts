@@ -2,14 +2,22 @@ export interface MiniAppLaunchContext {
   sharedProfileId?: string;
   communityKey?: string;
   gatheringId?: string;
+  proposalId?: string;
+  proposalSlot?: number;
 }
 
 export function miniAppLaunchContext(search: string, startParameter?: string): MiniAppLaunchContext {
   const query = new URLSearchParams(search);
   const direct = startParameterContext(startParameter);
   if (direct.sharedProfileId) return direct;
+  const communityKey = nonEmpty(query.get("community")) ?? direct.communityKey;
+  const proposalId = nonEmpty(query.get("proposal")) ?? (communityKey === direct.communityKey ? direct.proposalId : undefined);
+  if (proposalId && communityKey && !query.has("gathering")) {
+    const slot = query.get("slot");
+    return { communityKey, proposalId, proposalSlot: slot && /^[0-2]$/.test(slot) ? Number(slot) : undefined };
+  }
   return {
-    communityKey: nonEmpty(query.get("community")) ?? direct.communityKey,
+    communityKey,
     gatheringId: nonEmpty(query.get("gathering")) ?? direct.gatheringId
   };
 }
@@ -21,15 +29,16 @@ function startParameterContext(parameter?: string): MiniAppLaunchContext {
     return { communityKey: nonEmpty(parameter.slice("community-".length)) };
   }
 
-  const match = /^g-([A-Za-z0-9_-]{22})-(.+)$/.exec(parameter ?? "");
+  const match = /^([gw])-([A-Za-z0-9_-]{22})-(.+)$/.exec(parameter ?? "");
   if (!match) return {};
 
   try {
     const bytes = Uint8Array.from(
-      atob(match[1].replaceAll("-", "+").replaceAll("_", "/") + "=="),
+      atob(match[2].replaceAll("-", "+").replaceAll("_", "/") + "=="),
       character => character.charCodeAt(0));
     if (bytes.length !== 16) return {};
-    return { communityKey: match[2], gatheringId: dotNetGuid(bytes) };
+    return match[1] === "w" ? { communityKey: match[3], proposalId: dotNetGuid(bytes) }
+      : { communityKey: match[3], gatheringId: dotNetGuid(bytes) };
   } catch {
     return {};
   }

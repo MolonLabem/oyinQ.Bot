@@ -13,8 +13,8 @@ export function campFirstGatheringStep(camp: AdminCamp) {
   return camp.status === "Draft" ? "activate" : "registration";
 }
 
-export function useFirstCampRegistration(camp: AdminCamp | undefined, visible: boolean) {
-  const key = visible && camp && campFirstGatheringStep(camp) === "registration" ? camp.communityKey : undefined;
+export function useFirstCampRegistration(camp: AdminCamp | undefined, visible: boolean, creating = false) {
+  const key = visible && camp?.status === "Active" && (creating || campFirstGatheringStep(camp) === "registration") ? camp.communityKey : undefined;
   const request = useAsync(async () => key ? {
     key, registration: await api<RegistrationState>(`/camp/registration?community=${encodeURIComponent(key)}`),
   } : undefined, [key]);

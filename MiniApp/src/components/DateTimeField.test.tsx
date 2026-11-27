@@ -24,27 +24,28 @@ it("clamps the date to exact operating times and disables hours outside the rang
   function Form() { const [value, set] = useState(""); return <DateTimeField label="Когда" value={value} onChange={set} min="2026-10-31T18:30" max="2026-11-01T11:15" />; }
   await act(async () => root.render(<Form />));
   const date = host.querySelector<HTMLInputElement>('input[data-date-input]')!;
-  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(date, "31.10.2026"); date.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(date, "2026-10-31"); date.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(readDateTime(host)).toBe("2026-10-31T18:30");
   const hours = host.querySelector<HTMLSelectElement>('[aria-label="Когда: часы"]')!;
   expect(hours.options[17].disabled).toBe(true); expect(hours.options[18].disabled).toBe(false);
-  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(date, "01.11.2026"); date.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(date, "2026-11-01"); date.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(readDateTime(host)).toBe("2026-11-01T11:15"); expect(hours.options[12].disabled).toBe(true);
 });
 
 
-it("keeps the chosen time through partial date edits and round-trips a saved wall time", async () => {
+it("keeps the chosen time when clearing the calendar and round-trips a saved wall time", async () => {
   function Form() { const [value, set] = useState("2026-08-07T23:45"); return <><DateTimeField label="Когда" value={value} onChange={set} required /><output>{value}</output></>; }
   await act(async () => root.render(<Form />));
   const date = host.querySelector<HTMLInputElement>('[data-date-input]')!;
-  expect(date.value).toBe("07.08.2026");
+  expect(date.type).toBe("date");
+  expect(host.querySelector(".calendar-input")!.textContent).toBe("07/08/2026");
   async function enter(text: string) {
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(date, text); date.dispatchEvent(new Event("input", { bubbles: true })); });
   }
-  await enter("08.08.");
+  await enter("");
   expect(host.querySelector("output")!.textContent).toBe("");
   expect(date.checkValidity()).toBe(false);
-  await enter("08.08.2026");
+  await enter("2026-08-08");
   expect(host.querySelector("output")!.textContent).toBe("2026-08-08T23:45");
   expect(date.checkValidity()).toBe(true);
   await enter(""); expect(readDateTime(host)).toBe("");
