@@ -95,7 +95,7 @@ it("refreshes the registration summary and shared Camp state after saving new at
 });
 
 it("opens registration directly from an edit request and returns to Settings with Telegram Back", async () => {
-  await act(async () => root.render(<ProfilePage community={camp} communities={[camp]} bggAvailable={false}
+  await act(async () => root.render(<ProfilePage community={camp} bggAvailable={false}
     editRequest={1} onEditRequestConsumed={vi.fn()} openGathering={vi.fn()} />));
   expect(host.querySelector(".camp-registration-form")).not.toBeNull();
   expect(host.querySelector('[aria-selected="true"]')!.textContent).toBe("Настройки");

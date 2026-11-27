@@ -93,7 +93,7 @@ it("shows optional hiding only in Camp settings and saves each server choice sep
     if (path.startsWith("/camp-wishlist") && !path.includes("view=")) return { ...settings, items: [], total: 0, suggestions: 0, updatedAt: "2026-09-24T10:00:00Z" };
     return previous(path, init);
   });
-  await act(async () => root.render(<ProfilePage community={camp} communities={[camp]} bggAvailable openGathering={vi.fn()} />));
+  await act(async () => root.render(<ProfilePage community={camp} bggAvailable openGathering={vi.fn()} />));
   expect(host.querySelector(".camp-privacy")).toBeNull();
   await click("Хотелки"); expect(host.querySelector(".camp-privacy")).toBeNull();
   expect(host.querySelector('[href*="camp-privacy"]')).toBeNull();

@@ -207,3 +207,72 @@ it("does not open administration when its authorization bootstrap fails", async 
   expect(host.textContent).toContain("Telegram временно недоступен");
   expect(vi.mocked(api).mock.calls.some(([path]) => path.startsWith("/admin/"))).toBe(false);
 });
+
+it("opens a gathering in its own community and returns to the selected calendar day", async () => {
+  history.replaceState({}, "", "/?community=home");
+  const clubs = ["home", "other"].map(key => ({ key, name: key, mode: "Club" as const, timeZoneId: "UTC" }));
+  discovery = async () => ({ communities: clubs, canOpenAdminPanel: false, isSuperAdmin: false });
+  const previous = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, options) => {
+    if (path.startsWith("/gatherings?")) return { items: [] };
+    if (path === "/profile/gatherings") return [{ communityKey: "other", communityName: "Другой клуб", publicId: "table", gameName: "Энергосеть",
+      startsAtUtc: "2030-11-29T12:00:00Z", localDate: "2030-11-29", localTime: "12:00" }];
+    if (path === "/gatherings/table?community=other") throw new Error("Сбор больше недоступен");
+    return previous(path, options);
+  });
+  sessionStorage.setItem("oyinq-profile-calendar:home", "2030-11-28");
+  await act(async () => root.render(<App />));
+  const tabs = () => [...host.querySelectorAll<HTMLButtonElement>('.member-schedule-tabs button')];
+  expect(tabs().map(button => button.textContent)).toEqual(["Предстоящие", "Календарь", "История"]);
+  expect(vi.mocked(api).mock.calls.some(([path]) => path === "/profile/gatherings")).toBe(false);
+  await act(async () => { tabs()[1].focus(); tabs()[1].click(); });
+  await act(async () => { await vi.dynamicImportSettled(); });
+  expect(document.activeElement).toBe(tabs()[1]);
+  await act(async () => host.querySelector<HTMLButtonElement>('[data-calendar-date="2030-11-29"]')!.click());
+  expect(host.textContent).toContain("Сыгранные партии");
+  await act(async () => host.querySelector<HTMLButtonElement>(".profile-schedule-item")!.click());
+  expect(host.textContent).toContain("Сбор больше недоступен");
+  expect(host.querySelector(".context-name")?.textContent).toBe("other");
+  await telegramBack();
+  expect(host.querySelector(".context-name")?.textContent).toBe("home");
+  expect(host.querySelector('td[aria-selected="true"] button')?.getAttribute("data-calendar-date")).toBe("2030-11-29");
+  await act(async () => tabs()[2].click());
+  expect(tabs()[2].getAttribute("aria-selected")).toBe("true");
+  expect(vi.mocked(api).mock.calls.some(([path]) => path.startsWith("/gatherings?community=home&scope=history"))).toBe(true);
+});
+
+it("opens legacy calendar links without a selected community and recovers an old saved profile tab", async () => {
+  localStorage.clear();
+  history.replaceState({}, "", "/?tab=profile&profileTab=calendar");
+  sessionStorage.setItem("oyinq-profile-tab:global", "calendar");
+  discovery = async () => ({ communities: [], canOpenAdminPanel: false, isSuperAdmin: false });
+  await act(async () => root.render(<App />));
+  await act(async () => { await vi.dynamicImportSettled(); });
+  expect(host.querySelector('.bottom-nav [aria-current="page"]')?.textContent).toBe("Сборы");
+  expect(host.textContent).toContain("Расписание временно недоступно");
+  const profile = [...host.querySelectorAll<HTMLButtonElement>(".bottom-nav button")].find(button => button.textContent === "Профиль")!;
+  await act(async () => profile.click());
+  expect(host.querySelector('.profile-tabs [aria-selected="true"]')?.textContent).toBe("Игры");
+  expect(host.querySelector(".profile-tabs")?.textContent).not.toContain("Календарь");
+});
+
+it("keeps the personal calendar available while Camp gathering lists require registration", async () => {
+  history.replaceState({}, "", "/?community=camp");
+  discovery = async () => ({ communities: [{ key: "camp", name: "Кэмп", mode: "Camp", timeZoneId: "UTC" }], canOpenAdminPanel: false, isSuperAdmin: false });
+  const previous = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, options) => {
+    if (path.startsWith("/camp/registration")) return { campStatus: "Active", startDate: "2030-11-28", endDate: "2030-11-29", availableDates: ["2030-11-28"] };
+    if (path === "/profile/gatherings") return [];
+    return previous(path, options);
+  });
+  await act(async () => root.render(<App />));
+  expect(host.querySelector("form")).not.toBeNull();
+  const section = (label: string) => [...host.querySelectorAll<HTMLButtonElement>(".member-schedule-tabs button")].find(button => button.textContent === label)!;
+  await act(async () => section("Календарь").click());
+  await act(async () => { await vi.dynamicImportSettled(); });
+  expect(host.querySelector(".calendar-grid")).not.toBeNull();
+  expect(host.querySelector("form")).toBeNull();
+  await act(async () => section("История").click());
+  expect(host.querySelector("form")).not.toBeNull();
+  expect(vi.mocked(api).mock.calls.some(([path]) => path.startsWith("/gatherings?"))).toBe(false);
+});

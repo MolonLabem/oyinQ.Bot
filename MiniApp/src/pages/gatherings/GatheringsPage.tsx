@@ -34,25 +34,26 @@ import { GameTaxonomy } from "../../components/GameTaxonomy";
 import { gatheringStatusTone, participationStatusTone } from "../../app/semanticTones";
 import { GatheringCard } from "../../components/GatheringCard";
 import { gatheringDays } from "./gatheringListPresentation";
+import { GatheringTabs } from "./GatheringTabs";
 
-export function GatheringsPage({ community, bggAvailable, initialGatheringId, initialGameId, initialProposal, onGameConsumed, onInitialConsumed, editRegistration, openCollection, backFromInitial }: { community: Community; bggAvailable: boolean; initialGatheringId?: string; initialGameId?: number; initialProposal?: ProposalSeed; onGameConsumed?: () => void; onInitialConsumed: () => void; editRegistration: () => void; openCollection: (bggId: number, gatheringId: string) => void; backFromInitial?: () => void }) {
+export function GatheringsPage({ community, bggAvailable, initialGatheringId, initialGameId, initialProposal, initialView = "upcoming", showCalendar, onGameConsumed, onInitialConsumed, editRegistration, openCollection, backFromInitial }: { community: Community; bggAvailable: boolean; initialGatheringId?: string; initialGameId?: number; initialProposal?: ProposalSeed; initialView?: GatheringListView; showCalendar?: () => void; onGameConsumed?: () => void; onInitialConsumed: () => void; editRegistration: () => void; openCollection: (bggId: number, gatheringId: string) => void; backFromInitial?: () => void }) {
   const [screen, setScreen] = useState<"list" | "create" | "detail">(initialGatheringId ? "detail" : initialGameId ? "create" : "list");
   const [proposalSeed, setProposalSeed] = useState(initialProposal);
   const [seedGameId, setSeedGameId] = useState(initialGameId);
   const [copy, setCopy] = useState<GatheringDetail>();
   const [selected, setSelected] = useState<string | undefined>(initialGatheringId);
   const [initialBack, setInitialBack] = useState<(() => void) | undefined>(() => initialGatheringId || initialGameId ? backFromInitial : undefined);
-  const [listState, setListState] = useState<GatheringListState>(initialGatheringListState);
+  const [listState, setListState] = useState<GatheringListState>(() => changeGatheringView(initialGatheringListState, initialView));
   useBackButton(screen !== "list", () => { if (initialBack && (screen === "detail" || (seedGameId && !copy))) initialBack(); else { setScreen("list"); setSelected(undefined); setSeedGameId(undefined); setProposalSeed(undefined); setCopy(undefined); } });
   useEffect(() => { if (initialGatheringId) onInitialConsumed(); if (initialGameId) onGameConsumed?.(); }, []);
   if (screen === "create") return <CreateGathering onBack={seedGameId && !copy ? initialBack : undefined} initialProposal={proposalSeed} copy={copy} initialGameId={seedGameId} community={community} bggAvailable={bggAvailable} onDone={() => { setInitialBack(undefined); setScreen("list"); setSeedGameId(undefined); setProposalSeed(undefined); setCopy(undefined); }} editRegistration={editRegistration} />;
   if (screen === "detail" && selected) return <GatheringDetails onCopy={value => { setCopy(value); setScreen("create"); }} key={`${community.key}-${selected}`} community={community} id={selected} onBack={() => { if (initialBack) initialBack(); else setScreen("list"); }} onCancelled={() => { setListState({ ...listState, scope: "cancelled", page: 1 }); setSelected(undefined); setScreen("list"); }} editRegistration={editRegistration} openCollection={bggId => openCollection(bggId, selected)} />;
-  return <GatheringList hasDraft={Boolean(readGatheringDraft(community.key))} community={community} listState={listState} setListState={setListState} open={id => { setSelected(id); setScreen("detail"); }} create={() => { setCopy(undefined); setScreen("create"); }} />;
+  return <GatheringList showCalendar={showCalendar} hasDraft={Boolean(readGatheringDraft(community.key))} community={community} listState={listState} setListState={setListState} open={id => { setSelected(id); setScreen("detail"); }} create={() => { setCopy(undefined); setScreen("create"); }} />;
 }
 
-export function GatheringList({ community, listState, setListState, open, create, hasDraft, administration, showProposals }: {
+export function GatheringList({ community, listState, setListState, open, create, hasDraft, administration, showProposals, showCalendar }: {
   hasDraft: boolean; community: Community; listState: GatheringListState; setListState: (state: GatheringListState) => void;
-  open: (id: string) => void; create?: () => void; administration?: boolean; showProposals?: () => void;
+  open: (id: string) => void; create?: () => void; administration?: boolean; showProposals?: () => void; showCalendar?: () => void;
 }) {
   const { scope, page, seats = "all" } = listState;
   const view = gatheringListView(scope);
@@ -67,8 +68,9 @@ export function GatheringList({ community, listState, setListState, open, create
   const selectHistoryFilter = (next: GatheringHistoryFilter) => setListState(changeGatheringHistoryFilter(listState, next));
   return <div className="gathering-list-screen"><Page title="Сборы" hideTitle>
     <div className="gathering-list-toolbar">
-    <Tabs label="Раздел сборов" className={administration ? "admin-schedule-tabs" : undefined} active={view} onChange={id => id === "proposals" ? showProposals?.() : selectView(id as GatheringListView)}
-      items={[{ id: "upcoming", label: "Предстоящие" }, { id: "history", label: "История" }, ...(showProposals ? [{ id: "proposals", label: "Голосования" }] : [])]} />
+    {showCalendar ? <GatheringTabs active={view} select={next => next === "calendar" ? showCalendar() : selectView(next)} />
+      : <Tabs label="Раздел сборов" className={administration ? "admin-schedule-tabs" : undefined} active={view} onChange={id => id === "proposals" ? showProposals?.() : selectView(id as GatheringListView)}
+        items={[{ id: "upcoming", label: "Предстоящие" }, { id: "history", label: "История" }, ...(showProposals ? [{ id: "proposals", label: "Голосования" }] : [])]} />}
     {!emptyUpcoming && create && <button type="button" className="primary gathering-add" aria-label={createLabel} title={createLabel} onClick={create}>
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         {hasDraft ? <path d="m14.5 5.5 4 4M4 20l4.5-1 12-12a2.8 2.8 0 0 0-4-4l-12 12L4 20Z" /> : <path d="M12 5v14M5 12h14" />}

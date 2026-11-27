@@ -17,13 +17,15 @@ export function CampRegistrationSettings({ community }: { community: Community }
   return <CampRegistrationForm community={community} state={registration.data} done={registration.reload} />;
 }
 
-export function CampRegistrationGate({ community, canOpenAdminPanel, children }: { community: Community; canOpenAdminPanel: boolean; children: ReactNode }) {
+export function CampRegistrationGate({ community, canOpenAdminPanel, fallbackNavigation, children }: { community: Community; canOpenAdminPanel: boolean; fallbackNavigation?: ReactNode; children: ReactNode }) {
   const registration = useAsync(() => api<RegistrationState>(`/camp/registration?community=${encodeURIComponent(community.key)}`), [community.key]);
-  if (registration.loading) return <Page as="section" title="Кэмп"><Loading /></Page>;
-  if (registration.error) return <Page as="section" title="Кэмп"><ErrorState message={registration.error} retry={registration.reload} /></Page>;
-  if (!registration.data?.startDate || !registration.data.endDate) return <Page as="section" title="Кэмп ещё настраивается" subtitle={community.name}><Notice kind="warning">Регистрация откроется, когда организатор укажет даты.</Notice>{canOpenAdminPanel && <a className="button primary-link" href="?admin=1">Указать даты в админ-панели</a>}</Page>;
-  if (!registration.data.registration?.registered) return <CampRegistrationForm community={community} state={registration.data} done={registration.reload} />;
-  return <>{hasCampInformation(registration.data.configuration) && <details className="camp-information-disclosure"><summary>О кэмпе · описание и стоимость</summary><CampInformation config={registration.data.configuration!} /></details>}{children}</>;
+  let fallback: ReactNode;
+  if (registration.loading) fallback = <Page as="section" title="Кэмп"><Loading /></Page>;
+  else if (registration.error) fallback = <Page as="section" title="Кэмп"><ErrorState message={registration.error} retry={registration.reload} /></Page>;
+  else if (!registration.data?.startDate || !registration.data.endDate) fallback = <Page as="section" title="Кэмп ещё настраивается" subtitle={community.name}><Notice kind="warning">Регистрация откроется, когда организатор укажет даты.</Notice>{canOpenAdminPanel && <a className="button primary-link" href="?admin=1">Указать даты в админ-панели</a>}</Page>;
+  else if (!registration.data.registration?.registered) fallback = <CampRegistrationForm community={community} state={registration.data} done={registration.reload} />;
+  else return <>{hasCampInformation(registration.data.configuration) && <details className="camp-information-disclosure"><summary>О кэмпе · описание и стоимость</summary><CampInformation config={registration.data.configuration!} /></details>}{children}</>;
+  return <>{fallbackNavigation}{fallback}</>;
 }
 
 export function CampRegistrationForm({ community, state, done, cancel }: { community: Community; state: RegistrationState; done: () => void; cancel?: () => void }) {

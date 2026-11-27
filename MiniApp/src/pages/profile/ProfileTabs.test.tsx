@@ -8,14 +8,14 @@ import { BotStartNotice } from "../../components/BotStartNotice";
 import { mainTab } from "../../app/launchContext";
 
 describe("профиль", () => {
-  it("объединяет коллекцию, календарь и настройки внутренними вкладками", () => {
+  it("объединяет коллекцию, хотелки и настройки внутренними вкладками", () => {
     const select = vi.fn();
-    const view = ProfileTabs({ active: "calendar", select });
+    const view = ProfileTabs({ active: "collection", select });
     const markup = renderToStaticMarkup(view);
     expect(markup).toContain("Игры"); expect(markup).toContain("Хотелки");
-    expect(markup).toContain("Календарь");
+    expect(markup).not.toContain("Календарь");
     expect(markup).toContain("Настройки");
-    expect(markup.match(/role="tab"/g)).toHaveLength(4);
+    expect(markup.match(/role="tab"/g)).toHaveLength(3);
     expect(markup).toContain('aria-selected="true"');
   });
 

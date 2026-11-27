@@ -7,7 +7,8 @@ import { GatheringDashboard } from "../../components/GatheringDashboard";
 import { Empty, ErrorState, Loading, Notice } from "../../components/Ui";
 import { useAsync } from "../../hooks/useAsync";
 import { useRefresh } from "../../hooks/useRefreshOnActivity";
-import { formatScheduleDay, ProfileScheduleList, profileScheduleEmptyText, scheduleRole, scheduleRoles } from "./ProfileScheduleList";
+import { formatScheduleDay, ProfileScheduleList, profileScheduleEmptyText, scheduleRole, scheduleRoles } from "../profile/ProfileScheduleList";
+import { PlayedHistoryDisclosure } from "../profile/PlayedHistory";
 
 function civilDate(value: string) { return new Date(`${value}T00:00:00Z`); }
 function dayKey(date: Date) { return date.toISOString().slice(0, 10); }
@@ -28,7 +29,7 @@ function initialDate(dates: string[], today: string, storageKey: string) {
   return dates.find(date => date >= today) ?? dates.at(-1) ?? today;
 }
 
-export function ProfileCalendar({ communities, timeZoneId, contextKey = "global", open }: {
+export function GatheringCalendar({ communities, timeZoneId, contextKey = "global", open }: {
   communities: Community[]; timeZoneId?: string; contextKey?: string; open: (key: string, id: string) => void;
 }) {
   const state = useAsync(() => api<ProfileGathering[]>("/profile/gatherings", { cache: "no-store" }), []);
@@ -39,6 +40,7 @@ export function ProfileCalendar({ communities, timeZoneId, contextKey = "global"
       <CalendarMonth items={state.data} communities={communities} timeZoneId={timeZoneId} contextKey={contextKey} open={open} />
     </>}
     <GatheringDashboard open={open} collapsible />
+    <PlayedHistoryDisclosure communityKey={contextKey} open={open} />
   </section>;
 }
 

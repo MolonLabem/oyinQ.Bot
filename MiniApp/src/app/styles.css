@@ -367,6 +367,13 @@ input::-webkit-calendar-picker-indicator { cursor: pointer; }
 .page-tabs button.active { color: var(--color-brand); border-color: var(--separator); border-bottom-color: var(--surface); background: var(--surface); font-weight: 760; }
 .page-tabs button:focus-visible { outline-offset: -4px; }
 .page-tabs button:active:not(:disabled) { transform: none; }
+@media (max-width: 440px) {
+  .member-schedule-tabs.page-tabs { padding-inline: 0; gap: 0; }
+  .member-schedule-tabs.page-tabs button { padding-inline: 6px; font-size: var(--font-small); }
+}
+@media (max-width: 360px) {
+  .member-schedule-tabs.page-tabs button { padding-inline: 3px; font-size: var(--font-caption); }
+}
 .page-tabs + .content-section { border-top: 0; padding-top: 0; }
 .filter-segments { display: flex; width: fit-content; max-width: 100%; gap: var(--space-1); margin: calc(-1 * var(--space-2)) 0 var(--space-4); padding: var(--space-1); overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: none; border-radius: var(--radius-control); background: color-mix(in srgb, var(--muted) 10%, transparent); }
 .filter-segments::-webkit-scrollbar { display: none; }

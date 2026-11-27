@@ -6,7 +6,7 @@ import type { ProfileGathering } from "../../api/types";
 vi.mock("../../api/client", async original => ({ ...await original<object>(), api: vi.fn(), download: vi.fn() }));
 vi.mock("../../telegram/webApp", () => ({ telegram: {}, successEventName: "success" }));
 import { api, download } from "../../api/client";
-import { ProfileCalendar } from "./ProfileCalendar";
+import { GatheringCalendar } from "./GatheringCalendar";
 
 const gathering = (id: string, date: string, utc: string, overrides: Partial<ProfileGathering> = {}): ProfileGathering => ({
   publicId: id, communityKey: "camp", communityName: "Кэмп", communityMode: "Camp", gameName: id,
@@ -30,7 +30,7 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 async function mount(contextKey = "global") {
-  await act(async () => root.render(<ProfileCalendar contextKey={contextKey} timeZoneId="Asia/Almaty" communities={[]} open={open} />));
+  await act(async () => root.render(<GatheringCalendar contextKey={contextKey} timeZoneId="Asia/Almaty" communities={[]} open={open} />));
 }
 const day = (date: string) => host.querySelector<HTMLButtonElement>(`[data-calendar-date="${date}"]`)!;
 const action = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;

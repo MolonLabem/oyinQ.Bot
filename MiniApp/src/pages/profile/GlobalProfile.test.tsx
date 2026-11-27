@@ -10,15 +10,15 @@ import { ProfileTabs } from "./ProfilePage";
 
 describe("глобальный профиль", () => {
   it("позволяет открыть профиль при пустом списке сообществ", () => {
-    const markup = renderToStaticMarkup(<GlobalProfileShell profile select={() => {}} communities={<p>Нет сообществ</p>}>
+    const markup = renderToStaticMarkup(<GlobalProfileShell active="profile" select={() => {}}>
       <ProfileTabs active="collection" select={() => {}} />
     </GlobalProfileShell>);
     expect(markup).toContain("Сообщества"); expect(markup).toContain("Профиль");
-    expect(markup).toContain("Игры"); expect(markup).toContain("Хотелки"); expect(markup).toContain("Календарь"); expect(markup).toContain("Настройки");
+    expect(markup).toContain("Игры"); expect(markup).toContain("Хотелки"); expect(markup).not.toContain("Календарь"); expect(markup).toContain("Настройки");
     expect(markup).not.toContain("Нет сообществ");
   });
   it("сохраняет вход в профиль на экране выбора сообщества", () => {
-    const markup = renderToStaticMarkup(<GlobalProfileShell profile={false} select={() => {}} communities={<p>Нет сообществ</p>}><p>Коллекция</p></GlobalProfileShell>);
+    const markup = renderToStaticMarkup(<GlobalProfileShell active="communities" select={() => {}}><p>Нет сообществ</p></GlobalProfileShell>);
     expect(markup).toContain("Нет сообществ"); expect(markup).toContain("Профиль"); expect(markup).not.toContain("Коллекция");
   });
   it("показывает личную коллекцию и BGG без контекстных действий кэмпа", () => {
