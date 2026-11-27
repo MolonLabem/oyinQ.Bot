@@ -13,6 +13,8 @@ outside the opening button; selection uses one native checkbox label for the car
 | Club wishlist | Scoped catalog projection | Open catalog details and toggle wish |
 | Camp wishlist and personal Camp wishes | Scoped wishlist projection | Open wishlist details; separate requests and box controls |
 
+Club and Camp catalogs and wishlists share the native view selector beside search. `GameCard` renders the detailed, compact and cover-grid variants. The device preference `oyinq-game-browse-view` controls presentation only. Switching views keeps filters, pagination, expansion groups and actor-bound actions. In club wishlists an expanded planning panel spans the grid. Camp cards keep the native box commitment selector in place.
+
 `GameOverview` and `GameDescription` share metadata presentation between catalog,
 personal details and Camp wish details. Profile details do not call scoped catalog
 endpoints, depend on registration, or require new provider data. Opening and closing

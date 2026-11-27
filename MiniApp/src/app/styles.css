@@ -752,7 +752,7 @@ button.collection-delete::before { content: ""; position: absolute; inset: 6px; 
 
 .wish-toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 10px; }
 .wish-toolbar button { min-height: 44px; flex: 1 1 auto; padding-inline: 10px; }
-.wish-toolbar .wish-refresh, .club-demand-heading .wish-refresh { flex: 0 0 var(--touch-target); width: var(--touch-target); display: grid; place-items: center; padding: 0; }
+.wish-toolbar .wish-refresh { flex: 0 0 var(--touch-target); width: var(--touch-target); display: grid; place-items: center; padding: 0; }
 .wish-refresh svg { width: 20px; height: 20px; }
 .wish-toolbar .active { border-color: var(--color-brand); color: var(--color-brand); }
 .wish-list-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; color: var(--muted); font-size: var(--font-small); }
@@ -980,9 +980,6 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .dashboard-statuses + button { margin-top: 14px; }
 .proposal-editor, .proposal-host { display: grid; gap: var(--space-3); margin-top: var(--space-3); }
 .proposal-editor .field, .proposal-host .field { margin: 0; }
-.club-demand-heading { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
-.club-demand-heading { margin: var(--space-3) 0; }
-.club-demand-heading h2 { margin: 0; font-size: 1.25rem; }
 .vote-note { margin: var(--space-1) 0 var(--space-2); color: var(--muted); font-size: var(--font-small); }
 .club-wish-actions { margin-top: var(--space-2); }
 .club-wish-actions button { min-width: 0; padding-inline: var(--space-3); font-size: var(--font-small); }
@@ -1007,3 +1004,60 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .catalog-page-select { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; }
 .catalog-page-select select { width: auto; min-height: 44px; padding: 7px 24px 7px 8px; }
 .linked-proposal { padding-bottom: var(--tg-content-safe-area-inset-bottom, env(safe-area-inset-bottom)); }
+
+/* Game browsing in catalogs and wishlists uses the same density control. */
+.game-browse-search, .wish-browse-tools { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.game-browse-search > .browse-search, .wish-browse-tools > .game-browse-search { flex: 1; min-width: 0; }
+.wish-browse-tools { margin-block: var(--space-3); }
+.wish-add-fields { margin-block: var(--space-3); }
+.game-view-control, .wish-browse-tools > button { flex: 0 0 var(--touch-target); width: var(--touch-target); height: var(--touch-target); display: grid; place-items: center; padding: 0; }
+.game-view-control { position: relative; border: var(--surface-border); border-radius: var(--radius-control); background: var(--surface); color: var(--text); }
+.game-view-control:focus-within { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.game-view-control select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.game-view-control svg, .wish-add svg { width: 20px; height: 20px; }
+.wish-add svg, .wish-actions-toggle svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.wish-add[aria-expanded="true"] svg { transform: rotate(45deg); }
+.wish-card > .wish-actions-panel:not([hidden]) { display: grid; gap: var(--space-2); min-width: 0; }
+.wish-card > .wish-actions-panel[hidden] { display: none; }
+.wish-actions-panel > .club-wish-actions, .wish-actions-panel > .proposal-editor { margin: 0; }
+.wish-card > .wish-actions-toggle { display: flex; align-items: center; justify-content: space-between; gap: var(--space-1); width: 100%; min-height: var(--touch-target); margin: 0; padding: var(--space-2) var(--space-3); border: 0; border-top: var(--surface-border); border-radius: 0; background: transparent; color: var(--color-accent-ink); text-align: left; font-size: var(--font-caption); box-shadow: none; }
+.wish-actions-toggle svg { width: 16px; height: 16px; flex: none; }
+.wish-actions-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.wish-actions-toggle[aria-expanded] .plan-icon { width: 20px; height: 20px; transform: none; }
+.wish-card > .wish-actions-panel { margin: 0 var(--space-3) var(--space-3); }
+.wish-card > .game-card { padding: var(--space-3); gap: var(--space-2); }
+.wish-card .game-card-header { grid-template-columns: 44px minmax(0, 1fr); }
+.wish-card .game-card-header > .cover { width: 44px; height: 56px; }
+.games-wishes-screen { max-width: 820px; margin-inline: auto; }
+[data-game-view="compact"] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
+[data-game-view="compact"] > .wish-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+[data-game-view="compact"] > .wish-card > .wish-actions-toggle { width: auto; min-width: var(--touch-target); max-width: 7rem; border: 0; justify-content: center; }
+[data-game-view="compact"] > .wish-card > .wish-actions-panel { grid-column: 1 / -1; }
+[data-game-view="grid"] { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(8.25rem, 100%), 1fr)); gap: var(--space-2); align-items: start; }
+[data-game-view] > * { min-width: 0; }
+[data-game-view] > .card:has(> .empty) { grid-column: 1 / -1; }
+.game-card.game-card-compact, .game-card.game-card-grid { gap: var(--space-2); padding: var(--space-2) var(--space-3); min-height: var(--touch-target); }
+.game-card.game-card-compact { grid-template-columns: 40px minmax(0, 1fr); align-items: center; }
+.game-card-compact > .cover { width: 40px; height: 44px; border-radius: var(--radius-small); }
+.game-card.game-card-grid { grid-template-columns: minmax(0, 1fr); padding: var(--space-2); }
+.game-card-grid > .cover { width: 100%; height: auto; aspect-ratio: 1.25; object-fit: contain; border-radius: var(--radius-small); }
+.browse-game-info, .browse-game-meta { display: grid; min-width: 0; gap: var(--space-1); overflow-wrap: anywhere; }
+.browse-game-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }
+.browse-game-name > span { flex: none; font-size: var(--font-caption); color: var(--muted); }
+.browse-game-meta { color: var(--muted); font-size: var(--font-caption); line-height: 1.35; }
+.browse-game-meta:empty { display: none; }
+.browse-game-meta .game-facts-row { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
+.browse-game-meta .game-facts-row > .game-fact { border: 0; padding: 0; }
+[data-game-view="grid"] .collection-expansions summary { min-height: var(--touch-target); gap: var(--space-1); padding-inline: var(--space-2); flex-wrap: wrap; }
+[data-game-view="grid"] .collection-expansions summary small { display: none; }
+[data-game-view="grid"] .catalog-expansion-option { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); overflow-wrap: anywhere; padding-inline: 0; }
+[data-game-view="grid"] .catalog-expansion-option > span[aria-hidden] { display: none; }
+[data-game-view="grid"] .box-control select { padding-inline: var(--space-1); font-size: var(--font-caption); }
+[data-game-view="grid"] > .wish-card:has(.wish-actions-toggle[aria-expanded="true"]) { grid-column: 1 / -1; }
+[data-game-view="grid"] .wish-card:has(.wish-actions-toggle[aria-expanded="true"]) .game-card-grid { grid-template-columns: 56px minmax(0, 1fr); align-items: center; }
+[data-game-view="grid"] .wish-card:has(.wish-actions-toggle[aria-expanded="true"]) .cover { aspect-ratio: 1; }
+[data-game-view="grid"] .wish-card > :is(p, .box-control, button:not(.game-card, .wish-actions-toggle)) { margin-inline: var(--space-2); max-width: calc(100% - 2 * var(--space-2)); overflow-wrap: anywhere; }
+[data-game-view="grid"] .wish-card > button:not(.game-card, .wish-actions-toggle) { padding-inline: var(--space-2); font-size: var(--font-caption); }
+@media (min-width: 600px) {
+  [data-game-view="grid"] { grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: var(--space-3); }
+}

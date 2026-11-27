@@ -6,7 +6,9 @@ import { GameCard } from "../../components/GameCard";
 import { GameSnapshotDialog } from "../../components/GameSnapshotDialog";
 import { RefreshButton } from "../../components/RefreshButton";
 import { useAsync } from "../../hooks/useAsync";
-import { ClubWishPlanning, useClubWishPlanning, type WishPlanningActions } from "./ClubWishPlanning";
+import { ClubWishActions, ClubWishPlanning, useClubWishPlanning, type WishPlanningActions } from "./ClubWishPlanning";
+import { GameBrowseSearch, useGameView } from "../../components/GameBrowseView";
+import { matchesWishTitle, normalizeGameSearch } from "../../components/gameSearch";
 
 type Demand = { game: ClubGame; interestedParticipants: number; scheduledGatherings: number; availabilitySummary: string };
 
@@ -17,24 +19,31 @@ export function CommunityDemand({ communityKey, timeZone, create, open }: WishPl
   const planning = useClubWishPlanning(communityKey);
   const { proposals } = planning;
   const [viewedGame, setViewedGame] = useState<ClubGame>();
+  const [query, setQuery] = useState("");
+  const view = useGameView();
   const groups = new Map<number, { game: ClubGame; demand?: Demand }>();
   for (const demand of state.data ?? []) groups.set(demand.game.bggId, { game: demand.game, demand });
   // A poll remains available after the last player removes their wish.
   for (const [id, polls] of planning.byGame) if (!groups.has(id)) groups.set(id, { game: polls[0].game });
+  const normalized = normalizeGameSearch(query);
+  const matches = Array.from(groups.values()).filter(({ game }) => matchesWishTitle(game, normalized));
   return <section className="club-demand">
-    <header className="club-demand-heading"><h2>Хотелки участников</h2>
+    <div className="wish-browse-tools"><GameBrowseSearch wishes view={view} value={query} onChange={setQuery} />
       <RefreshButton busy={state.loading || proposals.loading} label="Обновить список" onClick={() => { void state.reload(); void proposals.reload(); }} />
-    </header>
+    </div>
     {state.error && <ErrorState message={state.error} retry={state.reload} />}
     {proposals.error && <ErrorState message={proposals.error} retry={proposals.reload} />}
     {!groups.size && (state.loading || proposals.loading) ? <Loading /> :
       !groups.size && !state.error && !proposals.error && <Empty>В клубе пока нет хотелок.</Empty>}
-    <div className="stack">{Array.from(groups.values(), ({ game, demand }) => <Card key={game.bggId} className="club-wish wish-card">
-      <GameCard game={game} embedded context="wishlist" open={() => setViewedGame(game)}
+    {groups.size > 0 && !matches.length && <Empty>По вашему запросу ничего не найдено.</Empty>}
+    <div className="stack" data-game-view={view}>{matches.map(({ game, demand }) => <Card key={game.bggId} className="club-wish wish-card">
+      <GameCard game={game} view={view} embedded context="wishlist" open={() => setViewedGame(game)}
         secondary={demand && <span>Хотят сыграть: {demand.interestedParticipants}{demand.scheduledGatherings > 0 && ` · Сборов: ${demand.scheduledGatherings}`}</span>}>
         {demand?.availabilitySummary && <span className="availability">{demand.availabilitySummary}</span>}
       </GameCard>
-      <ClubWishPlanning game={game} communityKey={communityKey} timeZone={timeZone} planning={planning} canPropose={Boolean(demand)} create={create} open={open} />
+      <ClubWishActions view={view} gameName={game.name} polls={planning.byGame.get(game.bggId)}>
+        <ClubWishPlanning game={game} communityKey={communityKey} timeZone={timeZone} planning={planning} canPropose={Boolean(demand)} create={create} open={open} />
+      </ClubWishActions>
     </Card>)}</div>
     {viewedGame && <GameSnapshotDialog game={viewedGame} close={() => setViewedGame(undefined)} />}
   </section>;

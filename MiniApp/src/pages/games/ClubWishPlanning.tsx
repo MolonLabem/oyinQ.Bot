@@ -1,4 +1,6 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
+import type { GameView } from "../../components/GameBrowseView";
+import { BackButtonScope } from "../../hooks/useBackButton";
 import { api } from "../../api/client";
 import type { ClubGame } from "../../api/types";
 import { useAsync } from "../../hooks/useAsync";
@@ -10,6 +12,25 @@ export type WishPlanningActions = {
   create?: (bggId: number, seed?: ProposalSeed) => void;
   open?: (gatheringId: string) => void;
 };
+
+export function ClubWishActions({ view, gameName, polls, children }: {
+  view: GameView; gameName: string; polls?: TimeProposal[]; children: ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const panel = useId();
+  const label = polls?.some(p => p.status === "open" && futureProposalSlots(p).length) ? "Голосование"
+    : polls?.some(p => p.gatheringId) ? "Сбор по игре" : "Спланировать";
+  return <>
+    {view !== "cards" && <button className="wish-actions-toggle" type="button" aria-label={`${label}: ${gameName}`} title={label} aria-expanded={expanded}
+      aria-controls={panel} onClick={() => setExpanded(value => !value)}>
+      {view === "compact" && label === "Спланировать" ? <svg className="plan-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h6M7 2v4m9-4v4M3 9h17m-3 4v8m-4-4h8" /></svg>
+        : <><span>{label}</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg></>}
+    </button>}
+    <div id={panel} className="wish-actions-panel" hidden={view !== "cards" && !expanded}>
+      <BackButtonScope active={view === "cards" || expanded}>{children}</BackButtonScope>
+    </div>
+  </>;
+}
 
 export function useClubWishPlanning(communityKey: string) {
   const proposals = useAsync(() => api<TimeProposal[]>(`/wishlist/proposals?community=${encodeURIComponent(communityKey)}`), [communityKey]);

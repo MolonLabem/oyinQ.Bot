@@ -18,13 +18,14 @@ import { plural } from "../../app/format";
 import { catalogGroups } from "../../app/catalogPagination";
 import { CloseIcon } from "../../components/CloseIcon";
 import { GameCard } from "../../components/GameCard";
-import { BrowseSearch } from "../../components/BrowseSearch";
+import { GameBrowseSearch, useGameView, type GameView } from "../../components/GameBrowseView";
 
 type GamesPageProps = { createGathering?: (id: number, proposal?: ProposalSeed) => void; openGathering?: (id: string) => void; community: Community; bggAvailable: boolean; initialGameId?: number; onInitialConsumed?: () => void; backToGathering?: () => void };
 export function GamesPage(props: GamesPageProps) {
   return <CommunityGames key={`${props.community.mode}:${props.community.key}`} {...props} />;
 }
 function CommunityGames({ community, bggAvailable, initialGameId, onInitialConsumed, backToGathering, createGathering, openGathering }: GamesPageProps) {
+  const view = useGameView();
   const [wishScope, setWishScope] = useState("club");
   const [section, setSection] = useState(() => {
     if (new URLSearchParams(location.search).get("wishlist") === "1") return "wishlist";
@@ -105,7 +106,7 @@ function CommunityGames({ community, bggAvailable, initialGameId, onInitialConsu
         : <CommunityDemand communityKey={community.key} timeZone={community.timeZoneId} create={createGathering} open={openGathering} />}
     </> : <>
       <div className="catalog-browse-toolbar">
-        <BrowseSearch label="Поиск игры" value={query} onChange={setQuery} placeholder="Игра или дополнение" />
+        <GameBrowseSearch view={view} value={query} onChange={setQuery} placeholder="Игра или дополнение" />
         {community.mode === "Club" && <ClubCatalogQuickFilters filters={applied} options={options} change={setApplied} />}
         <div className="catalog-browse-actions"><label className="catalog-sort"><span className="visually-hidden">Сортировка</span><select value={sort} onChange={e => setSort(e.target.value)}><option value="rating">Рейтинг BGG</option><option value="popular">Популярность</option><option value="name">По алфавиту</option></select></label>
         <button type="button" disabled={!options} aria-expanded={filtersOpen} aria-controls="catalog-filters" className={count ? "filter-button active" : "filter-button"} onClick={() => setFiltersOpen(true)}>Фильтры{count ? ` · ${count}` : ""}</button></div>
@@ -115,7 +116,7 @@ function CommunityGames({ community, bggAvailable, initialGameId, onInitialConsu
       {sort === "rating" && result?.ratingsUnavailable && !result.ratingsPending && <p className="catalog-rating-status" role="status">{result.items.some(game => game.bggRating != null) ? "Часть оценок BGG пока недоступна" : "Рейтинг BGG пока недоступен"}</p>}
       <section className="catalog-results" ref={results} tabIndex={-1} aria-label="Каталог игр">
       <div className="catalog-paging-options"><p className="catalog-result-status" role="status" aria-live="polite">{loading || state.loading ? "Обновляем список игр…" : state.error ? "Не удалось обновить игры" : gameCount(result?.total ?? result?.items.length ?? 0)}</p>{Boolean(groups.length) && <label>На странице<select aria-label="Игр на странице" value={pageSize} onChange={e => { scrollToPage.current = true; setPageSize(Number(e.target.value)); setPage(1); }}>{[10, 20, 50].map(size => <option key={size} value={size}>{size}</option>)}</select></label>}</div>
-      {loading ? <Loading /> : result?.items.length ? <CatalogGameList items={result.items} offset={(currentPage - 1) * pageSize} limit={pageSize} searching={Boolean(debouncedQuery.trim())} open={setSelected} /> : !state.error && <Empty>{query.trim() || count ? <>Ничего не найдено. Попробуйте изменить запрос или фильтры.<button type="button" onClick={reset}>Сбросить поиск и фильтры</button></> : community.mode === "Club" ? "В коллекции пока нет игр. Попросите администратора добавить их." : <>На кэмпе пока нет игр. Добавьте свои в профиле и отметьте, что привезёте.<br /><a data-profile-nav href={`?community=${encodeURIComponent(community.key)}&tab=profile&profileTab=collection`}>Открыть «Игры» в профиле</a></>}</Empty>}
+      {loading ? <Loading /> : result?.items.length ? <CatalogGameList view={view} items={result.items} offset={(currentPage - 1) * pageSize} limit={pageSize} searching={Boolean(debouncedQuery.trim())} open={setSelected} /> : !state.error && <Empty>{query.trim() || count ? <>Ничего не найдено. Попробуйте изменить запрос или фильтры.<button type="button" onClick={reset}>Сбросить поиск и фильтры</button></> : community.mode === "Club" ? "В коллекции пока нет игр. Попросите администратора добавить их." : <>На кэмпе пока нет игр. Добавьте свои в профиле и отметьте, что привезёте.<br /><a data-profile-nav href={`?community=${encodeURIComponent(community.key)}&tab=profile&profileTab=collection`}>Открыть «Игры» в профиле</a></>}</Empty>}
       {!loading && groups.length > 0 && <Pagination page={currentPage} hasPrevious={currentPage > 1} hasNext={currentPage < pageCount} onChange={changePage} label="Страницы каталога"><label className="catalog-page-select">Страница<select aria-label="Страница каталога" value={currentPage} onChange={e => changePage(Number(e.target.value))}>{Array.from({ length: pageCount }, (_, index) => <option value={index + 1} key={index + 1}>{index + 1}</option>)}</select><span>из {pageCount}</span></label></Pagination>}
       </section>
       {state.error && <ErrorState message={state.error} retry={state.reload} />}
@@ -124,10 +125,10 @@ function CommunityGames({ community, bggAvailable, initialGameId, onInitialConsu
   </Page></div>;
 }
 
-export function CatalogGameList({ items, searching = false, open, offset = 0, limit = items.length }: { items: GameListItem[]; searching?: boolean; open: (id: number) => void; offset?: number; limit?: number }) {
+export function CatalogGameList({ items, searching = false, open, offset = 0, limit = items.length, view = "cards" }: { view?: GameView; items: GameListItem[]; searching?: boolean; open: (id: number) => void; offset?: number; limit?: number }) {
   const availableIds = new Set(items.map(game => game.bggId));
-  return <div className="catalog-grid">{catalogGroups(items).slice(offset, offset + limit).map(game => <div className={`catalog-game-group${game.expansions?.length ? " has-expansions" : ""}`} key={game.bggId}>
-    <CatalogCard game={game} open={() => open(game.bggId)} />
+  return <div className="catalog-grid" data-game-view={view}>{catalogGroups(items).slice(offset, offset + limit).map(game => <div className={`catalog-game-group${game.expansions?.length ? " has-expansions" : ""}`} key={game.bggId}>
+    <CatalogCard view={view} game={game} open={() => open(game.bggId)} />
     {Boolean(game.expansions?.length) && <details className="collection-expansions" open={searching ? true : undefined}>
       <summary><span><strong>Дополнения</strong><small>В коллекции</small></span><Badge tone="accent">{game.expansions!.length}</Badge></summary>
       <ul className="catalog-expansion-list">{game.expansions!.map(exp => <li key={exp.bggId}>{availableIds.has(exp.bggId)
@@ -137,8 +138,8 @@ export function CatalogGameList({ items, searching = false, open, offset = 0, li
   </div>)}</div>;
 }
 
-function CatalogCard({ game, open }: { game: GameListItem; open: () => void }) {
-  return <GameCard game={game} context="catalog" open={open}>
+function CatalogCard({ game, open, view }: { game: GameListItem; open: () => void; view: GameView }) {
+  return <GameCard game={game} context="catalog" view={view} open={open}>
     {game.importedExpansionsOnly && <span className="game-card-secondary">Из этого профиля добавлены только дополнения</span>}
     {(game.availabilitySummary || Boolean(game.scheduledGatherings)) && <span className="catalog-card-availability">
       {game.availabilitySummary && <span className={game.needsProviderCoordination ? "availability warning" : game.isDefinitelyAvailable ? "availability success" : "availability"}>{game.availabilitySummary}</span>}

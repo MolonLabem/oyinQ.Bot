@@ -24,6 +24,53 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.useRealTimers(); });
 
+async function searchWishes(value: string) {
+  const input = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+it("searches the complete club list including poll-only games and keeps the query on layout changes", async () => {
+  const orphanGame = { ...game, bggId: 91, name: "Энергосеть", originalName: "Power Grid" };
+  vi.mocked(api).mockImplementation(async path => path.startsWith("/catalog/demand")
+    ? [{ game, interestedParticipants: 2 }] : [{ ...proposal, bggId: 91, game: orphanGame }]);
+  await act(async () => root.render(<CommunityDemand communityKey="club" timeZone="UTC" />));
+  const reads = vi.mocked(api).mock.calls.length;
+  await searchWishes("  POWER  ");
+  const rows = () => [...host.querySelectorAll(".game-card-title")].map(el => el.textContent);
+  expect(rows()).toEqual(["Энергосеть"]);
+  const select = host.querySelector<HTMLSelectElement>('[aria-label="Вид списка игр"]')!;
+  await act(async () => { select.value = "grid"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(host.querySelector('[data-game-view="grid"] .game-card-grid')).not.toBeNull();
+  expect(rows()).toEqual(["Энергосеть"]);
+  await act(async () => host.querySelector<HTMLButtonElement>(".wish-actions-toggle")!.click());
+  expect(host.querySelector(".proposal-vote")?.closest("[hidden]")).toBeNull();
+  expect(localStorage.getItem("oyinq-game-browse-view")).toBe("grid");
+  await searchWishes("несуществующая");
+  expect(rows()).toEqual([]);
+  expect(host.textContent).toContain("По вашему запросу ничего не найдено");
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Очистить поиск"]')!.click());
+  expect(rows()).toEqual(["Каркассон", "Энергосеть"]);
+  expect(vi.mocked(api).mock.calls.length).toBe(reads);
+  localStorage.removeItem("oyinq-game-browse-view");
+});
+
+it("searches only saved wishes and keeps adding a new game as a separate action", async () => {
+  vi.mocked(api).mockImplementation(async path => path.startsWith("/catalog?")
+    ? { items: [game, { ...game, bggId: 91, name: "Энергосеть", originalName: "Power Grid" }].map(g => ({ ...g, isWished: true })) }
+    : []);
+  await act(async () => root.render(<WishlistPanel community={{ key: "club", mode: "Club", name: "Клуб", timeZoneId: "UTC" }} bggAvailable={false} />));
+  await searchWishes("каркас");
+  expect(host.querySelectorAll(".wish-card")).toHaveLength(1);
+  expect(host.querySelector(".game-card-title")?.textContent).toBe("Каркассон");
+  expect(vi.mocked(api).mock.calls.some(([url]) => url.startsWith("/games?"))).toBe(false);
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Добавить в хотелки"]')!.click());
+  expect(vi.mocked(api).mock.calls.some(([url]) => url.startsWith("/games?community=club"))).toBe(true);
+  expect(host.querySelector<HTMLInputElement>('input[type="search"]')?.value).toBe("каркас");
+});
+
 it("requires distinct slots and submits local times for the selected club", async () => {
   const close = vi.fn();
   vi.mocked(api).mockResolvedValue(proposal);

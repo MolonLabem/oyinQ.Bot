@@ -4,6 +4,11 @@ export function normalizeGameSearch(value: string) {
   return value.trim().toLocaleLowerCase("ru-RU").normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
 }
 
+export function matchesWishTitle(game: Pick<ClubGame, "name" | "originalName">, normalized: string) {
+  return !normalized || normalizeGameSearch(game.name).includes(normalized)
+    || Boolean(game.originalName && normalizeGameSearch(game.originalName).includes(normalized));
+}
+
 export function searchGames<T extends ClubGame>(games: T[], query: string): T[] {
   const normalized = normalizeGameSearch(query);
   return normalized ? rankGames(games, normalized) : games;

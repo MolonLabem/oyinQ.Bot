@@ -6,30 +6,51 @@ import { GamePicker } from "./GamePicker";
 import { Card, Empty, ErrorState, Loading } from "./Ui";
 import { ComplexityBadge } from "./ComplexityBadge";
 import { GameCard } from "./GameCard";
+import { GameBrowseSearch, useGameView } from "./GameBrowseView";
+import { matchesWishTitle, normalizeGameSearch } from "./gameSearch";
 import { GameDetail } from "../pages/games/GameDetail";
 import { WishButton } from "./WishButton";
 import { wishlistCopy } from "../app/productCopy";
 import { BackButtonScope } from "../hooks/useBackButton";
-import { ClubWishPlanning, useClubWishPlanning, type WishPlanningActions } from "../pages/games/ClubWishPlanning";
+import { ClubWishActions, ClubWishPlanning, useClubWishPlanning, type WishPlanningActions } from "../pages/games/ClubWishPlanning";
 export { WishButton } from "./WishButton";
 
 export function WishlistPanel({ community, bggAvailable, create, open }: WishPlanningActions & { community: Community; bggAvailable: boolean }) {
   const planning = useClubWishPlanning(community.key);
   const state = useAsync(() => api<CatalogResponse>(`/catalog?community=${encodeURIComponent(community.key)}&ownership=wishes`), [community.key]);
-  const games = useAsync(() => api<ClubGame[]>(`/games?community=${encodeURIComponent(community.key)}`), [community.key]);
-  const [selected, setSelected] = useState<ClubGame>();
   const [detail, setDetail] = useState<number>();
+  const [query, setQuery] = useState("");
+  const [adding, setAdding] = useState<boolean>();
+  const view = useGameView();
+  const normalized = normalizeGameSearch(query);
+  const matches = state.data?.items.filter(game => matchesWishTitle(game, normalized)) ?? [];
   return <><div hidden={detail !== undefined}><BackButtonScope active={detail === undefined}><section className="wishlist-panel" aria-label={wishlistCopy.title}>
-    <GamePicker selectionMode="wish" catalog={games.data} catalogLoading={games.loading} catalogError={games.error} bggAvailable={bggAvailable}
-      selected={selected} onSelect={game => setSelected(game)} onClear={() => setSelected(undefined)} label={wishlistCopy.add} />
-    {selected && <div className="row"><strong>{selected.name}</strong><ComplexityBadge info={selected.complexityInfo} /><WishButton key={`${community.key}-${selected.bggId}`} communityKey={community.key} bggId={selected.bggId} changed={state.reload} /></div>}
+    <div className="wish-browse-tools"><GameBrowseSearch wishes view={view} value={query} onChange={setQuery} />
+      <button type="button" className="wish-add" aria-label={wishlistCopy.add} title={wishlistCopy.add} aria-expanded={adding === true} onClick={() => setAdding(!adding)}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+      </button>
+    </div>
+    {adding !== undefined && <div hidden={!adding}><AddClubWish community={community} bggAvailable={bggAvailable} changed={state.reload} /></div>}
     {planning.proposals.error && <ErrorState message={planning.proposals.error} retry={planning.proposals.reload} />}
     {state.loading ? <Loading /> : state.error ? <ErrorState message={state.error} retry={state.reload} /> : !state.data?.items.length
       ? <Empty>{wishlistCopy.empty}</Empty>
-      : <div className="stack">{state.data.items.map(game => <Card className="wish-card" key={game.bggId}><GameCard embedded game={game} context="wishlist" open={() => setDetail(game.bggId)} />
+      : !matches.length ? <Empty>По вашему запросу ничего не найдено.</Empty>
+      : <div className="stack" data-game-view={view}>{matches.map(game => <Card className="wish-card" key={game.bggId}><GameCard view={view} embedded game={game} context="wishlist" open={() => setDetail(game.bggId)} />
+        <ClubWishActions view={view} gameName={game.name} polls={planning.byGame.get(game.bggId)}>
         <ClubWishPlanning game={game} communityKey={community.key} timeZone={community.timeZoneId} planning={planning}
           canPropose={game.canWish !== false} create={create} open={open} />
-        <WishButton communityKey={community.key} bggId={game.bggId} initial={game.isWished} changed={state.reload} /></Card>)}</div>}
+        <WishButton communityKey={community.key} bggId={game.bggId} initial={game.isWished} changed={state.reload} />
+        </ClubWishActions></Card>)}</div>}
   </section></BackButtonScope></div>{detail !== undefined && <GameDetail community={community} bggId={detail} createGathering={create}
     openGathering={open} back={() => setDetail(undefined)} />}</>;
+}
+
+function AddClubWish({ community, bggAvailable, changed }: { community: Community; bggAvailable: boolean; changed: () => void }) {
+  const games = useAsync(() => api<ClubGame[]>(`/games?community=${encodeURIComponent(community.key)}`), [community.key]);
+  const [selected, setSelected] = useState<ClubGame>();
+  return <div className="wish-add-fields"><GamePicker selectionMode="wish" catalog={games.data} catalogLoading={games.loading} catalogError={games.error} bggAvailable={bggAvailable}
+    selected={selected} onSelect={setSelected} onClear={() => setSelected(undefined)} label={wishlistCopy.add} />
+    {selected && <div className="row"><strong>{selected.name}</strong><ComplexityBadge info={selected.complexityInfo} />
+      <WishButton key={selected.bggId} communityKey={community.key} bggId={selected.bggId} changed={changed} /></div>}
+  </div>;
 }

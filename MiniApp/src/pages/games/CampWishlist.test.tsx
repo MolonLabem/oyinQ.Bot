@@ -133,6 +133,28 @@ function box() { return visible(".box-control select")[0] as HTMLSelectElement; 
 async function choose(value: string) { await act(async () => { const select = box(); select.value = value; select.dispatchEvent(new Event("change", { bubbles: true })); }); }
 const writes = () => vi.mocked(api).mock.calls.filter(c => c[1]?.method);
 
+it("preserves Camp search, page and the native box action when switching to the grid", async () => {
+  ownGames();
+  const saved = { mode: "mine", search: "Nemesis", page: 2 };
+  sessionStorage.setItem("oyinq-camp-wishlist:camp", JSON.stringify(saved));
+  await mount();
+  const listRequests = () => vi.mocked(api).mock.calls.map(([path]) => new URL(path, "https://test"))
+    .filter(url => url.pathname === "/camp-wishlist" && !url.searchParams.has("view"));
+  const requested = listRequests();
+  expect(requested.at(-1)?.searchParams.get("search")).toBe("Nemesis");
+  const select = host.querySelector<HTMLSelectElement>('[aria-label="Вид списка игр"]')!;
+  await act(async () => { select.value = "grid"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(listRequests()).toHaveLength(requested.length);
+  expect(host.querySelector('[data-game-view="grid"] [data-box-game="42"] .box-control select')).toBe(box());
+  expect(writes()).toHaveLength(0);
+  await choose("Bringing");
+  expect(writes()).toHaveLength(1);
+  expect(box().value).toBe("Bringing");
+  expect(listRequests().at(-1)?.searchParams.get("page")).toBe("2");
+  expect(host.querySelector<HTMLInputElement>('input[type="search"]')?.value).toBe("Nemesis");
+  localStorage.removeItem("oyinq-game-browse-view");
+});
+
 it.each(["Все", "Мои", "Что взять"])("saves own box in place in %s and reloads the summary without resetting page or mode", async mode => {
   ownGames(); await mount(); if (mode !== "Все") await click(mode);
   await click("Следующая страница"); expect(host.textContent).toContain("Страница 2");

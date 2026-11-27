@@ -20,12 +20,12 @@ type DateChange = { allAttendanceDays: true } | { availableDates: string[] };
 // supplies attendanceDates to expose the optional date editor; status changes omit dates.
 export function CampBoxControl(props: {
   communityKey: string; item: Item; contribution?: Box; declined?: boolean; disabled: boolean;
-  attendanceDates?: string[]; changed: () => Promise<boolean>; beforeChange?: () => (() => void) | undefined;
+  attendanceDates?: string[]; compact?: boolean; changed: () => Promise<boolean>; beforeChange?: () => (() => void) | undefined;
 }) {
   return <BoxControl key={`${props.communityKey}:${props.item.itemType}:${props.item.bggId}`} {...props} />;
 }
 
-function BoxControl({ communityKey, item, contribution, declined, disabled, attendanceDates, changed, beforeChange }: Parameters<typeof CampBoxControl>[0]) {
+function BoxControl({ communityKey, item, contribution, declined, disabled, attendanceDates, compact, changed, beforeChange }: Parameters<typeof CampBoxControl>[0]) {
   const current = contribution?.commitment ?? (declined ? "declined" : "");
   const alive = useRef(false); const saving = useRef(false);
   const [busy, setBusy] = useState(false); const [error, setError] = useState<string>();
@@ -68,7 +68,7 @@ function BoxControl({ communityKey, item, contribution, declined, disabled, atte
   const locked = disabled || busy;
   return <div className="box-control" aria-busy={busy}>
     <select disabled={locked} aria-label={`Привезёте ${item.snapshot.name}?`} className={current === "Bringing" ? "commitment-select success" : "commitment-select"} value={current} onChange={e => void save(e.target.value)}>
-      <option value="">{current ? "Снять решение" : "Предложить свою игру"}</option>
+      <option value="">{current ? "Снять решение" : compact ? "Предложить" : "Предложить свою игру"}</option>
       <option value="Available">Могу привезти</option><option value="Bringing">Точно привезу</option>
       {item.itemType === "BaseGame" && <option value="declined">Не повезу</option>}
     </select>

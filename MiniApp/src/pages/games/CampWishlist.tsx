@@ -18,6 +18,7 @@ import { GameGatherings } from "./GameGatherings";
 import { CampBoxControl } from "../../components/CampBoxControl";
 import { useListAnchor } from "../../hooks/useListAnchor";
 import { BrowseSearch } from "../../components/BrowseSearch";
+import { GameBrowseSearch, useGameView, type GameView } from "../../components/GameBrowseView";
 
 type Person = { id: string; name: string; dates: string[] };
 type Owner = { person: Person; status: string; dates: string[]; requestState: string; isMe: boolean };
@@ -37,6 +38,7 @@ const endpoint = (key: string, params = "") => `/camp-wishlist?community=${encod
 export function CampWishlist(props: Props) { return <CampWishBrowser key={props.community.key} {...props} />; }
 export function CampPersonalWishes(props: Props) { return <CampWishBrowser key={props.community.key} {...props} personal />; }
 function CampWishBrowser(props: Props) {
+  const view = useGameView();
   const key = `oyinq-camp-wishlist:${props.community.key}${props.personal ? ":personal" : ""}`;
   const [selection, setSelection] = useState(() => normalizeSelection({ ...restore(key), ...(props.personal ? { mode: "mine" } : {}) }));
   const [frames, setFrames] = useState<Frame[]>(() => props.initialPersonId !== undefined ? [{ type: "profile", id: props.initialPersonId, scroll: 0 }] : props.initialGameId ? [{ type: "game", id: String(props.initialGameId), scroll: 0 }] : []);
@@ -58,7 +60,7 @@ function CampWishBrowser(props: Props) {
   return <section className="camp-wishlist">
     <div hidden={frames.length > 0}>
       {!props.personal && <Tabs label="Хотелки кэмпа" active={selection.mode} onChange={mode => change({ mode })} items={[{ id: "all", label: "Все" }, { id: "mine", label: "Мои" }, { id: "bring", label: `Что взять${result?.suggestions ? ` · ${result.suggestions}` : ""}` }]} />}
-      <BrowseSearch label="Поиск игры" value={selection.search} onChange={search => change({ search })} />
+      <GameBrowseSearch wishes view={view} value={selection.search} onChange={search => change({ search })} />
 <div className="wish-toolbar"><button className="primary" disabled={!result?.canAct} onClick={() => setAdding(true)}>Добавить</button><button aria-haspopup="dialog" className={Object.keys(filterLabels).some(key => selection[key as keyof typeof filterLabels]) || selection.sort !== "demand" ? "active" : ""} onClick={() => setFiltersOpen(true)}>Фильтры{Object.keys(filterLabels).some(key => selection[key as keyof typeof filterLabels]) || selection.sort !== "demand" ? " •" : ""}</button><RefreshButton busy={state.loading} title={result ? `Обновлено ${formatTime(result.updatedAt)}` : "Обновить список"} onClick={state.reload} /></div>
       <div className="wish-list-meta"><span role="status" aria-live="polite">{state.loading ? "Обновляем…" : result ? `Игры: ${result.total}` : ""}</span>{!props.personal && <button className="person-link" onClick={() => push("participants")}>Участники</button>}
       </div>
@@ -67,7 +69,7 @@ function CampWishBrowser(props: Props) {
       {selection.mode === "mine" && <OutgoingRequests communityKey={props.community.key} open={openGame} openProfile={id => push("profile", id)} canAct={result?.canAct ?? false} />}
       {!result && state.loading && <Loading />}
       {state.error && <ErrorState message={state.error} retry={state.reload} />}
-      {result && <><div className="stack" ref={anchor.list}>{!result.items.length ? <Empty>Таких игр пока нет. Добавьте хотелку или измените фильтры.</Empty> : result.items.map(item => <WishCard key={item.game.bggId} communityKey={props.community.key} canAct={result.canAct} changed={state.reload} beforeChange={() => anchor.capture(String(item.game.bggId))} item={item} open={section => openGame(item.game.bggId, section)} />)}</div>
+      {result && <><div className="stack" data-game-view={view} ref={anchor.list}>{!result.items.length ? <Empty>{selection.search.trim() ? "По вашему запросу ничего не найдено." : "Таких игр пока нет. Добавьте хотелку или измените фильтры."}</Empty> : result.items.map(item => <WishCard view={view} key={item.game.bggId} communityKey={props.community.key} canAct={result.canAct} changed={state.reload} beforeChange={() => anchor.capture(String(item.game.bggId))} item={item} open={section => openGame(item.game.bggId, section)} />)}</div>
         {anchor.notice && <p role="status">{anchor.notice}</p>}
         <Pagination page={selection.page} hasPrevious={selection.page > 1} hasNext={result.hasMore} onChange={page => change({ page })} label="Страницы хотелок" />
       </>}
@@ -80,14 +82,15 @@ function CampWishBrowser(props: Props) {
   </section>;
 }
 
-function WishCard({ item, open, ...box }: { item: WishGame; open: (section?: string) => void; communityKey: string; canAct: boolean; changed: () => Promise<boolean>; beforeChange?: () => (() => void) | undefined }) {
-  return <div data-box-game={item.game.bggId}><Card className="wish-card"><GameCard embedded game={item.game} context="wishlist" open={() => open()}>{item.isOwned && <span className="game-card-secondary">Есть у вас</span>}</GameCard>
-    <div className="wish-card-activity"><button className="person-link" onClick={() => open("interested")}>Хотят сыграть: {item.interestedParticipants}{item.isWished ? " · Вы тоже" : ""}</button><span>Сборов: {item.scheduledGatherings}</span></div><p>{item.boxSummary}</p>
-    {item.isOwned ? <WishBoxControl item={item} {...box} /> : <button onClick={() => open(item.scheduledGatherings ? "gatherings" : item.confirmed ? "create" : "owners")}>{item.scheduledGatherings ? "Посмотреть сборы" : item.confirmed ? "Организовать сбор" : "Попросить привезти"}</button>}
+function WishCard({ item, open, view, ...box }: { view: GameView; item: WishGame; open: (section?: string) => void; communityKey: string; canAct: boolean; changed: () => Promise<boolean>; beforeChange?: () => (() => void) | undefined }) {
+  return <div data-box-game={item.game.bggId}><Card className="wish-card"><GameCard embedded view={view} game={item.game} context="wishlist" open={() => open()}
+    secondary={view !== "cards" ? <span>Хотят сыграть: {item.interestedParticipants}{item.isWished && " · Вы тоже"}</span> : undefined}>{item.isOwned && <span className="game-card-secondary">Есть у вас</span>}</GameCard>
+    {view === "cards" && <div className="wish-card-activity"><button className="person-link" onClick={() => open("interested")}>Хотят сыграть: {item.interestedParticipants}{item.isWished ? " · Вы тоже" : ""}</button><span>Сборов: {item.scheduledGatherings}</span></div>}<p>{item.boxSummary}</p>
+    {item.isOwned ? <WishBoxControl item={item} compact={view === "grid"} {...box} /> : <button onClick={() => open(item.scheduledGatherings ? "gatherings" : item.confirmed ? "create" : "owners")}>{item.scheduledGatherings ? "Посмотреть сборы" : item.confirmed ? "Организовать сбор" : "Попросить привезти"}</button>}
   </Card></div>;
 }
 
-function WishBoxControl({ item, canAct, ...props }: { item: WishGame; canAct: boolean; communityKey: string; changed: () => Promise<boolean>; beforeChange?: () => (() => void) | undefined }) {
+function WishBoxControl({ item, canAct, ...props }: { item: WishGame; canAct: boolean; compact?: boolean; communityKey: string; changed: () => Promise<boolean>; beforeChange?: () => (() => void) | undefined }) {
   const contribution: Pick<Contribution, "commitment" | "allAttendanceDays" | "availableDates"> | undefined = item.myStatus === "Available" || item.myStatus === "Bringing"
     ? { commitment: item.myStatus, allAttendanceDays: item.myAllAttendanceDays, availableDates: item.myAvailableDates } : undefined;
   return <CampBoxControl {...props} item={{ bggId: item.game.bggId, itemType: "BaseGame", snapshot: item.game }} contribution={contribution} declined={item.myStatus === "declined"} disabled={!canAct} />;
@@ -164,11 +167,30 @@ function OutgoingRequests({ communityKey, open, openProfile, canAct }: { communi
 }
 
 function CampPerson({ communityKey, person, open }: { communityKey: string; person: string; open: (id: number, section?: string) => void }) {
+  const view = useGameView();
   const [tab, setTab] = useState("games"); const [search, setSearch] = useState(""); const [page, setPage] = useState(1); const query = useDebouncedValue(search, 300);
   const params = `&view=profile${person ? `&person=${encodeURIComponent(person)}` : ""}&mode=${tab}&search=${encodeURIComponent(query)}&page=${page}`;
   const state = useAsync(async () => ({ params, data: await api<{ person: Person; isMe: boolean; canAct: boolean; wishesVisible: boolean; items: WishGame[]; total: number; hasMore: boolean }>(endpoint(communityKey, params)) }), [communityKey, params]); useRefresh(state.reload); const data = state.data?.params === params ? state.data.data : undefined;
   const anchor = useListAnchor(data);
-  return <div className="stack" ref={anchor.list}><h2>{data?.person.name ?? "Участник кэмпа"}</h2>{data?.isMe && <a data-profile-nav href={`?community=${encodeURIComponent(communityKey)}&tab=profile&profileTab=collection`}>Мои игры</a>}{data && <p>Дни участия: {days(data.person.dates)}</p>}<Tabs label="Профиль участника" active={tab} onChange={v => { setTab(v); setPage(1); }} items={[{ id: "games", label: "Игры" }, { id: "wishes", label: "Хотелки" }]} /><BrowseSearch label="Поиск игры" value={search} onChange={value => { setSearch(value); setPage(1); }} />{state.error && <ErrorState message={state.error} retry={state.reload} />}{!data && state.loading && <Loading />}{data && <>{tab === "wishes" && !data.wishesVisible && <Notice>Участник скрыл свои хотелки.</Notice>}<p>Найдено игр: {data.total}</p>{data.items.map(item => <WishCard key={item.game.bggId} item={item} communityKey={communityKey} canAct={data.canAct} changed={state.reload} beforeChange={() => anchor.capture(String(item.game.bggId))} open={section => open(item.game.bggId, section)} />)}{anchor.notice && <p role="status">{anchor.notice}</p>}{!data.items.length && <Empty>Нет игр для показа.</Empty>}<Pagination page={page} hasPrevious={page > 1} hasNext={data.hasMore} onChange={setPage} /></>}</div>;
+  return <div className="stack" ref={anchor.list}>
+    <h2>{data?.person.name ?? "Участник кэмпа"}</h2>
+    {data?.isMe && <a data-profile-nav href={`?community=${encodeURIComponent(communityKey)}&tab=profile&profileTab=collection`}>Мои игры</a>}
+    {data && <p>Дни участия: {days(data.person.dates)}</p>}
+    <Tabs label="Профиль участника" active={tab} onChange={v => { setTab(v); setPage(1); }}
+      items={[{ id: "games", label: "Игры" }, { id: "wishes", label: "Хотелки" }]} />
+    <GameBrowseSearch view={view} wishes={tab === "wishes"} value={search} onChange={value => { setSearch(value); setPage(1); }} />
+    {state.error && <ErrorState message={state.error} retry={state.reload} />}{!data && state.loading && <Loading />}
+    {data && <>
+      {tab === "wishes" && !data.wishesVisible && <Notice>Участник скрыл свои хотелки.</Notice>}
+      <p>Найдено игр: {data.total}</p>
+      <div className="stack" data-game-view={view}>{data.items.map(item => <WishCard key={item.game.bggId} view={view} item={item}
+        communityKey={communityKey} canAct={data.canAct} changed={state.reload}
+        beforeChange={() => anchor.capture(String(item.game.bggId))} open={section => open(item.game.bggId, section)} />)}</div>
+      {anchor.notice && <p role="status">{anchor.notice}</p>}
+      {!data.items.length && <Empty>Нет игр для показа.</Empty>}
+      <Pagination page={page} hasPrevious={page > 1} hasNext={data.hasMore} onChange={setPage} />
+    </>}
+  </div>;
 }
 function CampPeople({ communityKey, open }: { communityKey: string; open: (id: string) => void }) {
   const [search, setSearch] = useState(""); const [page, setPage] = useState(1); const query = useDebouncedValue(search, 300);

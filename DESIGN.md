@@ -126,6 +126,7 @@ Game covers have modest rounded corners. Form fields and buttons share a larger 
 
 ## Components
 
+- **Catalog and wishlist views.** Put the native view selector beside search. Detailed cards show the full metadata. Compact rows lead with the title and a small cover. The grid leads with box art and fits two columns on a narrow phone. Keep game titles readable, Camp commitments editable in place and expanded voting forms as wide as the list.
 - **Actions and fields.** A filled button marks the principal action. A neutral button handles alternatives such as member search. Tinted link and destructive buttons carry their own text and border colors. Inputs sit under visible labels, with hints or errors adjacent. Focus gets a 3px outline with a 2px offset on standard fields and buttons.
 - **Game cards.** The shared card places the cover at the leading edge and the difficulty badge near the upper right. Player count and duration occupy the same positions in different contexts. An absent cover gets a die placeholder. Gathering cards use occupied seats in the player slot.
 - **Navigation.** Player navigation pairs icons with «Сборы», «Игры» and «Профиль». Administration supplies its own destinations using the same bar. Use page tabs for subsections and segmented controls for a short set of filters.
