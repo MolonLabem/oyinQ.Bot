@@ -162,6 +162,58 @@ public sealed class TelegramWebhookMonitorTests
     }
 
     [Theory]
+    [InlineData("registration", "не зарегистрирован")]
+    [InlineData("wrong registration", "зарегистрирован на другой адрес")]
+    [InlineData("filter", "исключает обновления message")]
+    [InlineData("check", "getWebhookInfo")]
+    public async Task PersistentNewCommandDeliveryFaultEscalatesAnExistingBacklogIncident(string fault, string evidence)
+    {
+        using var api = new BotApi { Pending = 6 };
+        var monitor = Monitor(api);
+        await monitor.CheckAsync(default);
+        await monitor.CheckAsync(default);
+        Assert.Single(api.Messages);
+
+        api.Url = fault switch
+        {
+            "registration" => "",
+            "wrong registration" => "https://other.test/telegram/webhook/test-secret",
+            _ => CorrectUrl
+        };
+        api.AllowedUpdates = fault == "filter" ? ["callback_query"] : [];
+        api.StatusCheckUnavailable = fault == "check";
+        await monitor.CheckAsync(default);
+        Assert.Single(api.Messages);
+        await monitor.CheckAsync(default);
+        await monitor.CheckAsync(default);
+        Assert.Equal(2, api.Messages.Count);
+        Assert.Contains(evidence, AlertText(api.Messages[1]));
+
+        api.Url = CorrectUrl;
+        api.AllowedUpdates = [];
+        api.StatusCheckUnavailable = false;
+        api.Pending = 0;
+        await monitor.CheckAsync(default);
+        await monitor.CheckAsync(default);
+        Assert.Equal(3, api.Messages.Count);
+        Assert.Contains(evidence, AlertText(api.Messages[2]));
+    }
+
+    [Fact]
+    public async Task BacklogDoesNotGenerateAnotherGenericAlertDuringARegistrationIncident()
+    {
+        using var api = new BotApi { Url = "" };
+        var monitor = Monitor(api);
+        await monitor.CheckAsync(default);
+        await monitor.CheckAsync(default);
+        api.Pending = 6;
+        await monitor.CheckAsync(default);
+        await monitor.CheckAsync(default);
+        await monitor.CheckAsync(default);
+        Assert.Single(api.Messages);
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("invalid")]
     [InlineData("-1001234")]

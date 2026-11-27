@@ -52,12 +52,15 @@ internal sealed class TelegramWebhookMonitor(
 
         var sustainedSignals = signals & _previousSignals;
         _previousSignals = signals;
-        if (_incident == Signal.None && sustainedSignals != Signal.None)
+        var newSignals = _incident == Signal.None ? sustainedSignals : sustainedSignals & EscalationSignals & ~_incident;
+        if (newSignals != Signal.None)
         {
-            _incident = sustainedSignals;
-            logger.LogWarning("Telegram webhook incident opened. Signals: {Signals}. Pending updates: {PendingUpdates}.",
-                sustainedSignals, info?.PendingUpdateCount);
-            _pendingAlert = new($"OyinQ · {Describe(sustainedSignals)}");
+            var opening = _incident == Signal.None;
+            _incident |= newSignals;
+            logger.LogWarning("Telegram webhook incident {Transition}. New signals: {Signals}. Pending updates: {PendingUpdates}.",
+                opening ? "opened" : "escalated", newSignals, info?.PendingUpdateCount);
+            var reportedSignals = _pendingAlert?.Signals is { } pendingSignals ? newSignals | pendingSignals : newSignals;
+            _pendingAlert = new($"OyinQ · {Describe(reportedSignals)}", reportedSignals);
         }
         else if (_incident != Signal.None && _healthyChecks == 2)
         {
@@ -163,16 +166,22 @@ internal sealed class TelegramWebhookMonitor(
 
     private static string Describe(Signal signals)
     {
+        var reasons = new List<string>();
         if (signals.HasFlag(Signal.CheckFailed))
-            return "Не удаётся проверить состояние Telegram webhook через getWebhookInfo.";
+            reasons.Add("Не удалось проверить состояние Telegram webhook через getWebhookInfo.");
         if (signals.HasFlag(Signal.MissingRegistration))
-            return "Telegram webhook не зарегистрирован. Проверьте конфигурацию сервиса и журнал запуска.";
+            reasons.Add("Telegram webhook не зарегистрирован.");
         if (signals.HasFlag(Signal.WrongRegistration))
-            return "Telegram webhook зарегистрирован на другой адрес. Проверьте конфигурацию сервиса и журнал запуска.";
+            reasons.Add("Telegram webhook зарегистрирован на другой адрес.");
         if (signals.HasFlag(Signal.MessagesExcluded))
-            return "Фильтр Telegram webhook исключает обновления message, поэтому команды не поступают. Проверьте настройки webhook.";
-        return "Telegram сообщает о проблемах с доставкой обновлений webhook. Проверьте журнал сервиса.";
+            reasons.Add("Фильтр Telegram webhook исключает обновления message, поэтому команды не поступают.");
+        return reasons.Count == 0
+            ? "Telegram сообщает о проблемах с доставкой обновлений webhook."
+            : string.Join(' ', reasons);
     }
+
+    private const Signal EscalationSignals =
+        Signal.CheckFailed | Signal.MissingRegistration | Signal.WrongRegistration | Signal.MessagesExcluded;
 
     [Flags]
     private enum Signal
@@ -186,5 +195,5 @@ internal sealed class TelegramWebhookMonitor(
         MessagesExcluded = 32
     }
 
-    private sealed record PendingAlert(string Message, bool Retrying = false);
+    private sealed record PendingAlert(string Message, Signal Signals = Signal.None, bool Retrying = false);
 }
