@@ -2,6 +2,10 @@ namespace oyinQ.Bot.Features.Collections;
 
 public static class GameDurationPresentation
 {
+    // Keep the whole duration together in narrow Telegram messages, including ranges.
+    public static string? ForTelegram(int? minimum, int? maximum) =>
+        Format(minimum, maximum)?.Replace(' ', '\u00a0').Replace("–", "–\u2060");
+
     // Display provider facts only; scheduling's fallback estimate is not game metadata.
     public static string? Format(int? minimum, int? maximum)
     {

@@ -91,7 +91,7 @@ public sealed class WishTimePublication(AppDbContext db, ITelegramGroupMessageSe
             var post = WishTimeTelegramMessage.Build(snapshot, community.IsActive && community.DeletedAt is null,
                 community.TimeZoneId, now, username, linked);
             var send = snapshot.TelegramMessageId is null
-                ? await groups.PrepareMessageAsync(key, post.Text, ParseMode.None, post.Keyboard, ct) : null;
+                ? await groups.PrepareMessageAsync(key, post.HtmlText, ParseMode.Html, post.Keyboard, ct) : null;
             await using (var tx = await db.Database.BeginTransactionAsync(ct))
             {
                 var binding = await CommunityMutationLock.AcquireAsync(db, key, ct);
@@ -120,7 +120,7 @@ public sealed class WishTimePublication(AppDbContext db, ITelegramGroupMessageSe
                 try
                 {
                     await bot.EditMessageText(snapshot.TelegramChatId!.Value, snapshot.TelegramMessageId!.Value,
-                        post.Text, replyMarkup: post.Keyboard, cancellationToken: ct);
+                        post.HtmlText, parseMode: ParseMode.Html, replyMarkup: post.Keyboard, cancellationToken: ct);
                 }
                 catch (ApiRequestException e) when (e.ErrorCode == 400 && e.Message.Contains("message is not modified", StringComparison.OrdinalIgnoreCase))
                 {

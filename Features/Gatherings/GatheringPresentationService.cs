@@ -154,23 +154,30 @@ public sealed class GatheringPresentationService
     {
         var game = ResolveSnapshot(gathering);
         var text = new StringBuilder();
-        text.Append($"<b>{WebUtility.HtmlEncode(layout.CompactNames ? Truncate(game.Name, 160) : game.Name)}</b>");
-        if (GameComplexityPresentation.Present(game) is { } complexity)
+        var title = game.Name.ReplaceLineEndings(" ");
+        text.AppendLine($"<b>🎲 {WebUtility.HtmlEncode(layout.CompactNames ? Truncate(title, 160) : title)}</b>");
+        text.AppendLine(gathering.Status switch
         {
-            var indicator = complexity.Level switch
-            {
-                GameComplexity.Light or GameComplexity.MediumLight => "🟢",
-                GameComplexity.Medium => "🟡",
-                _ => "🔴"
-            };
-            text.Append($" | {indicator} {complexity.DisplayName}");
-        }
+            GatheringStatus.Recruiting => $"Запись открыта.{Environment.NewLine}{GatheringRecruitment.Describe(gathering, forAnnouncement: true).Text}",
+            GatheringStatus.Ready => "Запись открыта. Минимум набран.",
+            GatheringStatus.Full => "Мест нет. Можно в очередь.",
+            GatheringStatus.Closed => "Запись закрыта.",
+            GatheringStatus.Completed => "Запись завершена.",
+            GatheringStatus.Cancelled => "Сбор отменён.",
+            _ => "Статус неизвестен."
+        });
+        if (gathering.Status == GatheringStatus.Cancelled)
+            AppendProse(text, gathering.CancellationReason, layout.CancellationReasonLength, "Причина: ");
         text.AppendLine();
         text.Append($"📅 {WebUtility.HtmlEncode(FormatLocalDateTime(gathering.StartsAtUtc, community.TimeZoneId))}");
-        if (GameDurationPresentation.Format(game.MinPlayTimeMinutes, game.MaxPlayTimeMinutes) is { } duration)
-            text.Append($" | ⏱ {duration}");
+        if (GameDurationPresentation.ForTelegram(game.MinPlayTimeMinutes, game.MaxPlayTimeMinutes) is { } duration)
+            text.Append($" ·\u00a0{duration}");
         text.AppendLine();
-        text.AppendLine($"👥 {GatheringCapacity.OccupiedSeats(gathering)} из {gathering.MaximumPlayers} игроков");
+        text.AppendLine($"За столом: {GatheringCapacity.OccupiedSeats(gathering)} из {gathering.MaximumPlayers}");
+        if (GameComplexityPresentation.Present(game) is { } complexity)
+            text.AppendLine($"Сложность: {complexity.DisplayName.ToLower(RussianCulture)}");
+        if (community.Mode == BotMode.Camp && !GatheringLifecycle.IsTerminal(gathering.Status) && provider?.Warning is { } warning)
+            text.AppendLine(WebUtility.HtmlEncode(warning));
 
         if (gathering.Expansions.Count > 0)
         {
@@ -188,15 +195,16 @@ public sealed class GatheringPresentationService
             }
         }
 
-        if (gathering.CanTeachRules || !string.IsNullOrWhiteSpace(gathering.Description))
+        if (!string.IsNullOrWhiteSpace(gathering.Description))
         {
             text.AppendLine();
-            if (gathering.CanTeachRules) text.AppendLine($"📖 {RulesText(true)}");
             AppendProse(text, gathering.Description, layout.DescriptionLength);
         }
 
         text.AppendLine();
-        text.AppendLine($"Собирает {ParticipantPresentation.ToHtmlLink(gathering.OrganizerParticipant, layout.CompactNames ? 80 : null, GatheringParticipantNames.GetDisplayName(gathering, gathering.OrganizerParticipant))}");
+        var organizer = ParticipantPresentation.ToHtmlLink(gathering.OrganizerParticipant, layout.CompactNames ? 80 : null,
+            GatheringParticipantNames.GetDisplayName(gathering, gathering.OrganizerParticipant));
+        text.AppendLine($"Организатор: {organizer}{(gathering.CanTeachRules ? " · объяснит правила" : "")}");
         var confirmed = gathering.Participants.Where(value => value.Status == GatheringParticipationStatus.Confirmed
                 && value.Participant is not null)
             .OrderBy(value => value.JoinedAt).ThenBy(value => value.Id).ToArray();
@@ -207,25 +215,18 @@ public sealed class GatheringPresentationService
             .ToArray();
         if (roster.Length > 0)
         {
-            if (layout.RosterLimit > 0) text.AppendLine("Участники:");
-            foreach (var entry in roster.Take(layout.RosterLimit)) text.AppendLine($"• {entry}");
+            if (layout.RosterLimit > 0)
+                text.AppendLine($"Участники: {string.Join(", ", roster.Take(layout.RosterLimit))}");
             if (roster.Length > layout.RosterLimit)
-                text.AppendLine($"Ещё {roster.Length - layout.RosterLimit} — в сборе");
+                text.AppendLine($"В карточке сбора ещё {roster.Length - layout.RosterLimit}.");
         }
 
         var waitlistedCount = gathering.Participants.Count(value =>
             value.Status == GatheringParticipationStatus.Waitlisted);
         if (waitlistedCount > 0)
-            text.AppendLine($"⏳ В очереди: {waitlistedCount}");
-
-        text.AppendLine();
-        if (community.Mode == BotMode.Camp && !GatheringLifecycle.IsTerminal(gathering.Status) && provider?.Warning is { } warning)
-            text.AppendLine($"📦 {warning}");
-        text.AppendLine($"<b>{StatusText(gathering)}</b>");
-        if (gathering.Status == GatheringStatus.Cancelled && !string.IsNullOrWhiteSpace(gathering.CancellationReason))
-            AppendProse(text, gathering.CancellationReason, layout.CancellationReasonLength, "Причина: ");
+            text.AppendLine($"В очереди: {waitlistedCount}");
         return new GatheringAnnouncement(
-            text.ToString(),
+            text.ToString().TrimEnd(),
             game.ImageUrl ?? game.ThumbnailImageUrl,
             BggGameUrl.FromId(game.BggId));
     }
@@ -234,7 +235,7 @@ public sealed class GatheringPresentationService
     {
         if (Truncate(value, maximumLength) is not { } excerpt) return;
         text.AppendLine(prefix + WebUtility.HtmlEncode(excerpt));
-        if (value!.Length > maximumLength) text.AppendLine("Продолжение — в сборе");
+        if (value!.Length > maximumLength) text.AppendLine("Полный текст в карточке сбора.");
     }
 
     public ProfileGatheringPresentation BuildProfileSchedule(GameGathering gathering, BotCommunity community,

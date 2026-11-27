@@ -55,13 +55,13 @@ public sealed class GatheringTelegramPublisherTests
         var visible = System.Xml.Linq.XElement.Parse("<root>" + html + "</root>").Value;
         Assert.InRange(visible.Length, 1, 1024);
         Assert.Contains("Новое описание", visible);
-        Assert.Contains("👥 10 из 12", visible);
-        Assert.Contains("— в сборе", visible);
+        Assert.Contains("За столом: 10 из 12", visible);
+        Assert.Contains("В карточке сбора ещё", visible);
         Assert.Contains("Дополнений: 10 · список в сборе", visible);
-        Assert.Contains(cancelled ? "Сбор отменён" : "Набрано · есть места", visible);
+        var state = cancelled ? "Сбор отменён." : "Запись открыта. Минимум набран.";
+        Assert.Equal(state, visible.Split('\n')[1].TrimEnd('\r'));
         if (cancelled) Assert.Contains("Не набралось достаточно участников", visible);
-        Assert.True(visible.IndexOf(cancelled ? "Сбор отменён" : "Набрано · есть места", StringComparison.Ordinal)
-            > visible.IndexOf("Собирает", StringComparison.Ordinal));
+        Assert.Contains("Организатор:", visible);
         Assert.Equal(777, body.RootElement.GetProperty("message_id").GetInt32());
         Assert.DoesNotContain(handler.Methods, x => x.StartsWith("send", StringComparison.OrdinalIgnoreCase));
     }

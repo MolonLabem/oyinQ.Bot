@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using oyinQ.Bot.Data.Entities;
 using oyinQ.Bot.Features.Collections;
 using oyinQ.Bot.Features.Gatherings;
@@ -6,7 +7,7 @@ using Telegram.Bot.Types.ReplyMarkups;
 
 namespace oyinQ.Bot.Integrations.Telegram;
 
-internal sealed record WishTimeTelegramMessage(string Text, InlineKeyboardMarkup? Keyboard)
+internal sealed record WishTimeTelegramMessage(string HtmlText, InlineKeyboardMarkup? Keyboard)
 {
     private const string CallbackPrefix = "wishvote:";
 
@@ -26,35 +27,36 @@ internal sealed record WishTimeTelegramMessage(string Text, InlineKeyboardMarkup
         string username, GameGathering? linked)
     {
         var game = ClubCollectionSerializer.Deserialize(p.SnapshotJson).Games.Single();
+        var title = $"<b>🎲 {WebUtility.HtmlEncode(RecruitmentDigestFormatter.Shorten(game.Name.ReplaceLineEndings(" "), 180))}</b>";
         var zone = TimeZoneInfo.FindSystemTimeZoneById(zoneId);
         string Local(DateTimeOffset time) => TimeZoneInfo.ConvertTime(time, zone)
-            .ToString("ddd, dd'/'MM'/'yyyy · HH:mm", CultureInfo.GetCultureInfo("ru-RU"));
-        if (!active || p.Cancelled) return new($"Голосование по игре «{game.Name}» закрыто.", null);
+            .ToString("ddd, dd'/'MM'/'yyyy HH:mm", CultureInfo.GetCultureInfo("ru-RU"));
+        if (!active || p.Cancelled) return new($"{title}\nГолосование закрыто.", null);
         if (p.GatheringId is { } gathering)
         {
             var link = TelegramBotDeepLinks.BuildMainMiniApp(username, MiniAppStartParameter.ForGathering(p.CommunityKey, gathering));
             var chosen = linked is not null && p.Slots.Contains(linked.StartsAtUtc)
-                ? $"\nВ голосовании выбрали {Local(linked.StartsAtUtc)}." : "";
+                ? $"\n\n📅 {GatheringPresentationService.FormatLocalDateTime(linked.StartsAtUtc, zoneId)}" : "";
             var label = linked is not null && GatheringLifecycle.IsJoinOpen(linked, now) ? "Записаться на игру" : "Открыть сбор";
-            return new($"✅ Создан сбор на «{game.Name}»{chosen}\n\nРасписание и запись — в карточке сбора.",
+            return new($"{title}\nСбор создан.{chosen}",
                 new([[InlineKeyboardButton.WithUrl(label, link)]]));
         }
-        if (p.ExpiresAt <= now) return new($"Голосование по игре «{game.Name}» завершено. Все предложенные даты прошли.", null);
+        if (p.ExpiresAt <= now) return new($"{title}\nГолосование завершено. Все предложенные даты прошли.", null);
         var minimum = WishTimeProposalService.MinimumFor(p);
         var buttons = new List<InlineKeyboardButton[]>();
         for (var i = 0; i < p.Slots.Length; i++)
         {
             if (p.Slots[i] <= now) continue;
             var count = p.Votes.Count(v => v.Slot == i);
-            buttons.Add([InlineKeyboardButton.WithCallbackData($"{Local(p.Slots[i])} — {count}/{minimum}", $"{CallbackPrefix}{p.Id:N}:{i}")]);
+            buttons.Add([InlineKeyboardButton.WithCallbackData($"{Local(p.Slots[i])} · {count}/{minimum}", $"{CallbackPrefix}{p.Id:N}:{i}")]);
         }
         var details = TelegramBotDeepLinks.BuildMainMiniApp(username, MiniAppStartParameter.ForProposal(p.CommunityKey, p.Id));
-        buttons.Add([InlineKeyboardButton.WithUrl("Подробнее", details)]);
-        var duration = GameDurationPresentation.Format(game.MinPlayTimeMinutes, game.MaxPlayTimeMinutes);
-        var text = $"🎲 Кто хочет сыграть в «{game.Name}»?\n\nМинимум игроков: {minimum}"
-            + (duration is null ? "" : $"\n⏱ {duration}")
-            + (string.IsNullOrWhiteSpace(p.Comment) ? "" : $"\n\n{p.Comment}")
-            + "\n\nОтметьте всё удобное время. Повторное нажатие снимает голос. Запись откроется после создания сбора.";
+        buttons.Add([InlineKeyboardButton.WithUrl("Открыть голосование", details)]);
+        var duration = GameDurationPresentation.ForTelegram(game.MinPlayTimeMinutes, game.MaxPlayTimeMinutes);
+        var text = $"{title}\nКогда сыграем? Отметьте все подходящие варианты.\n\nМинимум голосов на вариант:\u00a0{minimum}"
+            + (duration is null ? "" : $"\nДлительность: {duration}")
+            + (string.IsNullOrWhiteSpace(p.Comment) ? "" : $"\n\n{WebUtility.HtmlEncode(p.Comment)}")
+            + "\n\nНажмите ещё раз, чтобы снять голос.\nЗапись откроется после создания сбора.";
         return new(text, new(buttons));
     }
 }

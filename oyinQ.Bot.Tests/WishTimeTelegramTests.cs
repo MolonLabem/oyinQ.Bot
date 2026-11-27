@@ -34,6 +34,9 @@ public sealed class WishTimeTelegramTests
         await publisher.PublishAsync(club.Key, proposal.Id, default);
         var edit = Assert.Single(wire.Bodies("editMessageText"));
         Assert.Equal(71, edit.GetProperty("message_id").GetInt32());
+        Assert.Equal(nameof(ParseMode.Html), edit.GetProperty("parse_mode").GetString());
+        var convertedText = edit.GetProperty("text").GetString()!;
+        Assert.Equal($"<b>🎲 Игра</b>\nСбор создан.\n\n📅 {GatheringPresentationService.FormatLocalDateTime(gathering.StartsAtUtc, club.TimeZoneId)}", convertedText);
         var action = Assert.Single(edit.GetProperty("reply_markup").GetProperty("inline_keyboard").EnumerateArray())[0];
         Assert.Equal("Записаться на игру", action.GetProperty("text").GetString());
         Assert.Contains(MiniAppStartParameter.ForGathering(club.Key, gathering.PublicId), action.GetProperty("url").GetString());
@@ -48,6 +51,11 @@ public sealed class WishTimeTelegramTests
     {
         await using var f = new PlanningFixture();
         var (proposal, publisher, bot, wire) = await Setup(f);
+        var snapshot = ClubCollectionSerializer.Deserialize(proposal.SnapshotJson).Games.Single();
+        proposal.SnapshotJson = ClubCollectionSerializer.Serialize(new(2, [snapshot with {
+            Name = "Игра <&>", MinPlayTimeMinutes = 90, MaxPlayTimeMinutes = 120 }]));
+        proposal.Comment = "Вход <со двора> — звоните.";
+        await f.Db.SaveChangesAsync();
         var service = new WishTimeProposalService(f.Db, f.Clock);
         var membership = new Membership();
         var club = (await f.Db.OyinQCommunities.SingleAsync()).ToBotCommunity();
@@ -56,8 +64,19 @@ public sealed class WishTimeTelegramTests
         await publisher.PublishAsync("club", proposal.Id, default);
         var original = Assert.Single(wire.Bodies("sendMessage"));
         Assert.Equal(77, original.GetProperty("message_thread_id").GetInt32());
+        Assert.Equal(nameof(ParseMode.Html), original.GetProperty("parse_mode").GetString());
+        var html = original.GetProperty("text").GetString()!;
+        var message = System.Xml.Linq.XElement.Parse("<root>" + html + "</root>");
+        Assert.Equal("🎲 Игра <&>", Assert.Single(message.Elements()).Value);
+        Assert.StartsWith("<b>🎲 Игра &lt;&amp;&gt;</b>\nКогда сыграем? Отметьте все подходящие варианты.", html);
+        Assert.Contains("Минимум голосов на вариант:\u00a02", message.Value);
+        Assert.Contains("Длительность: 90–\u2060120\u00a0мин", message.Value);
+        Assert.Contains(proposal.Comment, message.Value);
+        Assert.Contains("Запись откроется после создания сбора.", message.Value);
         var buttons = original.GetProperty("reply_markup").GetProperty("inline_keyboard");
-        Assert.Contains("05/09/2026", buttons[0][0].GetProperty("text").GetString());
+        var firstOption = buttons[0][0].GetProperty("text").GetString()!;
+        Assert.Matches(@"^сб, 05/09/2026 \d{2}:\d{2} · 0/2$", firstOption);
+        Assert.Equal("Открыть голосование", buttons[2][0].GetProperty("text").GetString());
         var payload = buttons[0][0].GetProperty("callback_data").GetString()!;
         Assert.True(WishTimeTelegramMessage.Parse(payload, out var id, out var slot));
         Assert.Equal(proposal.Id, id);
@@ -77,6 +96,8 @@ public sealed class WishTimeTelegramTests
         await publisher.PublishAsync("club", id, default);
         var edit = Assert.Single(wire.Bodies("editMessageText"));
         Assert.Equal(71, edit.GetProperty("message_id").GetInt32());
+        Assert.Equal(nameof(ParseMode.Html), edit.GetProperty("parse_mode").GetString());
+        Assert.Equal(html, edit.GetProperty("text").GetString());
         Assert.All(edit.GetProperty("reply_markup").GetProperty("inline_keyboard").EnumerateArray().Take(2),
             line => Assert.Contains("1/2", line[0].GetProperty("text").GetString()));
         callback.Id = "remove";
