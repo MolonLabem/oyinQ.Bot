@@ -1,3 +1,5 @@
+using Telegram.Bot.Exceptions;
+
 namespace oyinQ.Bot.Integrations.Telegram;
 
 internal static class TelegramStartupRetry
@@ -30,9 +32,8 @@ internal static class TelegramStartupRetry
             catch (Exception exception)
             {
                 logger.LogWarning(
-                    "Telegram {OperationName} attempt {Attempt}/{MaximumAttempts} failed: {ErrorType}: {ErrorMessage}",
-                    operationName, attempt, MaximumAttempts, exception.GetType().Name, exception.Message);
-                logger.LogDebug(exception, "Telegram {OperationName} failure details.", operationName);
+                    "Telegram {OperationName} attempt {Attempt}/{MaximumAttempts} failed. Error type: {ErrorType}. Bot API error code: {ErrorCode}.",
+                    operationName, attempt, MaximumAttempts, exception.GetType().Name, (exception as ApiRequestException)?.ErrorCode);
                 if (attempt < MaximumAttempts)
                     await Task.Delay(TimeSpan.FromMilliseconds(250 * attempt * attempt), startupToken);
             }

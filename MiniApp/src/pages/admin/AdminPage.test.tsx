@@ -7,7 +7,7 @@ import type { AdminOverview } from "../../api/types";
 
 vi.mock("../../telegram/webApp", () => ({ telegram: {
   canFullscreen: true, isFullscreen: false, onFullscreenChanged: vi.fn(() => () => {}), requestFullscreen: vi.fn(), exitFullscreen: vi.fn(),
-  back: vi.fn(() => () => {}), success: vi.fn(), confirm: vi.fn(), requestPeer: vi.fn(),
+  back: vi.fn(() => () => {}), success: vi.fn(), warning: vi.fn(), confirm: vi.fn(), requestPeer: vi.fn(),
 }, successEventName: "test:success" }));
 vi.mock("../../api/client", async importOriginal => ({
   ...await importOriginal<typeof import("../../api/client")>(), api: vi.fn(), download: vi.fn(),
@@ -22,7 +22,7 @@ function overview(): AdminOverview {
     isSuperAdmin: true,
     clubs: [1, 2].map(id => ({ id, communityKey: `club-${id}`, name: `Клуб ${id}`, telegramTitle: `Группа ${id}`,
       telegramChatId: -100000 - id, timeZoneId: "Asia/Almaty", isActive: true, isApproved: true,
-      gameCount: id, collectionRevision: id, updatedAt: "2026-09-01T00:00:00Z", gatherings: id })),
+      gameCount: id, canEditCollection: true, collectionRevision: id, updatedAt: "2026-09-01T00:00:00Z", gatherings: id })),
     camps: [3, 4].map(id => ({ id, communityKey: `camp-${id}`, name: `Кэмп ${id}`, telegramTitle: `Группа ${id}`,
       telegramChatId: -100000 - id, timeZoneId: "Asia/Almaty", isApproved: true, status: "Active",
       startsAtUtc: "2026-10-01T00:00:00Z", endsAtUtc: "2026-10-05T00:00:00Z", registrations: id, contributions: id, gatherings: id })),
@@ -47,7 +47,7 @@ const writes = () => vi.mocked(api).mock.calls.filter(([, options]) => options?.
 
 async function mount() { await act(async () => root.render(<AdminPage bggAvailable={false} isSuperAdmin={data.isSuperAdmin} />)); }
 async function click(text: string) {
-  const button = Array.from(host.querySelectorAll("button")).find(item => item.textContent?.trim() === text);
+  const button = Array.from(host.querySelectorAll("button")).find(item => item.textContent?.trim() === text || item.getAttribute("aria-label") === text);
   expect(button, `Button: ${text}`).toBeDefined();
   await act(async () => button!.click());
 }
@@ -113,7 +113,105 @@ describe("admin fullscreen", () => {
   });
 });
 
+describe("first gathering", () => {
+  it("selects the Club just created and returns to that Club after opening the standard form", async () => {
+    intercept = path => {
+      if (path === "/admin/clubs") {
+        data = { ...data, clubs: [...data.clubs, { ...data.clubs[0], id: 8, communityKey: "club-8", name: "Новая группа", gameCount: 0, gatherings: 0 }] };
+        return Promise.resolve({ id: 8, telegramOnboardingSent: false, warning: "Сообщение не отправлено" });
+      }
+      if (path === "/communities") return Promise.resolve({ communities: [{ key: "club-8", mode: "Club" }] });
+      if (path === "/games?community=club-8") return Promise.resolve([]);
+    };
+    vi.stubGlobal("alert", vi.fn());
+    await mount(); await click("Создать клуб"); await click("Создать клуб");
+    expect(localStorage.getItem("oyinq-admin-community")).toBe("club-8");
+    await click("Импортировать коллекцию");
+    expect(api).toHaveBeenCalledWith("/admin/clubs/8/collection", undefined);
+    expect(host.querySelector("details.club-collection-tools")).toHaveProperty("open", true);
+    await click("Назад");
+    await click("Создать первый сбор");
+    expect(title()).toBe("Новый сбор");
+    expect(api).toHaveBeenCalledWith("/games?community=club-8");
+    data = { ...data, clubs: data.clubs.map(club => club.id === 8 ? { ...club, gatherings: 1 } : club) };
+    const back = vi.mocked(telegram.back).mock.calls.filter(([visible]) => visible).at(-1)![1];
+    await act(async () => back());
+    expect(host.textContent).not.toContain("Первый сбор");
+    expect(localStorage.getItem("oyinq-admin-community")).toBe("club-8");
+  });
+
+  it("progresses from Camp activation to the actor's registration to the standard form", async () => {
+    const camp = data.camps[0];
+    Object.assign(camp, { status: "Draft", gatherings: 0, startsAtUtc: "2099-10-01T00:00:00Z", endsAtUtc: "2099-10-05T00:00:00Z" });
+    let registered = false;
+    intercept = (path, options) => {
+      if (path === "/admin/camps/3/status") {
+        camp.status = "Active";
+        data = { ...data, camps: data.camps.map(item => item.id === 3 ? { ...camp } : item) };
+        return Promise.resolve({});
+      }
+      if (path === "/camp/registration?community=camp-3") return Promise.resolve({
+        campStatus: camp.status, startsAtUtc: camp.startsAtUtc, endsAtUtc: camp.endsAtUtc,
+        startDate: "2099-10-01", endDate: "2099-10-05", availableDates: ["2099-10-01"], baseGameIds: [],
+        registration: { registered, needsAccommodation: false, selectedDates: [], suggestedDates: ["2099-10-01"] },
+      });
+      if (path === "/camp/registration" && options?.method === "PUT") { registered = true; return Promise.resolve({}); }
+      if (path === "/games?community=camp-3") return Promise.resolve([]);
+    };
+    await mount(); await switchTo("camp-3");
+    expect(host.textContent).toContain("Первый сбор");
+    expect(host.textContent).not.toContain("Создать первый сбор");
+    await click("Активировать");
+    await click("Пройти регистрацию");
+    expect(title()).toBe("Регистрация на кэмп");
+    const city = host.querySelector<HTMLInputElement>("input[placeholder='Например, Астана']")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(city, "Астана");
+      city.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("Зарегистрироваться");
+    expect(title()).toBe("Новый сбор");
+    expect(api).toHaveBeenCalledWith("/games?community=camp-3");
+    await switchTo("club-2");
+    expect(host.textContent).not.toContain("Первый сбор");
+    expect(title()).not.toBe("Новый сбор");
+  });
+
+  it("keeps an empty Club scoped when an administrator lacks participant access", async () => {
+    data.clubs[0] = { ...data.clubs[0], gatherings: 0 };
+    intercept = path => path === "/communities" ? Promise.resolve({ communities: [{ key: "club-2", mode: "Club" }] }) : undefined;
+    await mount(); await click("Создать первый сбор");
+    expect(host.textContent).toContain("Вступите в Telegram-группу клуба");
+    expect(vi.mocked(api).mock.calls.some(([path]) => path.startsWith("/games"))).toBe(false);
+    expect(writes()).toHaveLength(0);
+  });
+
+  it("offers collection import only for the Club that owns its collection", async () => {
+    data.clubs = data.clubs.map(club => ({ ...club, gameCount: 0, gatherings: 0, canEditCollection: club.id === 1 }));
+    await mount();
+    expect(host.textContent).toContain("Создать первый сбор");
+    expect(host.textContent).toContain("Импортировать коллекцию");
+    await switchTo("club-2");
+    expect(host.textContent).toContain("Создать первый сбор");
+    expect(host.textContent).not.toContain("Импортировать коллекцию");
+  });
+});
+
 describe("camp creation", () => {
+  it("lets the group admin initialize an observed chat while a configured chat stays locked", async () => {
+    data.isSuperAdmin = false;
+    data.clubs = []; data.camps = [];
+    data.lockedCommunities[1].canInitialize = true;
+    await mount();
+    expect(host.querySelector("details.admin-discovery")).toHaveProperty("open", true);
+    const locked = [...host.querySelectorAll(".card")].find(card => card.textContent?.includes("Закрытый клуб"));
+    expect(locked?.querySelector("button")).toBeNull();
+    await click("Создать клуб");
+    expect(title()).toBe("Новый клуб");
+    await click("Создать клуб");
+    const call = writes().find(([path]) => path === "/admin/clubs")!;
+    expect(JSON.parse(String(call[1]?.body)).knownTelegramChatId).toBe(-100006);
+  });
   it("selects a Telegram group before dates are filled and submits its selection token", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout"] });
     try {

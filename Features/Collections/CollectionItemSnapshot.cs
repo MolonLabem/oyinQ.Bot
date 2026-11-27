@@ -26,7 +26,8 @@ public sealed record CollectionItemSnapshot(
     decimal? ComplexityWeight = null, GameComplexity? Complexity = null) : IGameComplexity
 {
     public const int CurrentVersion = 3;
-    public ClubCollectionExpansion ToExpansion(long bggId) => new(bggId, Name, OriginalName, MinPlayers, MaxPlayers, ComplexityWeight, Complexity);
+    public ClubCollectionExpansion ToExpansion(long bggId) => new(bggId, Name, OriginalName, MinPlayers, MaxPlayers,
+        ComplexityWeight, Complexity, ThumbnailImageUrl, ImageUrl);
     public ClubCollectionGame ToCollectionGame(long bggId) => new(bggId, Name, ThumbnailImageUrl, ImageUrl,
         MinPlayers, MaxPlayers, BestPlayers, [], Types, Categories, Description, YearPublished,
         MinPlayTimeMinutes, MaxPlayTimeMinutes, MinAge,

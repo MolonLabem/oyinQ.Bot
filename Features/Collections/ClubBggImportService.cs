@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using oyinQ.Bot.Data;
 using oyinQ.Bot.Data.Entities;
-using oyinQ.Bot.Integrations;
 using oyinQ.Bot.Integrations.BoardGameGeek;
 
 namespace oyinQ.Bot.Features.Collections;
@@ -149,49 +148,8 @@ public sealed class ClubBggImportService(AppDbContext dbContext, CampBggImportSe
     }
 
     public static ClubBggImportMergeResult Merge(ClubCollectionDocument current,
-        IReadOnlyCollection<CampImportSelectionItem> imported)
-    {
-        var bases = imported.Where(x => x.ItemType == CollectionItemType.BaseGame)
-            .DistinctBy(x => x.BggId).ToDictionary(x => x.BggId);
-        var expansions = imported.Where(x => x.ItemType == CollectionItemType.Expansion)
-            .DistinctBy(x => x.BggId).ToArray();
-        var allBaseIds = current.Games.Select(x => x.BggId).Concat(bases.Keys).ToHashSet();
-        var addedExpansions = 0;
-        var result = current.Games.Select(existing => bases.TryGetValue(existing.BggId, out var item)
-                ? ToGame(item, MergeExpansions(existing.Expansions, LinkedExpansions(existing.BggId, expansions), ref addedExpansions))
-                : existing with { Expansions = MergeExpansions(existing.Expansions,
-                    LinkedExpansions(existing.BggId, expansions), ref addedExpansions) })
-            .ToList();
-        foreach (var item in bases.Values.Where(x => current.Games.All(game => game.BggId != x.BggId)))
-        {
-            var selected = LinkedExpansions(item.BggId, expansions).ToArray();
-            addedExpansions += selected.Length;
-            result.Add(ToGame(item, selected));
-        }
-        var orphanCount = expansions.Count(expansion => (expansion.ParentBggIds ?? []).All(parent => !allBaseIds.Contains(parent)));
-        return new ClubBggImportMergeResult(new ClubCollectionDocument(ClubCollectionDocument.CurrentVersion,
-            result.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToArray()),
-            bases.Keys.Count(id => current.Games.All(game => game.BggId != id)), addedExpansions, orphanCount);
-    }
-
-    private static IEnumerable<ClubCollectionExpansion> LinkedExpansions(long baseId,
-        IEnumerable<CampImportSelectionItem> expansions) => expansions
-        .Where(x => (x.ParentBggIds ?? []).Contains(baseId))
-        .Select(item => item.ToSnapshot().ToExpansion(item.BggId));
-
-    private static IReadOnlyList<ClubCollectionExpansion> MergeExpansions(
-        IReadOnlyList<ClubCollectionExpansion> existing, IEnumerable<ClubCollectionExpansion> imported,
-        ref int added)
-    {
-        var additions = imported.Where(x => existing.All(current => current.BggId != x.BggId)).ToArray();
-        added += additions.Length;
-        return BggGameMapper.MergeEnrichedExpansions(existing, imported)
-            .OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToArray();
-    }
-
-    private static ClubCollectionGame ToGame(CampImportSelectionItem item,
-        IReadOnlyList<ClubCollectionExpansion> expansions) =>
-        item.ToSnapshot().ToCollectionGame(item.BggId) with { Expansions = expansions };
+        IReadOnlyCollection<CampImportSelectionItem> imported) =>
+        ClubCollectionEditor.Merge(current, imported.Select(item => item.ToDraftItem()), refreshMetadata: true);
 
     private static ClubBggImportView ToView(ClubBggImport job) => new(job.PublicId, job.BggUsername,
         job.Status, job.Stage, job.FoundGames, job.FoundExpansions, job.ProgressCurrent, job.ProgressTotal,

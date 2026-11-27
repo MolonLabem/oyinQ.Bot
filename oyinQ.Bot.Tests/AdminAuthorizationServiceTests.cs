@@ -82,6 +82,13 @@ public sealed class AdminAuthorizationServiceTests
         Assert.Null(chat.CommunityKey);
         Assert.Equal("Новая группа", chat.Name);
         Assert.False(chat.IsApproved);
+        Assert.True(await fixture.Service.CanInitializeChatAsync(10, -2000, default));
+        Assert.False(await fixture.Service.CanInitializeChatAsync(11, -2000, default));
+        Assert.False(await fixture.Service.CanInitializeChatAsync(10, -2001, default));
+        var known = await fixture.Db.KnownTelegramChats.SingleAsync(x => x.TelegramChatId == -2000);
+        known.IsBotPresent = false;
+        await fixture.Db.SaveChangesAsync();
+        Assert.False(await fixture.Service.CanInitializeChatAsync(10, -2000, default));
     }
 
     [Fact]

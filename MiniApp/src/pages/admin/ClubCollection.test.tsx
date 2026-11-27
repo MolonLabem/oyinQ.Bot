@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ClubCollectionState, ClubGame } from "../../api/types";
 vi.mock("../../api/client", async original => ({ ...await original<typeof import("../../api/client")>(), api: vi.fn() }));
-vi.mock("../../telegram/webApp", () => ({ telegram: { back: vi.fn(() => () => {}), success: vi.fn() }, successEventName: "success" }));
+vi.mock("../../telegram/webApp", () => ({ telegram: { back: vi.fn(() => () => {}), success: vi.fn(), confirm: vi.fn() }, successEventName: "success" }));
 vi.mock("../../components/GamePicker", async original => ({
   ...await original<typeof import("../../components/GamePicker")>(),
   GamePicker: ({ onSelect }: { onSelect: (game: ClubGame, source: string, ids: number[]) => void }) => <div>
@@ -34,6 +34,8 @@ beforeEach(() => {
   collection = { revision: 10, updatedAt: '2026-09-01T00:00:00Z', canEdit: true, collection: { version: 2, games: [{ bggId: 1, name: 'Existing', expansions: [{ bggId: 11, name: 'First' }] }] } };
   progress = { publicId:'job', status:'Running', progressCurrent:1, progressTotal:3 };
   vi.mocked(api).mockImplementation(async (path, options) => {
+    if (path.endsWith('/members/search')) return [{ publicId: "member-id", displayName: "Участник клуба" }];
+    if (path.endsWith('/profile-imports')) return { foundGames: 1, addedGames: 1, addedExpansions: 0, orphanExpansions: 0 };
     if (path.includes('metadata-refresh')) return { ...progress };
     if (options?.method === 'POST') {
       const body = JSON.parse(String(options.body));
@@ -59,9 +61,29 @@ it('has a primary add action, a collapsed maintenance area, and closes on Escape
 it('adds through the existing endpoint, closes, reloads and reveals the added game', async () => {
   await mount(); await click('+ Добавить игру'); await click('Выбрать новую'); await click('Добавить в коллекцию');
   expect(JSON.parse(String(writes()[0][1]?.body))).toEqual({ expectedRevision:10, bggInput:'2', expansionBggIds:[] });
-  expect(host.querySelector('dialog')).toBeNull(); expect(host.querySelector('input[type=search]')).toHaveProperty('value','New game');
+  expect(host.querySelector('dialog')).toBeNull(); expect(host.querySelector('.browse-search input')).toHaveProperty('value','New game');
   expect(host.querySelector('.collection-row h3')?.textContent).toBe('New game');
   expect(telegram.success).toHaveBeenCalledWith('Игра добавлена в коллекцию');
+});
+
+it('imports a verified OyinQ profile with BGG offline only after confirmation', async () => {
+  await act(async () => root.render(<ClubCollection clubId={1} bggAvailable={false} back={() => {}} />));
+  const input = host.querySelector<HTMLInputElement>('input[name=member]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Участник клуба");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click("Найти участника");
+  const imports = () => vi.mocked(api).mock.calls.filter(([path]) => path.endsWith("/profile-imports"));
+  expect(host.querySelector('select[name=memberProfile]')).toHaveProperty("value", "member-id");
+  vi.mocked(telegram.confirm).mockResolvedValue(false);
+  await click("Добавить игры в клуб");
+  expect(imports()).toHaveLength(0);
+  vi.mocked(telegram.confirm).mockResolvedValue(true);
+  await click("Добавить игры в клуб");
+  expect(JSON.parse(String(imports()[0][1]?.body))).toEqual({ profileId: "member-id", expectedRevision: 10 });
+  expect(host.textContent).toContain("Добавлено: 1 игра");
+  expect(host.querySelector('select[name=memberProfile]')).toHaveProperty("value", "");
 });
 it('recognizes existing games, disables no-op and submits the exact edited expansion membership', async () => {
   await mount(); await click('+ Добавить игру'); await click('Выбрать существующую');

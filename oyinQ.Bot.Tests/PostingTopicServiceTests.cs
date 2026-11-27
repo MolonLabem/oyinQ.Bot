@@ -222,6 +222,7 @@ public sealed class PostingTopicServiceTests
     {
         public HashSet<(long UserId, string Key)> Allowed { get; } = [];
         public bool IsSuperAdmin(long telegramUserId) => telegramUserId == superAdmin;
+        public Task<bool> CanInitializeChatAsync(long userId, long chatId, CancellationToken ct) => Task.FromResult(false);
         public Task<bool> CanAdministerCommunityAsync(long userId, string key, CancellationToken token) =>
             Task.FromResult(IsSuperAdmin(userId) || Allowed.Contains((userId, key)));
         public Task<bool> CanOpenAdminPanelAsync(long userId, CancellationToken token) => Task.FromResult(true);

@@ -36,4 +36,12 @@ public static class TelegramUpdateRouting
     private static string? CommandToken(string? text) =>
         string.IsNullOrWhiteSpace(text) || text[0] != '/' ? null
             : text.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries)[0];
+
+    internal static string? EntryCommandForDiagnostics(string? text)
+    {
+        var command = CommandToken(text)?.Split('@', 2)[0].ToLowerInvariant();
+        return command is "/start" or "/menu" or "/help" or "/privacy" or "/admin" or "/oiynq" or "/oyinq"
+            ? command
+            : null;
+    }
 }

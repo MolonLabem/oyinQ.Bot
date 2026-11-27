@@ -37,7 +37,8 @@ public sealed class AdminOverviewPhotoTests
             {
                 var community = new OyinQCommunity { Key = key, Name = key, Mode = mode,
                     TelegramChatId = -1000 - index, TimeZoneId = "UTC", IsActive = true };
-                if (mode == BotMode.Club) db.Clubs.Add(new Club { BotChat = community, BotChatKey = key, Name = key });
+                if (mode == BotMode.Club) db.Clubs.Add(new Club { Id = index, BotChat = community, BotChatKey = key, Name = key,
+                    SourceClubId = index == 3 ? 1 : null });
                 else db.Camps.Add(new Camp { BotChat = community, BotChatKey = key, Name = key, Status = CampStatus.Closed });
                 if (index < 3) db.ChatAdminPermissions.Add(new ChatAdminPermission { Community = community,
                     CommunityKey = key, TelegramUserId = 42, GrantedByTelegramUserId = 1 });
@@ -68,7 +69,9 @@ public sealed class AdminOverviewPhotoTests
         var club = json.GetProperty("clubs")[0];
         Assert.Equal(unavailable ? null : "data:image/jpeg;base64,AQ==", club.GetProperty("avatarUrl").GetString());
         Assert.Equal(unavailable, club.GetProperty("isBotUnavailable").GetBoolean());
+        Assert.True(club.GetProperty("canEditCollection").GetBoolean());
         Assert.Equal(superAdmin ? 2 : 1, json.GetProperty("clubs").GetArrayLength());
+        if (superAdmin) Assert.False(json.GetProperty("clubs")[1].GetProperty("canEditCollection").GetBoolean());
         var camp = Assert.Single(json.GetProperty("camps").EnumerateArray());
         Assert.Equal("Closed", camp.GetProperty("status").GetString());
         Assert.Equal(unavailable ? null : "data:image/jpeg;base64,Ag==", camp.GetProperty("avatarUrl").GetString());

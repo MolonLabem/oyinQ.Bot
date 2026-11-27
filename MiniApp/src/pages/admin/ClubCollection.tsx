@@ -1,6 +1,6 @@
 import { formatUpdatedAt } from "../../app/format";
 import { useEffect, useMemo, useState } from "react";
-import { download, json } from "../../api/client";
+import { ApiError, download, json } from "../../api/client";
 import type { ClubCollectionState } from "../../api/types";
 import { BackButton, Badge, Card, Cover, Empty, ErrorState, Field, Loading, Notice, Page } from "../../components/Ui";
 import { GameMeta, searchGames } from "../../components/GamePicker";
@@ -13,8 +13,9 @@ import { importStatusTone } from "../../app/semanticTones";
 import { hasAvailableExpansions, toggleExpansionList } from "./expansionAvailability";
 import { BrowseSearch } from "../../components/BrowseSearch";
 import { ClubGameSheet } from "./ClubGameSheet";
+import { ClubProfileImport } from "./ClubProfileImport";
 
-export function ClubCollection({ clubId, bggAvailable, back }: { clubId: number; bggAvailable: boolean; back: () => void }) {
+export function ClubCollection({ clubId, bggAvailable, back, initiallyOpenImport }: { clubId: number; bggAvailable: boolean; back: () => void; initiallyOpenImport?: boolean }) {
   const api = useScreenRequest();
   type ClubImport = {
     publicId: string;
@@ -45,6 +46,7 @@ export function ClubCollection({ clubId, bggAvailable, back }: { clubId: number;
     error?: string;
   }>();
   const [bggInput, setBggInput] = useState("");
+  const [importSource, setImportSource] = useState("profile");
   const [clubImport, setClubImport] = useState<ClubImport>();
   useEffect(() => {
     if (!refresh || !["Queued", "Running"].includes(refresh.status)) return;
@@ -141,19 +143,28 @@ export function ClubCollection({ clubId, bggAvailable, back }: { clubId: number;
           setAddingGame(false); if (!editing) setQuery(game.name);
           telegram.success(editing ? "Изменения сохранены" : "Игра добавлена в коллекцию"); state.reload();
         }} />}
-      {state.loading ? (
+      {state.loading && !state.data ? (
         <Loading />
-      ) : state.error || !state.data ? (
+      ) : !state.data || (state.failure instanceof ApiError && [401, 403, 404].includes(state.failure.status)) ? (
         <ErrorState message={state.error ?? "Коллекция не найдена"} retry={state.reload} />
       ) : (
         <>
 
+          {state.error && <ErrorState message={state.error} retry={state.reload} />}
           {state.data.canEdit === false && <Notice>Общая коллекция обновляется автоматически. Для изменений откройте клуб-источник, если у вас есть права на его управление.</Notice>}
           {state.data.canEdit !== false && <>
-          {!bggAvailable && <Notice kind="warning">BGG временно недоступен. Сохранённая коллекция доступна.</Notice>}
-          <details className="club-collection-tools"><summary>Инструменты коллекции</summary>
+          {!bggAvailable && <Notice kind="warning">BGG временно недоступен. Игры можно добавить из профиля OyinQ.</Notice>}
+          <details className="club-collection-tools" open={initiallyOpenImport}><summary>Инструменты коллекции</summary>
           <Card className="form-grid">
-            <h2>Добавить коллекцию BGG</h2>
+            <h2>Добавить коллекцию</h2>
+            <Field label="Источник коллекции">
+              <select name="collectionSource" value={importSource} disabled={busy} onChange={event => setImportSource(event.target.value)}>
+                <option value="profile">Профиль OyinQ</option>
+                <option value="bgg">BoardGameGeek</option>
+              </select>
+            </Field>
+            {importSource === "profile" ? <ClubProfileImport clubId={clubId} revision={state.data.revision} reload={state.reload}
+              busy={busy} setBusy={setBusy} /> : <>
             <p className="muted">Добавит игры и дополнения из коллекции BGG. Уже сохранённые останутся.</p>
             <Field label="Пользователь BGG" hint="Имя пользователя или ссылка на профиль">
               <input value={bggInput} maxLength={300} onChange={(event) => setBggInput(event.target.value)} placeholder="RollMoveClub" />
@@ -161,6 +172,7 @@ export function ClubCollection({ clubId, bggAvailable, back }: { clubId: number;
             <button disabled={!bggAvailable || busy || !bggInput.trim() || Boolean(clubImport && ["Queued", "Running"].includes(clubImport.status))} onClick={importBgg}>
               {busy ? "Запускаем импорт…" : "Добавить из BGG"}
             </button>
+            </>}
             {clubImport && <Notice kind={clubImport.status === "Failed" ? "danger" : clubImport.status === "Completed" ? "success" : "info"}><Badge tone={importStatusTone(clubImport.status, clubImport.stage)}>{clubImport.status === "Queued" ? "В очереди" : clubImport.status === "Running" ? "Выполняется" : clubImport.status === "Completed" ? "Завершён" : "Ошибка"}</Badge><p>{clubImport.status === "Completed" ? clubImportResultText(clubImport) : clubImport.status === "Failed" ? (clubImport.error ?? "Не удалось импортировать коллекцию BGG.") : bggImportProgressText(clubImport)}</p></Notice>}
           </Card>
           <Card className="form-grid">

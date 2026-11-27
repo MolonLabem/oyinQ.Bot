@@ -55,6 +55,27 @@ it("selects a demanded game absent from the personal catalog", async () => {
   expect([...host.querySelectorAll("button")].find(x => x.textContent === "Создать сбор")!.disabled).toBe(false);
 });
 
+it("resumes a proposal draft with the offered times and publishes through regular gathering creation", async () => {
+  const community = { key: "proposal", name: "Клуб", mode: "Club" as const, timeZoneId: "UTC" };
+  const proposal = { id: "48e54e08-e0b3-477f-a0bd-152810ffeef5",
+    game: { bggId: 77, name: "Игра из предложения", minPlayers: 2, maxPlayers: 4, expansions: [] },
+    startsAtLocal: "2026-09-11T18:00", availableTimes: ["2026-09-11T18:00", "2026-09-12T18:00"] };
+  const props = { community, bggAvailable: false, editRegistration: vi.fn(), onDone: vi.fn() };
+  await act(async () => root.render(<CreateGathering {...props} initialGameId={77} initialProposal={proposal} />));
+  expect(host.textContent).toContain(proposal.game.name);
+  const timeSelect = () => [...host.querySelectorAll("select")].find(select => [...select.options].some(o => o.value === proposal.startsAtLocal))!;
+  expect(timeSelect().value).toBe(proposal.startsAtLocal);
+  await act(async () => { timeSelect().value = proposal.availableTimes[1]; timeSelect().dispatchEvent(new Event("change", { bubbles: true })); });
+  await act(async () => root.render(null));
+  await act(async () => root.render(<CreateGathering {...props} />));
+  expect(timeSelect().value).toBe(proposal.availableTimes[1]);
+  expect(host.textContent).not.toContain("Изменить игру");
+  await act(async () => [...host.querySelectorAll("button")].find(b => b.textContent === "Создать сбор")!.click());
+  expect(JSON.parse(String(vi.mocked(gatheringMutation).mock.calls.at(-1)?.[1]?.body))).toMatchObject({
+    proposalId: proposal.id, communityKey: community.key, gameSource: "demand", bggId: 77, startsAtLocal: proposal.availableTimes[1],
+  });
+});
+
 it.each([false, true])("saved owned Camp game submits explicit bringing choice: %s", async bring => {
   await act(async () => root.render(<CreateGathering
     community={{ key: "camp", name: "Кэмп", mode: "Camp", timeZoneId: "UTC", startsAtUtc: "2026-09-26T00:00:00Z", endsAtUtc: "2026-09-29T00:00:00Z" }}

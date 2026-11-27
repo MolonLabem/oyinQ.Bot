@@ -104,6 +104,7 @@ builder.Services.AddScoped<CampContributionSelectionService>();
 builder.Services.AddScoped<ParticipantCollectionService>();
 builder.Services.AddScoped<GameCatalogService>();
 builder.Services.AddScoped<GameWishService>();
+builder.Services.AddScoped<WishTimeProposalService>();
 builder.Services.AddScoped<CampWishlistService>();
 builder.Services.AddScoped<RecruitmentDigestService>();
 builder.Services.AddScoped<RecruitmentDigestDispatcher>();
@@ -163,6 +164,9 @@ if (botOptions.UseLongPolling)
 else
 {
     builder.Services.AddHostedService<TelegramWebhookSetupService>();
+    builder.Services.Configure<TelegramWebhookAlertOptions>(
+        builder.Configuration.GetSection(TelegramWebhookAlertOptions.SectionName));
+    builder.Services.AddHostedService<TelegramWebhookMonitor>();
 }
 
 var app = builder.Build();
@@ -324,8 +328,17 @@ app.MapPost(
             return Results.BadRequest();
         }
 
-        await handler.HandleAsync(update, cancellationToken);
-        return Results.Ok();
+        try
+        {
+            await handler.HandleAsync(update, cancellationToken);
+            return Results.Ok();
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            app.Logger.LogError("Telegram webhook handler failed. Command: {EntryCommand}. Error type: {ErrorType}.",
+                TelegramUpdateRouting.EntryCommandForDiagnostics(update.Message?.Text), exception.GetType().Name);
+            return Results.StatusCode(StatusCodes.Status500InternalServerError);
+        }
     });
 
 app.MapMiniAppEndpoints();

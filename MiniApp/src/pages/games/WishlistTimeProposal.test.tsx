@@ -1,0 +1,62 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { api } from "../../api/client";
+import { changeDateTime } from "../../components/dateTimeTestHelper";
+import { ProposeTimes, WishlistTimeProposal } from "./WishlistTimeProposal";
+import type { TimeProposal } from "./timeProposal";
+
+vi.mock("../../api/client", async original => ({ ...await original<object>(), api: vi.fn() }));
+const game = { bggId: 42, name: "Каркассон", expansions: [] };
+const slots = ["2028-09-10T19:00", "2028-09-11T19:00"].map((startsAtLocal, index) =>
+  ({ index, startsAtLocal, startsAtUtc: startsAtLocal + ":00Z", voteCount: 0, voted: false }));
+const proposal: TimeProposal = { id: "proposal", game, bggId: 42, slots, status: "open", canManage: false };
+const props = { communityKey: "my-club", timeZone: "UTC", saved: vi.fn() };
+let host: HTMLDivElement, root: Root;
+const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent === label)!;
+beforeEach(() => {
+  vi.clearAllMocks(); vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2028-09-01T10:00Z"));
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  host = document.createElement("div"); document.body.append(host); root = createRoot(host);
+});
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.useRealTimers(); });
+
+it("requires distinct slots and submits local times for the selected club", async () => {
+  const close = vi.fn();
+  vi.mocked(api).mockResolvedValue(proposal);
+  await act(async () => root.render(<ProposeTimes {...props} bggId={42} close={close} />));
+  await changeDateTime(host, slots[0].startsAtLocal);
+  await changeDateTime(host, slots[0].startsAtLocal, 1);
+  const submit = () => act(async () => { host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  await submit();
+  expect(host.textContent).toContain("разные варианты");
+  expect(api).not.toHaveBeenCalled();
+  await changeDateTime(host, slots[1].startsAtLocal, 1); await submit();
+  expect(api).toHaveBeenCalledWith("/wishlist/42/proposals?community=my-club", {
+    method: "POST", body: JSON.stringify({ startsAtLocal: slots.map(s => s.startsAtLocal) }),
+  });
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it("saves multiple availability votes explicitly and keeps host controls private", async () => {
+  const create = vi.fn();
+  vi.mocked(api).mockResolvedValue(proposal);
+  await act(async () => root.render(<WishlistTimeProposal {...props} proposal={proposal} create={create} />));
+  for (const input of host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) await act(async () => input.click());
+  expect(api).not.toHaveBeenCalled();
+  expect(button("Создать сбор")).toBeUndefined();
+  await act(async () => button("Сохранить ответ").click());
+  expect(api).toHaveBeenCalledWith("/wishlist/42/proposals/proposal/votes?community=my-club", { method: "PUT", body: '{"slots":[0,1]}' });
+  expect(create).not.toHaveBeenCalled();
+});
+
+it("opens the host’s selected time without publishing or reserving seats", async () => {
+  const create = vi.fn();
+  await act(async () => root.render(<WishlistTimeProposal {...props} proposal={{ ...proposal, canManage: true }} create={create} />));
+  expect(button("Создать сбор").disabled).toBe(true);
+  await act(async () => { const pick = host.querySelector("select")!; pick.value = "1"; pick.dispatchEvent(new Event("change", { bubbles: true })); });
+  await act(async () => button("Создать сбор").click());
+  expect(create).toHaveBeenCalledWith(42, { id: proposal.id, game, startsAtLocal: slots[1].startsAtLocal, availableTimes: slots.map(s => s.startsAtLocal) });
+  expect(api).not.toHaveBeenCalled();
+});

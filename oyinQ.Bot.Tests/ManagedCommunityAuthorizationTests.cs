@@ -22,6 +22,29 @@ public sealed class ManagedCommunityAuthorizationTests
         Assert.Equal(-100123, club.BotChat.TelegramChatId);
         Assert.False(validator.RequireRequesterAdmin);
         Assert.Equal(139527837, validator.RequesterId);
+        Assert.Empty(dbContext.ChatAdminPermissions);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task VerifiedCreatorGetsOnlyTheNewCommunityPermission(bool camp)
+    {
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var validator = new RecordingValidator();
+        var service = new ManagedCommunityService(db, validator, TimeProvider.System);
+        var start = DateTimeOffset.UtcNow.AddDays(1);
+        var key = camp
+            ? (await service.CreateCampAsync(new("Camp", -2001, "UTC", 42, null, start, start.AddDays(2)), default)).BotChatKey
+            : (await service.CreateClubAsync(new("Club", -2001, "UTC", 42), default)).BotChatKey;
+        Assert.True(validator.RequireRequesterAdmin);
+        db.ChangeTracker.Clear();
+        var permission = await db.ChatAdminPermissions.SingleAsync();
+        Assert.Equal((key, 42L, 42L), (permission.CommunityKey, permission.TelegramUserId, permission.GrantedByTelegramUserId));
+        Assert.Null(permission.RevokedAt);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.CreateClubAsync(new("Other", -2001, "UTC", 43), default));
+        Assert.Equal(1, await db.ChatAdminPermissions.CountAsync());
     }
 
     private sealed class RecordingValidator : IManagedChatValidator

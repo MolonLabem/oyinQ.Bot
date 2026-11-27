@@ -87,6 +87,8 @@ public sealed class ProfileDeletionService(AppDbContext db, TimeProvider time, G
                 && x.ItemType == CollectionItemType.BaseGame && x.Commitment == CampBringCommitment.Bringing)
                 .Select(x => new { x.CampId, x.BggId }).ToArrayAsync(ct);
             await RemoveAsync(db.ParticipantCollectionItems.Where(x => x.ParticipantId == id), ct);
+            await RemoveAsync(db.WishTimeVotes.Where(x => x.ParticipantId == id), ct);
+            await RemoveAsync(db.WishTimeProposals.Where(x => x.HostId == id), ct);
             await RemoveAsync(db.GameWishes.Where(x => x.ParticipantId == id), ct);
             await RemoveAsync(db.CampGameContributions.Where(x => x.ParticipantId == id), ct);
             await RemoveAsync(db.CampParticipantVisibilities.Where(x => x.ParticipantId == id), ct);

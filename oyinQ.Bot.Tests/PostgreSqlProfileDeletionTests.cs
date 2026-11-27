@@ -53,6 +53,13 @@ public sealed partial class PostgreSqlStabilizationTests
             await new ParticipantCollectionService(db).UpsertAsync(actor.Id, [Item()], CollectionItemSource.Manual, Now, default);
             await new ParticipantCollectionService(db).UpsertAsync(other.Id, [Item()], CollectionItemSource.Manual, Now, default);
             db.CampGameContributions.Add(new() { CampId = camp.Id, ParticipantId = actor.Id, BggId = 42, SnapshotJson = "{}" });
+            foreach (var (host, voter) in new[] { (actor.Id, other.Id), (other.Id, actor.Id) })
+            {
+                var proposal = new WishTimeProposal { CommunityKey = "other", HostId = host, BggId = 42, SnapshotJson = "{}",
+                    CreatedAt = Now, ExpiresAt = Now.AddHours(3), Slots = [Now.AddHours(1), Now.AddHours(3)] };
+                proposal.Votes.Add(new() { ParticipantId = voter, Slot = 0 });
+                db.WishTimeProposals.Add(proposal);
+            }
             db.GameWishes.Add(new() { CommunityKey = "other", ParticipantId = actor.Id, BggId = 42, SnapshotJson = "{}" });
             db.CampParticipantVisibilities.Add(new() { CampId = camp.Id, ParticipantId = actor.Id });
             var request = new CampBringRequest { CampId = camp.Id, OwnerParticipantId = actor.Id, BggId = 42, SnapshotJson = "{}" };
@@ -87,6 +94,8 @@ public sealed partial class PostgreSqlStabilizationTests
             Assert.Single(await db.DeletedProfiles.ToArrayAsync());
             Assert.Equal(otherId, (await db.ParticipantCollectionItems.SingleAsync()).ParticipantId);
             Assert.Empty(await db.CampRegistrations.ToArrayAsync()); Assert.Empty(await db.CampRegistrationDays.ToArrayAsync());
+            Assert.Equal(otherId, (await db.WishTimeProposals.SingleAsync()).HostId);
+            Assert.Empty(await db.WishTimeVotes.ToArrayAsync());
             Assert.Empty(await db.CampGameContributions.ToArrayAsync()); Assert.Empty(await db.GameWishes.ToArrayAsync());
             Assert.Empty(await db.CampParticipantVisibilities.ToArrayAsync()); Assert.Empty(await db.CampBringRequests.ToArrayAsync());
             Assert.Empty(await db.CampBringRequesters.ToArrayAsync()); Assert.Empty(await db.NotificationPreferences.ToArrayAsync());

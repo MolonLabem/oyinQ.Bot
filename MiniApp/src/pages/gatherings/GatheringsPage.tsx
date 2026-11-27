@@ -14,6 +14,7 @@ import { PlayPanel } from "./PlayPanel";
 import { GameProviderNotice } from "../../components/GameProviderNotice";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { profileGeneration } from "../../app/profileLifecycle";
+import type { ProposalSeed } from "../games/timeProposal";
 import { readGatheringDraft, saveGatheringDraft, clearGatheringDraft, type GatheringDraft } from "./gatheringDraft";
 import { ApiError, api, gatheringMutation, json } from "../../api/client";
 import type { ClubGame, Community, GatheringDetail, GatheringListPage } from "../../api/types";
@@ -34,16 +35,17 @@ import { gatheringStatusTone, participationStatusTone } from "../../app/semantic
 import { GatheringCard } from "../../components/GatheringCard";
 import { gatheringDays } from "./gatheringListPresentation";
 
-export function GatheringsPage({ community, bggAvailable, initialGatheringId, initialGameId, onGameConsumed, onInitialConsumed, editRegistration, openCollection, backFromInitial }: { community: Community; bggAvailable: boolean; initialGatheringId?: string; initialGameId?: number; onGameConsumed?: () => void; onInitialConsumed: () => void; editRegistration: () => void; openCollection: (bggId: number, gatheringId: string) => void; backFromInitial?: () => void }) {
+export function GatheringsPage({ community, bggAvailable, initialGatheringId, initialGameId, initialProposal, onGameConsumed, onInitialConsumed, editRegistration, openCollection, backFromInitial }: { community: Community; bggAvailable: boolean; initialGatheringId?: string; initialGameId?: number; initialProposal?: ProposalSeed; onGameConsumed?: () => void; onInitialConsumed: () => void; editRegistration: () => void; openCollection: (bggId: number, gatheringId: string) => void; backFromInitial?: () => void }) {
   const [screen, setScreen] = useState<"list" | "create" | "detail">(initialGatheringId ? "detail" : initialGameId ? "create" : "list");
+  const [proposalSeed, setProposalSeed] = useState(initialProposal);
   const [seedGameId, setSeedGameId] = useState(initialGameId);
   const [copy, setCopy] = useState<GatheringDetail>();
   const [selected, setSelected] = useState<string | undefined>(initialGatheringId);
   const [initialBack] = useState<(() => void) | undefined>(() => initialGatheringId ? backFromInitial : undefined);
   const [listState, setListState] = useState<GatheringListState>(initialGatheringListState);
-  useBackButton(screen !== "list", () => { if (screen === "detail" && initialBack) initialBack(); else { setScreen("list"); setSelected(undefined); setSeedGameId(undefined); setCopy(undefined); } });
+  useBackButton(screen !== "list", () => { if (screen === "detail" && initialBack) initialBack(); else { setScreen("list"); setSelected(undefined); setSeedGameId(undefined); setProposalSeed(undefined); setCopy(undefined); } });
   useEffect(() => { if (initialGatheringId) onInitialConsumed(); if (initialGameId) onGameConsumed?.(); }, []);
-  if (screen === "create") return <CreateGathering copy={copy} initialGameId={seedGameId} community={community} bggAvailable={bggAvailable} onDone={() => { setScreen("list"); setSeedGameId(undefined); setCopy(undefined); }} editRegistration={editRegistration} />;
+  if (screen === "create") return <CreateGathering initialProposal={proposalSeed} copy={copy} initialGameId={seedGameId} community={community} bggAvailable={bggAvailable} onDone={() => { setScreen("list"); setSeedGameId(undefined); setProposalSeed(undefined); setCopy(undefined); }} editRegistration={editRegistration} />;
   if (screen === "detail" && selected) return <GatheringDetails onCopy={value => { setCopy(value); setScreen("create"); }} key={`${community.key}-${selected}`} community={community} id={selected} onBack={() => { if (initialBack) initialBack(); else setScreen("list"); }} onCancelled={() => { setListState({ ...listState, scope: "cancelled", page: 1 }); setSelected(undefined); setScreen("list"); }} editRegistration={editRegistration} openCollection={bggId => openCollection(bggId, selected)} />;
   return <GatheringList hasDraft={Boolean(readGatheringDraft(community.key))} community={community} listState={listState} setListState={setListState} open={id => { setSelected(id); setScreen("detail"); }} create={() => { setCopy(undefined); setScreen("create"); }} />;
 }
@@ -74,7 +76,7 @@ function GatheringList({ community, listState, setListState, open, create, hasDr
   </Page></div>;
 }
 
-export function CreateGathering({ community, bggAvailable, onDone, editRegistration, initialGameId, copy }: { copy?: GatheringDetail; initialGameId?: number; community: Community; bggAvailable: boolean; onDone: () => void; editRegistration: () => void }) {
+export function CreateGathering({ community, bggAvailable, onDone, editRegistration, initialGameId, initialProposal, copy }: { initialProposal?: ProposalSeed; copy?: GatheringDetail; initialGameId?: number; community: Community; bggAvailable: boolean; onDone: () => void; editRegistration: () => void }) {
   const games = useAsync(() => api<ClubGame[]>(`/games?community=${encodeURIComponent(community.key)}`), [community.key, community.mode]);
   const [restoredDraft, setRestoredDraft] = useState(() => readGatheringDraft(community.key));
   useEffect(() => {
@@ -101,6 +103,7 @@ export function CreateGathering({ community, bggAvailable, onDone, editRegistrat
   const [maximum, setMaximum] = useState(restoredDraft?.maximum ?? 4);
   const [description, setDescription] = useState(restoredDraft?.description ?? "");
   const [teach, setTeach] = useState(restoredDraft?.teach ?? true);
+  const [proposal, setProposal] = useState(restoredDraft?.proposal);
   const [copySourceId, setCopySourceId] = useState(restoredDraft?.copySourceId);
   const [seeded, setSeeded] = useState(Boolean(restoredDraft));
   const [changingGame, setChangingGame] = useState(false);
@@ -110,8 +113,8 @@ export function CreateGathering({ community, bggAvailable, onDone, editRegistrat
   const [error, setError] = useState<string>();
   const [attendanceRequired, setAttendanceRequired] = useState(false);
   const draft = useMemo<GatheringDraft>(() => ({ source, chosen, initialExpansionLookup, expansions, expansionOwnership,
-    addToCollection, bringToCamp, starts, minimum, desired, maximum, description, teach, copySourceId }),
-  [source, chosen, initialExpansionLookup, expansions, expansionOwnership, addToCollection, bringToCamp, starts, minimum, desired, maximum, description, teach, copySourceId]);
+    addToCollection, bringToCamp, starts, minimum, desired, maximum, description, teach, copySourceId, proposal }),
+  [source, chosen, initialExpansionLookup, expansions, expansionOwnership, addToCollection, bringToCamp, starts, minimum, desired, maximum, description, teach, copySourceId, proposal]);
   useEffect(() => {
     if (draftFinished.current || draftGeneration !== profileGeneration()) return;
     if (chosen || description || !teach || starts !== initialStarts) saveGatheringDraft(community.key, draft);
@@ -146,6 +149,11 @@ export function CreateGathering({ community, bggAvailable, onDone, editRegistrat
   }
   useEffect(() => {
     if (seeded) return;
+    if (initialProposal) {
+      chooseGame(initialProposal.game, "catalog"); setSource("demand");
+      setProposal({ id: initialProposal.id, availableTimes: initialProposal.availableTimes });
+      setStarts(initialProposal.startsAtLocal); setSeeded(true); return;
+    }
     if (copy?.gathering.bggId) {
       chooseGame({ bggId: copy.gathering.bggId, name: copy.gathering.gameName, thumbnailImageUrl: copy.gathering.imageUrl,
         minPlayers: copy.gameBaseMinimumPlayers ?? copy.gameMinimumPlayers, maxPlayers: copy.gameBaseMaximumPlayers ?? copy.gameMaximumPlayers,
@@ -167,7 +175,7 @@ export function CreateGathering({ community, bggAvailable, onDone, editRegistrat
       return () => { current = false; };
     }
     setSeeded(true);
-  }, [games.data, initialGameId, seeded, copy, community.key]);
+  }, [games.data, initialGameId, initialProposal, seeded, copy, community.key]);
   async function discard(restart = false) {
     if (busy || !await telegram.confirm(restart ? "Удалить сохранённый черновик и начать новый сбор?" : "Удалить черновик сбора? Введённые данные будут потеряны.")) return;
     clearGatheringDraft(community.key); completeCreation(community.key);
@@ -175,7 +183,7 @@ export function CreateGathering({ community, bggAvailable, onDone, editRegistrat
     setRestoredDraft(undefined); setChosen(undefined); setInitialExpansionLookup(undefined); setExpansions([]);
     setExpansionOwnership(emptyExpansionOwnership()); setAddToCollection(false); setBringToCamp(false); setSource("catalog");
     setStarts(initialStarts); setMinimum(2); setDesired(4); setMaximum(4); setDescription(""); setTeach(true);
-    setCopySourceId(undefined); setError(undefined); setAttendanceRequired(false); setChangingGame(false); setSeeded(false);
+    setCopySourceId(undefined); setProposal(undefined); setError(undefined); setAttendanceRequired(false); setChangingGame(false); setSeeded(false);
   }
   async function submit() {
     if (busy) return;
@@ -185,7 +193,7 @@ export function CreateGathering({ community, bggAvailable, onDone, editRegistrat
     if (minimum < 1 || minimum > desired || desired > maximum) { setError("Проверьте лимиты игроков: минимум ≤ желаемое число ≤ максимум."); return; }
     setBusy(true); setError(undefined); setAttendanceRequired(false);
     try {
-      const body = { copyFromPublicId: copySourceId, communityKey: community.key, gameSource: source, bggId: chosen.bggId, selectedExpansionIds: expansions, startsAtLocal: starts, minimumPlayers: minimum, desiredPlayers: desired, maximumPlayers: maximum, description, canTeachRules: teach, addToCollection, bringToCamp, addExpansionToCollectionIds: expansionOwnership.add, bringExpansionIds: expansionOwnership.bring };
+      const body = { proposalId: proposal?.id, copyFromPublicId: copySourceId, communityKey: community.key, gameSource: source, bggId: chosen.bggId, selectedExpansionIds: expansions, startsAtLocal: starts, minimumPlayers: minimum, desiredPlayers: desired, maximumPlayers: maximum, description, canTeachRules: teach, addToCollection, bringToCamp, addExpansionToCollectionIds: expansionOwnership.add, bringExpansionIds: expansionOwnership.bring };
       const operationId = creationOperation(community.key, body);
       await gatheringMutation("/gatherings", json("POST", { ...body, operationId }));
       if (draftGeneration !== profileGeneration()) return;
@@ -199,18 +207,22 @@ export function CreateGathering({ community, bggAvailable, onDone, editRegistrat
   }
   const repeating = Boolean(copySourceId || copy && !seeded && !restoredDraft);
   return <div className="gathering-form-screen"><Page title={repeating ? "Повторить сбор" : "Новый сбор"} actions={<BackButton onClick={onDone} />}>
-    {restoredDraft && <div className="gathering-draft-notice"><p role="status">Черновик восстановлен.</p>{(initialGameId || copy) && <button type="button" disabled={busy} onClick={() => void discard(true)}>Начать новый сбор</button>}</div>}
+    {restoredDraft && <div className="gathering-draft-notice"><p role="status">{initialProposal && initialProposal.id !== proposal?.id ? "У вас есть другой черновик сбора. Чтобы выбрать предложенное время, начните новый сбор." : "Черновик восстановлен."}</p>{(initialGameId || copy) && <button type="button" disabled={busy} onClick={() => void discard(true)}>Начать новый сбор</button>}</div>}
     {repeating && <Notice>Укажите дату и коробку. Игроки запишутся заново.</Notice>}
     {!bggAvailable && <Notice kind="warning">BGG недоступен. Выберите игру из каталога.</Notice>}
     {chosen && !changingGame ? <section className="content-section gathering-selected-game">
-      <Cover src={chosen.thumbnailImageUrl} name={chosen.name} /><div><h2>{chosen.name}</h2><button ref={changeGameButton} type="button" disabled={busy} onClick={() => setChangingGame(true)}>Изменить игру</button></div>
+      <Cover src={chosen.thumbnailImageUrl} name={chosen.name} /><div><h2>{chosen.name}</h2>{!proposal && <button ref={changeGameButton} type="button" disabled={busy} onClick={() => setChangingGame(true)}>Изменить игру</button>}</div>
     </section> : <section ref={picker} className="content-section gathering-create-section"><GamePicker catalog={games.data} catalogLoading={games.loading} catalogError={games.error}
       bggAvailable={bggAvailable} selected={chosen} onSelect={chooseGame}
       hint="Название, ссылка или ID в BGG" />
       {changingGame && <button type="button" onClick={closePicker}>Оставить выбранную игру</button>}
     </section>}
     <section className="content-section gathering-create-section form-grid"><h2>Когда и с кем играем</h2>
-      <DateTimeField label="Дата и время" hint={`${community.timeZoneId} · ${community.mode === "Camp" ? "Можно выбрать только дату кэмпа" : "Прошедшее время выбрать нельзя"}`} min={dateBounds.min} max={dateBounds.max} value={starts} onChange={setStarts} required disabled={busy} />
+      {proposal ? <Field label="Предложенное время" hint={community.timeZoneId}>
+        <select value={starts} onChange={event => setStarts(event.target.value)} disabled={busy}>
+          {proposal.availableTimes.map(time => <option key={time} value={time} disabled={!isFutureLocalDateTime(time, community.timeZoneId)}>{formatLocalDateTime(time)}</option>)}
+        </select>
+      </Field> : <DateTimeField label="Дата и время" hint={`${community.timeZoneId} · ${community.mode === "Camp" ? "Можно выбрать только дату кэмпа" : "Прошедшее время выбрать нельзя"}`} min={dateBounds.min} max={dateBounds.max} value={starts} onChange={setStarts} required disabled={busy} />}
       <GatheringPlayerLimits range={chosenPlayers} value={{ minimum, desired, maximum }} onChange={changeLimits} disabled={!chosen || busy} />
       {(chosen?.playerRangeDefaulted || chosen && chosenPlayers.wasDefaulted) && <Notice kind="warning">В BGG нет полного диапазона игроков. Проверьте значения 1–12.</Notice>}
     </section>

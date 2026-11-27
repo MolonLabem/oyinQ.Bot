@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using oyinQ.Bot.Common.Options;
 using oyinQ.Bot.Data;
 using oyinQ.Bot.Data.Entities;
@@ -48,7 +49,7 @@ public sealed class ManagedCommunityService(AppDbContext dbContext, IManagedChat
             CollectionRevision = 1, CreatedAt = now, UpdatedAt = now
         };
         dbContext.Clubs.Add(club);
-        await SaveBindingAsync(cancellationToken);
+        await SaveBindingAsync(community, command.CreatedByTelegramUserId, command.RequireCreatorTelegramAdmin, cancellationToken);
         return club;
     }
 
@@ -117,7 +118,7 @@ public sealed class ManagedCommunityService(AppDbContext dbContext, IManagedChat
             CreatedByTelegramUserId = command.CreatedByTelegramUserId, CreatedAt = now, UpdatedAt = now
         };
         dbContext.Camps.Add(camp);
-        await SaveBindingAsync(cancellationToken);
+        await SaveBindingAsync(community, command.CreatedByTelegramUserId, command.RequireCreatorTelegramAdmin, cancellationToken);
         return camp;
     }
 
@@ -249,10 +250,17 @@ public sealed class ManagedCommunityService(AppDbContext dbContext, IManagedChat
         TimeZoneId = definition.TimeZoneId, IsActive = active, CreatedAt = now, UpdatedAt = now
     };
 
-    private async Task SaveBindingAsync(CancellationToken cancellationToken)
+    private async Task SaveBindingAsync(OyinQCommunity community, long creatorId, bool grantCreatorAccess,
+        CancellationToken cancellationToken)
     {
+        if (grantCreatorAccess)
+            community.AdminPermissions.Add(new ChatAdminPermission
+            {
+                TelegramUserId = creatorId, GrantedByTelegramUserId = creatorId, CreatedAt = community.CreatedAt
+            });
         try { await dbContext.SaveChangesAsync(cancellationToken); }
-        catch (DbUpdateException exception)
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
+            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_OyinQCommunities_TelegramChatId" })
         {
             throw new InvalidOperationException("Эта Telegram-группа уже назначена клубу или кэмпу.", exception);
         }

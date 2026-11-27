@@ -65,7 +65,7 @@ public static class TelegramEntryText
     public static string GroupConnected(string communityName) =>
         $"🎲 OyinQ · {communityName}\n\nСборы, игры и коллекция этого сообщества.";
     public const string GroupUnknown =
-        "OyinQ пока не подключён к этой группе.\n\nАдминистратор OyinQ может добавить её через админ-панель.";
+        "OyinQ пока не подключён к этой группе.\n\nВладелец или администратор группы может отправить боту /admin в личном чате и создать клуб или кэмп.";
     public const string Privacy = "Как OyinQ хранит ваши данные:";
     public const string CommunityOnboarding =
         "🎲 OyinQ подключён к этой группе.\n\nДля игр и сборов используйте /oiynq.\n" +

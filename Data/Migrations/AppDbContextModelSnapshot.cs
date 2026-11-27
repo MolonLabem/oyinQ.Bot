@@ -1658,6 +1658,71 @@ namespace oyinQ.Bot.Data.Migrations
                     b.ToTable("TelegramMessageCleanups", (string)null);
                 });
 
+            modelBuilder.Entity("oyinQ.Bot.Data.Entities.WishTimeProposal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("BggId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("Cancelled")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("CommunityKey")
+                        .IsRequired()
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("GatheringId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("HostId")
+                        .HasColumnType("bigint");
+
+                    b.PrimitiveCollection<DateTimeOffset[]>("Slots")
+                        .IsRequired()
+                        .HasColumnType("timestamp with time zone[]");
+
+                    b.Property<string>("SnapshotJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("GatheringId");
+
+                    b.HasIndex("HostId");
+
+                    b.HasIndex("CommunityKey", "BggId", "CreatedAt");
+
+                    b.ToTable("WishTimeProposals");
+                });
+
+            modelBuilder.Entity("oyinQ.Bot.Data.Entities.WishTimeVote", b =>
+                {
+                    b.Property<Guid>("ProposalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("ParticipantId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Slot")
+                        .HasColumnType("integer");
+
+                    b.HasKey("ProposalId", "ParticipantId", "Slot");
+
+                    b.HasIndex("ParticipantId");
+
+                    b.ToTable("WishTimeVotes");
+                });
+
             modelBuilder.Entity("oyinQ.Bot.Data.Entities.Camp", b =>
                 {
                     b.HasOne("oyinQ.Bot.Data.Entities.Club", "SourceClub")
@@ -2071,6 +2136,42 @@ namespace oyinQ.Bot.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("oyinQ.Bot.Data.Entities.WishTimeProposal", b =>
+                {
+                    b.HasOne("oyinQ.Bot.Data.Entities.OyinQCommunity", null)
+                        .WithMany()
+                        .HasForeignKey("CommunityKey")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("oyinQ.Bot.Data.Entities.GameGathering", null)
+                        .WithMany()
+                        .HasForeignKey("GatheringId")
+                        .HasPrincipalKey("PublicId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("oyinQ.Bot.Data.Entities.Participant", null)
+                        .WithMany()
+                        .HasForeignKey("HostId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("oyinQ.Bot.Data.Entities.WishTimeVote", b =>
+                {
+                    b.HasOne("oyinQ.Bot.Data.Entities.Participant", null)
+                        .WithMany()
+                        .HasForeignKey("ParticipantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("oyinQ.Bot.Data.Entities.WishTimeProposal", null)
+                        .WithMany("Votes")
+                        .HasForeignKey("ProposalId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("oyinQ.Bot.Data.Entities.Camp", b =>
                 {
                     b.Navigation("BggImports");
@@ -2131,6 +2232,11 @@ namespace oyinQ.Bot.Data.Migrations
                     b.Navigation("GatheringParticipations");
 
                     b.Navigation("OrganizedGatherings");
+                });
+
+            modelBuilder.Entity("oyinQ.Bot.Data.Entities.WishTimeProposal", b =>
+                {
+                    b.Navigation("Votes");
                 });
 #pragma warning restore 612, 618
         }

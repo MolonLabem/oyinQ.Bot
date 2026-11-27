@@ -13,7 +13,8 @@ namespace oyinQ.Bot.Features.Gatherings;
 public sealed record CreateGatheringCommand(string CommunityKey, string GameSource, long BggId,
     IReadOnlyCollection<long> SelectedExpansionIds, DateTimeOffset StartsAt, int MinimumPlayers,
     int DesiredPlayers, int MaximumPlayers, string? Description, bool CanTeachRules, bool ConfirmScheduleConflict = false, bool AddToCollection = false, bool BringToCamp = false,
-    IReadOnlyCollection<long>? AddExpansionToCollectionIds = null, IReadOnlyCollection<long>? BringExpansionIds = null, Guid? OperationId = null, Guid? CopyFromPublicId = null);
+    IReadOnlyCollection<long>? AddExpansionToCollectionIds = null, IReadOnlyCollection<long>? BringExpansionIds = null, Guid? OperationId = null, Guid? CopyFromPublicId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? ProposalId = null);
 
 public sealed record UpdateGatheringCommand(DateTimeOffset StartsAt, int MinimumPlayers,
     int DesiredPlayers, int MaximumPlayers, string? Description, bool CanTeachRules,
@@ -48,7 +49,11 @@ public sealed class GatheringManagementService(
         if (command.AddToCollection && !external) throw new ArgumentException("Добавление при создании доступно для выбранной игры BGG.");
         if (command.BringToCamp && community.Mode != BotMode.Camp) throw new ArgumentException("Отметка кэмпа доступна только в кэмпе.");
         var selection = external ? await gameSelection.ExternalSelectionAsync(command.BggId, command.SelectedExpansionIds, cancellationToken) : default;
-        var snapshot = command.CopyFromPublicId is { } copyId
+        var proposalGame = command.ProposalId is { } proposalId
+            ? await WishTimeProposalService.ReadGameAsync(dbContext, community, participant.Id, proposalId, command, cancellationToken) : null;
+        var snapshot = proposalGame is not null
+            ? GatheringGameSnapshot.FromClubGame(proposalGame, command.SelectedExpansionIds, "demand")
+            : command.CopyFromPublicId is { } copyId
             ? await CopySnapshotAsync(copyId, community.Key, participant.Id, command.BggId, command.SelectedExpansionIds, cancellationToken)
             : command.GameSource == "demand"
                 ? await gameSelection.FromDemandAsync(community.Key, community.Mode, identity.TelegramUserId, command.BggId, command.SelectedExpansionIds, cancellationToken)
@@ -69,6 +74,11 @@ public sealed class GatheringManagementService(
         if (!authoritative.IsActive || authoritative.DeletedAt is not null || authoritative.Mode != community.Mode)
             throw new InvalidOperationException("Сообщество больше не принимает новые сборы.");
         community = authoritative.ToBotCommunity();
+        var proposal = command.ProposalId is { } linkedId
+            ? await WishTimeProposalService.RequireHostProposalAsync(dbContext, linkedId, community, participant.Id, command, cancellationToken)
+            : null;
+        if (proposal != null && (proposal.GatheringId != null || proposal.Cancelled))
+            throw new InvalidOperationException("Предложение уже закрыто.");
         // Camp -> participant is the same lock order used by registration/contribution mutations.
         var campId = community.Mode == BotMode.Camp ? await dbContext.Camps.Where(x => x.BotChatKey == community.Key).Select(x => (long?)x.Id).SingleAsync(cancellationToken) : null;
         if (campId is { } lockedCampId && dbContext.Database.IsRelational())
@@ -80,6 +90,7 @@ public sealed class GatheringManagementService(
         var gathering = GatheringRules.Create(community.Key, snapshot, participant.Id,
             command.StartsAt, command.MinimumPlayers, command.DesiredPlayers, command.MaximumPlayers,
             command.Description, command.CanTeachRules, now);
+        if (proposal != null) proposal.GatheringId = gathering.PublicId;
         gathering.CreationOperationId = command.OperationId;
         gathering.CreationRequestHash = command.OperationId is null ? null : requestHash;
         if (command.AddToCollection)

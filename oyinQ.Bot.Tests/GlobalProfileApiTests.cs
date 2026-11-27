@@ -145,6 +145,7 @@ public sealed class GlobalProfileApiTests
     private sealed class NoAdministration : IAdminAuthorizationService
     {
         public bool IsSuperAdmin(long telegramUserId) => false;
+        public Task<bool> CanInitializeChatAsync(long userId, long chatId, CancellationToken ct) => Task.FromResult(false);
         public Task<bool> CanOpenAdminPanelAsync(long telegramUserId, CancellationToken ct) => Task.FromResult(false);
         public Task<bool> CanAdministerCommunityAsync(long telegramUserId, string communityKey, CancellationToken ct) => Task.FromResult(false);
         public Task<bool> CanAdministerClubAsync(long telegramUserId, long clubId, CancellationToken ct) => Task.FromResult(false);

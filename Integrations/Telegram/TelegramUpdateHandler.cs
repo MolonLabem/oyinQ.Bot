@@ -274,7 +274,7 @@ public sealed class TelegramUpdateHandler(
         var community = await dbContext.OyinQCommunities.AsNoTracking()
             .SingleOrDefaultAsync(value => value.TelegramChatId == groupChatId
                 && value.DeletedAt == null, cancellationToken);
-        var isAdministrator = await adminAuthorization.CanOpenAdminPanelAsync(telegramUserId, cancellationToken);
+        var isAdministrator = community is null && await adminAuthorization.CanInitializeChatAsync(telegramUserId, groupChatId, cancellationToken);
         string? runtimeUsername = null;
         try
         {

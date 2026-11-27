@@ -14,12 +14,9 @@ public sealed class TelegramWebhookSetupService(
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         var botOptions = options.Value;
-        var webhookUrl =
-            $"{botOptions.PublicBaseUrl.TrimEnd('/')}/telegram/webhook/{Uri.EscapeDataString(botOptions.WebhookSecret)}";
-
         var configured = await TelegramStartupRetry.RunAsync(
             attemptToken => botClient.SetWebhook(
-                webhookUrl,
+                GetWebhookUrl(botOptions),
                 allowedUpdates: [UpdateType.Message, UpdateType.CallbackQuery,
                     UpdateType.MyChatMember, UpdateType.ChatMember],
                 dropPendingUpdates: false,
@@ -28,8 +25,11 @@ public sealed class TelegramWebhookSetupService(
             "webhook configuration", logger, cancellationToken);
 
         if (configured)
-            logger.LogInformation("Telegram webhook configured for {PublicBaseUrl}.", botOptions.PublicBaseUrl);
+            logger.LogInformation("Telegram webhook configured.");
     }
+
+    internal static string GetWebhookUrl(BotOptions options) =>
+        $"{options.PublicBaseUrl.TrimEnd('/')}/telegram/webhook/{Uri.EscapeDataString(options.WebhookSecret)}";
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

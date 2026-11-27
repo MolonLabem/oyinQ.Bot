@@ -18,6 +18,7 @@ export type GatheringDraft = {
   description: string;
   teach: boolean;
   copySourceId?: string;
+  proposal?: { id: string; availableTimes: string[] };
 };
 
 const fallback = new Map<string, GatheringDraft | undefined>();
@@ -42,6 +43,10 @@ export function readGatheringDraft(communityKey: string): GatheringDraft | undef
       || typeof value.starts !== "string" || typeof value.description !== "string"
       || ![value.teach, value.addToCollection, value.bringToCamp].every(item => typeof item === "boolean")
       || value.copySourceId !== undefined && typeof value.copySourceId !== "string"
+      || value.proposal !== undefined && (!value.proposal || typeof value.proposal.id !== "string"
+        || !value.chosen || value.source !== "demand" || !Array.isArray(value.proposal.availableTimes)
+        || !value.proposal.availableTimes.every((t: unknown) => typeof t === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(t))
+        || !value.proposal.availableTimes.includes(value.starts))
       || value.initialExpansionLookup !== undefined && !["complete", "incomplete", "failed"].includes(value.initialExpansionLookup?.status)
       || value.chosen && (!Number.isSafeInteger(value.chosen.bggId) || value.chosen.bggId <= 0
         || typeof value.chosen.name !== "string" || !Array.isArray(value.chosen.expansions))) return undefined;

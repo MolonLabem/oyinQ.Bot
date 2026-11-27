@@ -9,6 +9,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<BggRatingCacheEntry> BggRatingCache => Set<BggRatingCacheEntry>();
     public DbSet<CampBringRequest> CampBringRequests => Set<CampBringRequest>();
     public DbSet<CampBringRequester> CampBringRequesters => Set<CampBringRequester>();
+    public DbSet<WishTimeProposal> WishTimeProposals => Set<WishTimeProposal>();
+    public DbSet<WishTimeVote> WishTimeVotes => Set<WishTimeVote>();
     public DbSet<GameWish> GameWishes => Set<GameWish>();
     public DbSet<RecruitmentDigest> RecruitmentDigests => Set<RecruitmentDigest>();
     public DbSet<ReleaseAnnouncement> ReleaseAnnouncements => Set<ReleaseAnnouncement>();
@@ -71,6 +73,20 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             b.HasOne(x => x.Request).WithMany(x => x.Requesters).HasForeignKey(x => x.RequestId).OnDelete(DeleteBehavior.Cascade);
             b.HasOne(x => x.Participant).WithMany().HasForeignKey(x => x.ParticipantId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => new { x.ParticipantId, x.CreatedAt });
+        });
+        modelBuilder.Entity<WishTimeProposal>(b =>
+        {
+            b.HasIndex(x => new { x.CommunityKey, x.BggId, x.CreatedAt });
+            b.Property(x => x.SnapshotJson).HasColumnType("jsonb");
+            b.HasOne<OyinQCommunity>().WithMany().HasForeignKey(x => x.CommunityKey);
+            b.HasOne<Participant>().WithMany().HasForeignKey(x => x.HostId);
+            b.HasOne<GameGathering>().WithMany().HasForeignKey(x => x.GatheringId).HasPrincipalKey(x => x.PublicId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<WishTimeVote>(b =>
+        {
+            b.HasKey(x => new { x.ProposalId, x.ParticipantId, x.Slot });
+            b.HasOne<WishTimeProposal>().WithMany(x => x.Votes).HasForeignKey(x => x.ProposalId);
+            b.HasOne<Participant>().WithMany().HasForeignKey(x => x.ParticipantId);
         });
         modelBuilder.Entity<GameWish>(b =>
         {

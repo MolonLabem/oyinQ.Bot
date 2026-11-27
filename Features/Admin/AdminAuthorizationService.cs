@@ -39,6 +39,7 @@ public interface ITelegramChatAdministratorVerifier
 public interface IAdminAuthorizationService
 {
     bool IsSuperAdmin(long telegramUserId);
+    Task<bool> CanInitializeChatAsync(long telegramUserId, long chatId, CancellationToken cancellationToken);
     Task<bool> CanOpenAdminPanelAsync(long telegramUserId, CancellationToken cancellationToken);
     Task<bool> CanAdministerCommunityAsync(long telegramUserId, string communityKey,
         CancellationToken cancellationToken);
@@ -68,6 +69,11 @@ public sealed class AdminAuthorizationService(
 {
     public bool IsSuperAdmin(long telegramUserId) =>
         telegramUserId > 0 && options.Value.SuperAdminTelegramUserIds.Contains(telegramUserId);
+
+    public async Task<bool> CanInitializeChatAsync(long telegramUserId, long chatId, CancellationToken cancellationToken) =>
+        await dbContext.KnownTelegramChats.AnyAsync(chat => chat.TelegramChatId == chatId && chat.IsBotPresent
+            && !dbContext.OyinQCommunities.Any(c => c.TelegramChatId == chatId && c.DeletedAt == null), cancellationToken)
+        && (IsSuperAdmin(telegramUserId) || await telegramVerifier.IsAdministratorAsync(chatId, telegramUserId, cancellationToken));
 
     public async Task<bool> CanOpenAdminPanelAsync(long telegramUserId, CancellationToken cancellationToken)
     {

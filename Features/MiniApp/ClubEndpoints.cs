@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using oyinQ.Bot.Common.Options;
 using oyinQ.Bot.Features.Admin;
 using oyinQ.Bot.Features.Collections;
+using oyinQ.Bot.Features.Communities;
 using oyinQ.Bot.Integrations.BoardGameGeek;
 
 namespace oyinQ.Bot.Features.MiniApp;
@@ -11,6 +12,8 @@ internal sealed record ReplaceClubCollectionRequest(long ExpectedRevision, ClubC
 internal sealed record AddClubGameRequest(long ExpectedRevision, string BggInput,
     IReadOnlyCollection<long>? ExpansionBggIds);
 internal sealed record QueueClubBggImportRequest(string BggInput);
+internal sealed record ImportClubProfileRequest(Guid ProfileId, long ExpectedRevision);
+internal sealed record FindClubProfileRequest(string Query);
 
 internal static class ClubEndpoints
 {
@@ -25,8 +28,29 @@ internal static class ClubEndpoints
         clubs.MapPost("/{clubId:long}/metadata-refresh", QueueMetadataRefreshAsync);
         clubs.MapGet("/{clubId:long}/metadata-refresh/{publicId:guid}", GetMetadataRefreshAsync);
         clubs.MapPost("/{clubId:long}/bgg-imports", QueueBggImportAsync);
+        clubs.MapPost("/{clubId:long}/profile-imports/members/search", FindProfilesAsync);
+        clubs.MapPost("/{clubId:long}/profile-imports", ImportProfileAsync);
         clubs.MapGet("/{clubId:long}/bgg-imports/{publicId:guid}", GetBggImportAsync);
         return group;
+    }
+
+    private static async Task<IResult> FindProfilesAsync(HttpRequest request, long clubId, FindClubProfileRequest body,
+        TelegramMiniAppAuthenticator authenticator, IAdminAuthorizationService authorization, ClubCollectionService service,
+        ICommunityMembershipVerifier membership, CancellationToken ct)
+    {
+        request.HttpContext.Response.Headers.CacheControl = "no-store";
+        if (await AdminAsync(request, clubId, authenticator, authorization, ct) is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        try { return Results.Ok(await service.FindProfilesAsync(clubId, body.Query, membership, ct)); }
+        catch (Exception ex) { return MiniAppEndpointSupport.FromException(ex); }
+    }
+
+    private static async Task<IResult> ImportProfileAsync(HttpRequest request, long clubId, ImportClubProfileRequest body,
+        TelegramMiniAppAuthenticator authenticator, IAdminAuthorizationService authorization, ClubCollectionService service,
+        ICommunityMembershipVerifier membership, TimeProvider clock, CancellationToken ct)
+    {
+        if (await AdminAsync(request, clubId, authenticator, authorization, ct) is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        try { return Results.Ok(await service.ImportProfileAsync(clubId, body.ProfileId, body.ExpectedRevision, membership, clock.GetUtcNow(), ct)); }
+        catch (Exception ex) { return MiniAppEndpointSupport.FromException(ex); }
     }
 
     private static async Task<TelegramMiniAppIdentity?> AdminAsync(HttpRequest request, long clubId,

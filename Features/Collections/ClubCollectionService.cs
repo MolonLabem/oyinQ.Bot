@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using oyinQ.Bot.Data;
 using oyinQ.Bot.Data.Entities;
+using oyinQ.Bot.Integrations.BoardGameGeek;
 
 namespace oyinQ.Bot.Features.Collections;
 
@@ -15,7 +16,7 @@ public sealed class ClubCollectionConflictException(long currentRevision)
     public long CurrentRevision { get; } = currentRevision;
 }
 
-public sealed class ClubCollectionService(AppDbContext dbContext)
+public sealed partial class ClubCollectionService(AppDbContext dbContext)
 {
     public async Task<ClubCollectionState> GetAsync(long clubId, CancellationToken cancellationToken)
     {
@@ -120,6 +121,43 @@ public sealed class ClubCollectionService(AppDbContext dbContext)
 
 public static class ClubCollectionEditor
 {
+    public static ClubBggImportMergeResult Merge(ClubCollectionDocument current,
+        IEnumerable<CampBggImportDraftItem> items, bool refreshMetadata)
+    {
+        var games = current.Games.ToDictionary(game => game.BggId);
+        var imported = items.DistinctBy(item => (item.BggId, item.ItemType)).ToArray();
+        foreach (var item in imported.Where(item => item.ItemType == CollectionItemType.BaseGame))
+        {
+            var game = item.Snapshot.ToCollectionGame(item.BggId);
+            if (!games.TryAdd(item.BggId, game) && refreshMetadata)
+                games[item.BggId] = game with { Expansions = games[item.BggId].Expansions };
+        }
+        var links = new List<(long Parent, ClubCollectionExpansion Expansion)>();
+        var orphans = 0;
+        foreach (var item in imported.Where(item => item.ItemType == CollectionItemType.Expansion))
+        {
+            var parents = item.ParentBggIds ?? item.Snapshot.ParentBggIds ?? (item.ParentBggId is { } parent ? [parent] : []);
+            var included = parents.Distinct().Where(games.ContainsKey).ToArray();
+            if (included.Length == 0) orphans++;
+            var expansion = item.Snapshot.ToExpansion(item.BggId);
+            links.AddRange(included.Select(id => (id, expansion)));
+        }
+        var addedExpansions = 0;
+        foreach (var group in links.GroupBy(link => link.Parent))
+        {
+            var game = games[group.Key];
+            var existing = game.Expansions.Select(expansion => expansion.BggId).ToHashSet();
+            var incoming = group.Select(link => link.Expansion).ToArray();
+            var additions = incoming.Where(expansion => !existing.Contains(expansion.BggId)).ToArray();
+            addedExpansions += additions.Length;
+            var merged = refreshMetadata ? BggGameMapper.MergeEnrichedExpansions(game.Expansions, incoming)
+                : game.Expansions.Concat(additions);
+            games[group.Key] = game with { Expansions = merged.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToArray() };
+        }
+        return new(new(ClubCollectionDocument.CurrentVersion, games.Values.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToArray()),
+            games.Count - current.Games.Count, addedExpansions, orphans);
+    }
+
     public static ClubCollectionDocument AddOrReplace(ClubCollectionDocument document, ClubCollectionGame game) =>
         new(
             ClubCollectionDocument.CurrentVersion,

@@ -3,7 +3,7 @@ import { campStatusLabel } from "../../app/format";
 import type { CommunityPickerItem } from "../../components/CommunityPicker";
 
 export const adminCommunityStorageKey = "oyinq-admin-community";
-export type AdminSection = "community" | "settings" | "release" | "gatherings" | "administrators" | "export" | "collection" | "participants";
+export type AdminSection = "community" | "settings" | "release" | "gatherings" | "administrators" | "export" | "collection" | "collectionImport" | "participants" | "firstGathering";
 export type AdminCommunityOption = CommunityPickerItem & { id: string; communityKey: string; mode: CommunityMode; label: string; club?: AdminClub; camp?: AdminCamp };
 
 export function adminCommunityOptions(overview: AdminOverview): AdminCommunityOption[] {

@@ -25,6 +25,8 @@ import { campStatusLabel, currentLocalMinute, formatInstant, formatLocalDateTime
 import { postingTopicTitle, selectablePostingTopics, shouldShowPostingTopic } from "./postingTopicState";
 import { campDateValidation, cancellationConfirmation, canCancelCamp, canDeleteCommunity, deletionConfirmation, type CommunityKind } from "./communityLifecycleState";
 import { campStatusTone } from "../../app/semanticTones";
+import { BackButtonScope, useBackButton } from "../../hooks/useBackButton";
+import { CampFirstGathering, ClubFirstGathering, campFirstGatheringStep, useFirstCampRegistration } from "./FirstGathering";
 
 type CommunityCreated = {
   id: number;
@@ -36,36 +38,54 @@ export function AdminPage({ bggAvailable, isSuperAdmin }: { bggAvailable: boolea
   const state = useAsync(() => api<AdminOverview>("/admin/overview"), []);
   const [section, setSection] = useState<Section>(() => new URLSearchParams(location.search).get("adminSection") === "participants" ? "participants" : "community");
   const [selection, setSelection] = useState(() => new URLSearchParams(location.search).get("adminCommunity") ?? localStorage.getItem(adminCommunityStorageKey) ?? "");
+  const [created, setCreated] = useState<{ mode: Community["mode"]; id: number }>();
   const [linkedCommunity] = useState(() => new URLSearchParams(location.search).get("adminCommunity"));
   const options = useMemo(() => state.data ? adminCommunityOptions(state.data) : [], [state.data]);
   const missingLinkedCamp = Boolean(linkedCommunity && selection === linkedCommunity && section === "participants"
     && state.data && !options.some(item => item.communityKey === linkedCommunity && item.camp));
-  const selected = missingLinkedCamp ? undefined : resolveAdminCommunity(options, selection);
+  const selected = created ? options.find(item => item.mode === created.mode && (item.club?.id ?? item.camp?.id) === created.id)
+    : missingLinkedCamp ? undefined : resolveAdminCommunity(options, selection);
   useEffect(() => {
     if (!state.data || state.loading || state.error || missingLinkedCamp) return;
+    if (created && !selected) return;
     setSelection(selected?.id ?? "");
     if (selected) localStorage.setItem(adminCommunityStorageKey, selected.id);
     else localStorage.removeItem(adminCommunityStorageKey);
-  }, [selected?.id, state.data, state.loading, state.error, missingLinkedCamp]);
+    if (created) setCreated(undefined);
+  }, [created, selected?.id, state.data, state.loading, state.error, missingLinkedCamp]);
   const currentSection = adminSectionForCommunity(section, selected);
   const switchCommunity = (key: string) => {
     const next = options.find(item => item.id === key);
     if (!next || next.id === selected?.id) return;
+    setCreated(undefined);
     setSelection(next.id);
-    setSection(adminSectionForCommunity(currentSection, next));
+    setSection(currentSection === "firstGathering" || currentSection === "collectionImport" ? "community" : adminSectionForCommunity(currentSection, next));
     state.reload();
   };
   const back = () => setSection("community");
-  const nested = ["collection", "administrators", "participants", "settings"].includes(currentSection);
+  const firstGathering = currentSection === "firstGathering";
+  const collectionImport = currentSection === "collectionImport";
+  const backFromFirstGathering = () => { back(); void state.reload(); };
+  useBackButton(firstGathering || collectionImport, backFromFirstGathering);
+  const nested = firstGathering || collectionImport || ["collection", "administrators", "participants", "settings"].includes(currentSection);
   useEffect(() => {
     // These screens own their inner navigation (including global announcement
     // drafts, which stay mounted when only the admin context changes).
-    if (["community", "gatherings", "release"].includes(currentSection)) return;
+    if (["community", "gatherings", "release", "firstGathering", "collectionImport"].includes(currentSection)) return;
     return telegram.back(nested, back);
   }, [nested, selected?.id, currentSection, state.loading]);
   const club = selected?.club;
   const camp = selected?.camp;
   const gatheringCommunity = adminGatheringCommunity(selected);
+  const firstCampRegistration = useFirstCampRegistration(camp, currentSection === "community" || firstGathering);
+  const openFirstGathering = () => {
+    if (camp) void firstCampRegistration.reload();
+    setSection("firstGathering");
+  };
+  function communityCreated(mode: Community["mode"], id?: number) {
+    if (id) setCreated({ mode, id });
+    void state.reload();
+  }
   const tabs: Tab[] = [
     { id: "community", label: "Сообщество", icon: "communities" },
     { id: "gatherings", label: "Сборы", icon: "gatherings" },
@@ -82,16 +102,27 @@ export function AdminPage({ bggAvailable, isSuperAdmin }: { bggAvailable: boolea
       <div className="admin-main" key={currentSection === "release" ? "announcements" : `${selected?.id ?? "none"}:${currentSection}`}>
         {currentSection === "release" && isSuperAdmin ? <AnnouncementsPage /> : state.loading ? <Loading />
           : state.error ? <ErrorState message={state.error} retry={state.reload} />
+          : created && !selected ? <Page title="Сообщества">
+            <ErrorState message="Созданное сообщество пока недоступно в управлении." retry={state.reload} />
+            {options.length > 0 && <button type="button" onClick={() => setCreated(undefined)}>К другим сообществам</button>}
+          </Page>
           : missingLinkedCamp ? <ErrorState message="Кэмп из ссылки недоступен или у вас нет доступа к его участникам." />
+          : firstGathering && gatheringCommunity ? <BackButtonScope>
+            {camp ? <CampFirstGathering community={gatheringCommunity} bggAvailable={bggAvailable} registration={firstCampRegistration} back={backFromFirstGathering} />
+              : <ClubFirstGathering community={gatheringCommunity} bggAvailable={bggAvailable} back={backFromFirstGathering} />}
+          </BackButtonScope>
           : currentSection === "settings" && club ? <EditClub club={club} overview={state.data} done={() => { back(); state.reload(); }} />
           : currentSection === "settings" && camp ? <EditCamp camp={camp} overview={state.data} done={() => { back(); state.reload(); }} />
-          : currentSection === "collection" && club ? <ClubCollection clubId={club.id} bggAvailable={bggAvailable} back={back} />
+          : (currentSection === "collection" || collectionImport) && club ? <BackButtonScope>
+            <ClubCollection clubId={club.id} bggAvailable={bggAvailable} back={collectionImport ? backFromFirstGathering : back} initiallyOpenImport={collectionImport || undefined} />
+          </BackButtonScope>
           : currentSection === "participants" && camp ? <CampParticipants campId={camp.id} campName={camp.name} back={back} />
           : currentSection === "administrators" && selected
             ? <Administrators communityKey={selected.communityKey} communityName={selected.name} back={back} />
           : currentSection === "gatherings" ? <GatheringOperationsPage community={gatheringCommunity} />
           : currentSection === "export" ? <Export isSuperAdmin={isSuperAdmin} community={selected} />
           : <Communities state={state} selected={selected} isSuperAdmin={isSuperAdmin}
+              created={communityCreated} openFirstGathering={openFirstGathering} firstCampRegistration={firstCampRegistration} importCollection={() => setSection("collectionImport")}
               settings={() => setSection("settings")} manage={() => setSection("collection")} manageAdmins={() => setSection("administrators")}
               manageParticipants={() => setSection("participants")} />}
       </div>
@@ -111,10 +142,14 @@ function GatheringOperationsPage({ community }: { community?: Community }) {
   </Page>;
 }
 
-function Communities({ manage, manageAdmins, manageParticipants, settings, state, selected, isSuperAdmin }: {
+function Communities({ manage, manageAdmins, manageParticipants, settings, state, selected, isSuperAdmin, created, openFirstGathering, firstCampRegistration, importCollection }: {
   manage: () => void; manageAdmins: () => void; settings: () => void;
   manageParticipants: () => void; state: ReturnType<typeof useAsync<AdminOverview>>;
   selected?: AdminCommunityOption; isSuperAdmin: boolean;
+  created: (mode: Community["mode"], id?: number) => void;
+  openFirstGathering: () => void;
+  importCollection: () => void;
+  firstCampRegistration: ReturnType<typeof useFirstCampRegistration>;
 }) {
   const view = selected?.mode === "Camp" ? "camps" : "clubs";
   const [create, setCreate] = useState<"club" | "camp">();
@@ -161,10 +196,10 @@ function Communities({ manage, manageAdmins, manageParticipants, settings, state
     return (
       <CreateClub
         knownChat={createChat}
-        done={() => {
+        done={result => {
           setCreate(undefined);
           setCreateChat(undefined);
-          state.reload();
+          if (result) created("Club", result.id);
         }}
       />
     );
@@ -173,10 +208,10 @@ function Communities({ manage, manageAdmins, manageParticipants, settings, state
       <CreateCamp
         overview={state.data}
         knownChat={createChat}
-        done={() => {
+        done={result => {
           setCreate(undefined);
           setCreateChat(undefined);
-          state.reload();
+          if (result) created("Camp", result.id);
         }}
       />
     );
@@ -196,7 +231,7 @@ function Communities({ manage, manageAdmins, manageParticipants, settings, state
         <ErrorState message={state.error} retry={state.reload} />
       ) : (
         <>
-          {locked.length > 0 && <details className="admin-discovery"><summary>Другие Telegram-группы ({locked.length})</summary>{locked.map((item) => (
+          {locked.length > 0 && <details className="admin-discovery" open={!selected || undefined}><summary>Другие Telegram-группы ({locked.length})</summary>{locked.map((item) => (
             <Card key={`${item.telegramChatId}-${view}`}>
               <h3>{item.name}</h3>
               {item.communityKey ? (
@@ -206,8 +241,8 @@ function Communities({ manage, manageAdmins, manageParticipants, settings, state
                 </>
               ) : (
                 <>
-                  <Notice>Эту группу можно настроить в OyinQ, не вступая в неё.</Notice>
-                  {isSuperAdmin && <div className="row">
+                  <p className="muted">Выберите, как группа будет использовать OyinQ.</p>
+                  {(item.canInitialize || isSuperAdmin) && <div className="row">
                     <button className="primary" onClick={() => { setCreateChat(item); setCreate("club"); }}>Создать клуб</button>
                     <button onClick={() => { setCreateChat(item); setCreate("camp"); }}>Создать кэмп</button>
                   </div>}
@@ -230,6 +265,13 @@ function Communities({ manage, manageAdmins, manageParticipants, settings, state
                       </div>
                       <Badge tone={club.isActive ? "success" : "neutral"}>{club.isActive ? "Активен" : "Архив"}</Badge>
                     </div>
+                    {club.isActive && !club.isBotUnavailable && club.gatherings === 0 && <section>
+                      <h2>Первый сбор</h2>
+                      <div className="admin-card-actions">
+                        <button className="primary" type="button" onClick={openFirstGathering}>Создать первый сбор</button>
+                        {club.gameCount === 0 && club.canEditCollection && <button type="button" onClick={importCollection}>Импортировать коллекцию</button>}
+                      </div>
+                    </section>}
                     <div className="admin-card-actions">
                       <button onClick={manage}>Коллекция</button>
                       <button onClick={settings}>Настройки</button>
@@ -254,7 +296,9 @@ function Communities({ manage, manageAdmins, manageParticipants, settings, state
             <Empty>Доступных кэмпов пока нет.</Empty>
           ) : (
             <div className="admin-entity-grid">
-              {camps.map((camp) => (
+              {camps.map((camp) => {
+                const first = campFirstGatheringStep(camp);
+                return (
                 <Card key={camp.id}>
                   <div className="row">
                     <div>
@@ -269,11 +313,24 @@ function Communities({ manage, manageAdmins, manageParticipants, settings, state
                     </div>
                     <Badge tone={campStatusTone(camp.status)}>{campStatusLabel(camp.status)}</Badge>
                   </div>
+                  {first && <section>
+                    <h2>Первый сбор</h2>
+                    {first === "dates" ? <button className="primary" type="button" onClick={settings}>Указать даты кэмпа</button>
+                      : first === "activate" ? <>
+                        <p className="muted">Активируйте кэмп, чтобы открыть регистрацию участников.</p>
+                        <button className="primary" type="button" disabled={Boolean(mutationKey)} onClick={() => updateCamp(camp.id, "Active")}>{mutationKey === `camp-${camp.id}` ? "Активируем…" : "Активировать"}</button>
+                      </> : firstCampRegistration.loading ? <p role="status" className="muted">Проверяем регистрацию…</p>
+                      : firstCampRegistration.forbidden ? <p className="muted">Вступите в Telegram-группу кэмпа, чтобы зарегистрироваться и создать сбор.</p>
+                      : firstCampRegistration.error ? <><p role="alert">{firstCampRegistration.error}</p><button type="button" onClick={firstCampRegistration.reload}>Проверить регистрацию</button></>
+                      : firstCampRegistration.state?.campStatus === "Active" && <button type="button" className="primary" onClick={openFirstGathering}>
+                        {firstCampRegistration.state.registration?.registered ? "Создать первый сбор" : "Пройти регистрацию"}
+                      </button>}
+                  </section>}
                   <div className="admin-card-actions">
                     <button onClick={manageParticipants}>Участники</button>
                     <button onClick={settings}>Настройки</button>
                     <button onClick={manageAdmins}>Администраторы</button>
-                    {camp.status === "Draft" && <button disabled={Boolean(mutationKey)} className="primary" onClick={() => updateCamp(camp.id, "Active")}>{mutationKey === `camp-${camp.id}` ? "Активируем…" : "Активировать"}</button>}
+                    {camp.status === "Draft" && !first && <button disabled={Boolean(mutationKey)} className="primary" onClick={() => updateCamp(camp.id, "Active")}>{mutationKey === `camp-${camp.id}` ? "Активируем…" : "Активировать"}</button>}
                   </div>
                   {(canCancelCamp(camp.status) || canDeleteCommunity(isSuperAdmin)) && <details className="danger-actions">
                     <summary>Опасные действия</summary>
@@ -289,7 +346,8 @@ function Communities({ manage, manageAdmins, manageParticipants, settings, state
                     <p>Часовой пояс: {camp.timeZoneId}</p>
                   </details>
                 </Card>
-              ))}
+                );
+              })}
             </div>
           )}
         </>
@@ -556,7 +614,7 @@ async function changeCamp(api: typeof import("../../api/client").api, id: number
   reload();
 }
 
-function CreateClub({ knownChat, done }: { knownChat?: LockedAdminCommunity; done: () => void }) {
+function CreateClub({ knownChat, done }: { knownChat?: LockedAdminCommunity; done: (result?: CommunityCreated) => void }) {
   const api = useScreenRequest();
   const [name, setName] = useState(knownChat?.name ?? "");
   const [zone, setZone] = useState(Intl.DateTimeFormat().resolvedOptions().timeZone);
@@ -596,7 +654,7 @@ function CreateClub({ knownChat, done }: { knownChat?: LockedAdminCommunity; don
         telegram.warning();
         window.alert(result.warning);
       }
-      done();
+      done(result);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -604,7 +662,7 @@ function CreateClub({ knownChat, done }: { knownChat?: LockedAdminCommunity; don
     }
   }
   return (
-    <Page title="Новый клуб" actions={<BackButton onClick={done} />}>
+    <Page title="Новый клуб" actions={<BackButton onClick={() => done()} />}>
       <Card>
         {!selection && !knownChat ? (
           <>
@@ -647,7 +705,7 @@ function CreateClub({ knownChat, done }: { knownChat?: LockedAdminCommunity; don
   );
 }
 
-function CreateCamp({ overview, knownChat, done }: { overview?: AdminOverview; knownChat?: LockedAdminCommunity; done: () => void }) {
+function CreateCamp({ overview, knownChat, done }: { overview?: AdminOverview; knownChat?: LockedAdminCommunity; done: (result?: CommunityCreated) => void }) {
   const api = useScreenRequest();
   const form = useRef<HTMLFormElement>(null);
   const [configuration, setConfiguration] = useState(emptyCampConfiguration);
@@ -711,14 +769,14 @@ function CreateCamp({ overview, knownChat, done }: { overview?: AdminOverview; k
         telegram.warning();
         window.alert(result.warning);
       }
-      done();
+      done(result);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
   }
-  return <div className="camp-admin-screen"><Page title="Новый кэмп" subtitle="Настройте событие, затем откройте регистрацию" actions={<BackButton onClick={done} />}>
+  return <div className="camp-admin-screen"><Page title="Новый кэмп" subtitle="Настройте событие, затем откройте регистрацию" actions={<BackButton onClick={() => done()} />}>
     <FormSection title="Telegram-группа" hint="Регистрация и сборы будут доступны участникам выбранной группы.">
       {selection || knownChat ? <><p><strong>{knownChat?.name ?? selection?.result?.chat?.title ?? "Группа выбрана"}</strong></p>{!knownChat && <button disabled={busy} type="button" onClick={choose}>Выбрать другую группу</button>}</>
         : <button type="button" className="primary" disabled={busy} onClick={choose}>{busy ? "Ожидаем Telegram…" : "Выбрать группу"}</button>}

@@ -1,0 +1,326 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-27T05:31:14Z",
+  "title": "OyinQ Design System",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Action blue",
+        "canonical": "#2878c8",
+        "tonalRamp": [
+          "oklch(15% 0.066 252.1)",
+          "oklch(26% 0.106 252.1)",
+          "oklch(38% 0.135 252.1)",
+          "oklch(49% 0.145 252.1)",
+          "oklch(61% 0.137 252.1)",
+          "oklch(72% 0.112 252.1)",
+          "oklch(84% 0.070 252.1)",
+          "oklch(95% 0.023 252.1)"
+        ]
+      },
+      "button-text": {
+        "role": "neutral",
+        "displayName": "Action text",
+        "canonical": "#fff",
+        "tonalRamp": [
+          "oklch(15% 0.000 0.0)",
+          "oklch(26% 0.000 0.0)",
+          "oklch(38% 0.000 0.0)",
+          "oklch(49% 0.000 0.0)",
+          "oklch(61% 0.000 0.0)",
+          "oklch(72% 0.000 0.0)",
+          "oklch(84% 0.000 0.0)",
+          "oklch(95% 0.000 0.0)"
+        ]
+      },
+      "bg": {
+        "role": "neutral",
+        "displayName": "Page background",
+        "canonical": "#f4f6f8",
+        "tonalRamp": [
+          "oklch(15% 0.002 247.9)",
+          "oklch(26% 0.002 247.9)",
+          "oklch(38% 0.003 247.9)",
+          "oklch(49% 0.003 247.9)",
+          "oklch(61% 0.003 247.9)",
+          "oklch(72% 0.003 247.9)",
+          "oklch(84% 0.002 247.9)",
+          "oklch(95% 0.001 247.9)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Surface",
+        "canonical": "#fff",
+        "tonalRamp": [
+          "oklch(15% 0.000 0.0)",
+          "oklch(26% 0.000 0.0)",
+          "oklch(38% 0.000 0.0)",
+          "oklch(49% 0.000 0.0)",
+          "oklch(61% 0.000 0.0)",
+          "oklch(72% 0.000 0.0)",
+          "oklch(84% 0.000 0.0)",
+          "oklch(95% 0.000 0.0)"
+        ]
+      },
+      "text": {
+        "role": "neutral",
+        "displayName": "Primary text",
+        "canonical": "#17202a",
+        "tonalRamp": [
+          "oklch(15% 0.011 251.4)",
+          "oklch(26% 0.017 251.4)",
+          "oklch(38% 0.022 251.4)",
+          "oklch(49% 0.023 251.4)",
+          "oklch(61% 0.022 251.4)",
+          "oklch(72% 0.018 251.4)",
+          "oklch(84% 0.011 251.4)",
+          "oklch(95% 0.004 251.4)"
+        ]
+      },
+      "success": {
+        "role": "secondary",
+        "displayName": "Confirmation green",
+        "canonical": "#287a50",
+        "tonalRamp": [
+          "oklch(15% 0.047 157.1)",
+          "oklch(26% 0.075 157.1)",
+          "oklch(38% 0.096 157.1)",
+          "oklch(49% 0.103 157.1)",
+          "oklch(61% 0.097 157.1)",
+          "oklch(72% 0.080 157.1)",
+          "oklch(84% 0.050 157.1)",
+          "oklch(95% 0.016 157.1)"
+        ]
+      },
+      "attention": {
+        "role": "secondary",
+        "displayName": "Attention ochre",
+        "canonical": "#8a6500",
+        "tonalRamp": [
+          "oklch(15% 0.049 83.3)",
+          "oklch(26% 0.079 83.3)",
+          "oklch(38% 0.101 83.3)",
+          "oklch(49% 0.109 83.3)",
+          "oklch(61% 0.103 83.3)",
+          "oklch(72% 0.084 83.3)",
+          "oklch(84% 0.053 83.3)",
+          "oklch(95% 0.017 83.3)"
+        ]
+      },
+      "danger": {
+        "role": "secondary",
+        "displayName": "Destructive red",
+        "canonical": "#c63e3e",
+        "tonalRamp": [
+          "oklch(15% 0.078 24.6)",
+          "oklch(26% 0.126 24.6)",
+          "oklch(38% 0.161 24.6)",
+          "oklch(49% 0.173 24.6)",
+          "oklch(61% 0.163 24.6)",
+          "oklch(72% 0.133 24.6)",
+          "oklch(84% 0.083 24.6)",
+          "oklch(95% 0.027 24.6)"
+        ]
+      },
+      "interest": {
+        "role": "secondary",
+        "displayName": "Wishlist violet",
+        "canonical": "#6d50aa",
+        "tonalRamp": [
+          "oklch(15% 0.063 295.9)",
+          "oklch(26% 0.101 295.9)",
+          "oklch(38% 0.129 295.9)",
+          "oklch(49% 0.139 295.9)",
+          "oklch(61% 0.131 295.9)",
+          "oklch(72% 0.107 295.9)",
+          "oklch(84% 0.067 295.9)",
+          "oklch(95% 0.022 295.9)"
+        ]
+      },
+      "club": {
+        "role": "secondary",
+        "displayName": "Club blue",
+        "canonical": "#3f82c5",
+        "tonalRamp": [
+          "oklch(15% 0.056 250.7)",
+          "oklch(26% 0.090 250.7)",
+          "oklch(38% 0.115 250.7)",
+          "oklch(49% 0.123 250.7)",
+          "oklch(61% 0.116 250.7)",
+          "oklch(72% 0.095 250.7)",
+          "oklch(84% 0.059 250.7)",
+          "oklch(95% 0.019 250.7)"
+        ]
+      },
+      "camp": {
+        "role": "secondary",
+        "displayName": "Camp terracotta",
+        "canonical": "#b45f43",
+        "tonalRamp": [
+          "oklch(15% 0.053 38.9)",
+          "oklch(26% 0.086 38.9)",
+          "oklch(38% 0.109 38.9)",
+          "oklch(49% 0.118 38.9)",
+          "oklch(61% 0.111 38.9)",
+          "oklch(72% 0.091 38.9)",
+          "oklch(84% 0.057 38.9)",
+          "oklch(95% 0.018 38.9)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "page": {
+        "displayName": "Page heading",
+        "purpose": "Names the current task or screen."
+      },
+      "title": {
+        "displayName": "Game title",
+        "purpose": "Wraps beside the difficulty badge on a game card."
+      },
+      "label": {
+        "displayName": "Compact label",
+        "purpose": "Short navigation labels and status badges."
+      }
+    },
+    "shadows": [
+      {
+        "name": "elevation-card",
+        "value": "0 4px 16px rgba(24, 40, 58, .05)",
+        "purpose": "Light-theme elevation for a base card."
+      },
+      {
+        "name": "elevation-floating",
+        "value": "0 8px 28px rgba(24, 40, 58, .12)",
+        "purpose": "Detached panels in the light theme."
+      },
+      {
+        "name": "elevation-pressed",
+        "value": "0 2px 8px rgba(24, 40, 58, .09)",
+        "purpose": "Light-theme pressed feedback on standard controls."
+      }
+    ],
+    "motion": [
+      {
+        "name": "control-feedback",
+        "value": "transform .14s ease, background-color .14s ease, border-color .14s ease, box-shadow .14s ease",
+        "purpose": "Pointer or keyboard pressed state. Reduced-motion overrides transitions."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact page padding (max)",
+        "value": "520px"
+      },
+      {
+        "name": "wide roster columns (min)",
+        "value": "760px"
+      },
+      {
+        "name": "desktop page and form padding (min)",
+        "value": "900px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary action",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Publish the gathering after its details are set.",
+      "html": "<button type=\"button\" class=\"ds-btn\">Создать сбор</button>",
+      "css": ".ds-btn { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif; box-sizing: border-box; min-height: var(--control-height, 46px); border: 1px solid var(--separator, color-mix(in srgb, #17202a 18%, transparent)); border-radius: var(--radius-control, 12px); padding: 10px 16px; color: var(--text, #17202a); background: var(--surface, #fff); cursor: pointer; font-size: 1rem; font-weight: 620; overflow-wrap: anywhere; transition: transform .14s ease, background-color .14s ease, border-color .14s ease, box-shadow .14s ease; } .ds-btn:active:not(:disabled) { transform: translateY(1px); box-shadow: var(--elevation-pressed, 0 2px 8px rgba(24,40,58,.09)); } .ds-btn:focus-visible { outline: 3px solid var(--color-focus, color-mix(in srgb, #2878c8 72%, #17202a)); outline-offset: 2px; } .ds-btn:disabled { opacity: .55; cursor: default; } @media (prefers-reduced-motion: reduce) { .ds-btn { transition: none; } } .ds-btn { background: var(--color-action-fill, #2878c8); border-color: var(--color-action-fill, #2878c8); color: var(--button-text, #fff); } .ds-btn:active:not(:disabled) { background: color-mix(in srgb, var(--color-action-fill, #2878c8) 88%, black); box-shadow: none; }"
+    },
+    {
+      "name": "Secondary action",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Search or take a secondary form action.",
+      "html": "<button type=\"button\" class=\"ds-btn\">Найти участника</button>",
+      "css": ".ds-btn { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif; box-sizing: border-box; min-height: var(--control-height, 46px); border: 1px solid var(--separator, color-mix(in srgb, #17202a 18%, transparent)); border-radius: var(--radius-control, 12px); padding: 10px 16px; color: var(--text, #17202a); background: var(--surface, #fff); cursor: pointer; font-size: 1rem; font-weight: 620; overflow-wrap: anywhere; transition: transform .14s ease, background-color .14s ease, border-color .14s ease, box-shadow .14s ease; } .ds-btn:active:not(:disabled) { transform: translateY(1px); box-shadow: var(--elevation-pressed, 0 2px 8px rgba(24,40,58,.09)); } .ds-btn:focus-visible { outline: 3px solid var(--color-focus, color-mix(in srgb, #2878c8 72%, #17202a)); outline-offset: 2px; } .ds-btn:disabled { opacity: .55; cursor: default; } @media (prefers-reduced-motion: reduce) { .ds-btn { transition: none; } }"
+    },
+    {
+      "name": "Ghost action",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Open a profile or a lower-emphasis action.",
+      "html": "<button type=\"button\" class=\"ds-btn\">Открыть профиль</button>",
+      "css": ".ds-btn { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif; box-sizing: border-box; min-height: var(--control-height, 46px); border: 1px solid var(--separator, color-mix(in srgb, #17202a 18%, transparent)); border-radius: var(--radius-control, 12px); padding: 10px 16px; color: var(--text, #17202a); background: var(--surface, #fff); cursor: pointer; font-size: 1rem; font-weight: 620; overflow-wrap: anywhere; transition: transform .14s ease, background-color .14s ease, border-color .14s ease, box-shadow .14s ease; } .ds-btn:active:not(:disabled) { transform: translateY(1px); box-shadow: var(--elevation-pressed, 0 2px 8px rgba(24,40,58,.09)); } .ds-btn:focus-visible { outline: 3px solid var(--color-focus, color-mix(in srgb, #2878c8 72%, #17202a)); outline-offset: 2px; } .ds-btn:disabled { opacity: .55; cursor: default; } @media (prefers-reduced-motion: reduce) { .ds-btn { transition: none; } } .ds-btn { color: color-mix(in srgb, var(--link, #2878c8) 85%, var(--text, #17202a)); background: color-mix(in srgb, var(--link, #2878c8) 8%, var(--surface, #fff)); border-color: color-mix(in srgb, var(--link, #2878c8) 80%, var(--surface, #fff)); } @media (hover: hover) { .ds-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--link, #2878c8) 14%, var(--surface, #fff)); border-color: var(--link, #2878c8); } }"
+    },
+    {
+      "name": "Destructive action",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Remove an item after choosing it.",
+      "html": "<button type=\"button\" class=\"ds-btn\">Удалить игру</button>",
+      "css": ".ds-btn { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif; box-sizing: border-box; min-height: var(--control-height, 46px); border: 1px solid var(--separator, color-mix(in srgb, #17202a 18%, transparent)); border-radius: var(--radius-control, 12px); padding: 10px 16px; color: var(--text, #17202a); background: var(--surface, #fff); cursor: pointer; font-size: 1rem; font-weight: 620; overflow-wrap: anywhere; transition: transform .14s ease, background-color .14s ease, border-color .14s ease, box-shadow .14s ease; } .ds-btn:active:not(:disabled) { transform: translateY(1px); box-shadow: var(--elevation-pressed, 0 2px 8px rgba(24,40,58,.09)); } .ds-btn:focus-visible { outline: 3px solid var(--color-focus, color-mix(in srgb, #2878c8 72%, #17202a)); outline-offset: 2px; } .ds-btn:disabled { opacity: .55; cursor: default; } @media (prefers-reduced-motion: reduce) { .ds-btn { transition: none; } } .ds-btn { color: color-mix(in srgb, var(--danger, #c63e3e) 90%, var(--text, #17202a)); background: color-mix(in srgb, var(--danger, #c63e3e) 10%, var(--surface, #fff)); border-color: color-mix(in srgb, var(--danger, #c63e3e) 80%, var(--surface, #fff)); } @media (hover: hover) { .ds-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--danger, #c63e3e) 16%, var(--surface, #fff)); border-color: var(--danger, #c63e3e); } }"
+    },
+    {
+      "name": "Member search field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "The member lookup uses a visible label and a full-width search field.",
+      "html": "<label class=\"ds-field\">Участник клуба<input type=\"search\" placeholder=\"Имя или @username\"></label>",
+      "css": ".ds-field { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif; display: grid; gap: 7px; margin: 12px 0; font-weight: 600; color: var(--text, #17202a); } .ds-field input { box-sizing: border-box; width: 100%; min-height: 46px; border: 1px solid var(--separator, color-mix(in srgb, #17202a 18%, transparent)); border-radius: 12px; padding: 10px 12px; background: color-mix(in srgb, var(--bg, #f4f6f8) 84%, var(--surface, #fff)); color: inherit; font: inherit; } .ds-field input:focus { border-color: color-mix(in srgb, var(--button, #2878c8) 70%, var(--separator, color-mix(in srgb, #17202a 18%, transparent))); background: var(--surface, #fff); } .ds-field input:focus-visible { outline: 3px solid var(--color-focus, color-mix(in srgb, #2878c8 72%, #17202a)); outline-offset: 2px; }"
+    },
+    {
+      "name": "Status badge",
+      "kind": "chip",
+      "refersTo": "badge",
+      "description": "Compact text for a confirmed state.",
+      "html": "<span class=\"ds-badge\">Подтверждено</span>",
+      "css": ".ds-badge { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif; display: inline-flex; align-items: center; padding: 4px 8px; border-radius: 999px; border: 1px solid var(--tone-success-border, color-mix(in srgb, #287a50 30%, var(--separator, color-mix(in srgb, #17202a 18%, transparent)))); background: var(--tone-success-bg, color-mix(in srgb, #287a50 12%, var(--surface, #fff))); color: color-mix(in srgb, var(--color-success, #287a50) 80%, var(--text, #17202a)); font-size: .75rem; line-height: 1.25; }"
+    },
+    {
+      "name": "Section card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "An ordinary panel groups a heading and a short detail.",
+      "html": "<section class=\"ds-card\"><h2>Коллекция клуба</h2><p>12 игр</p></section>",
+      "css": ".ds-card { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif; padding: 17px; border: 1px solid var(--separator, color-mix(in srgb, #17202a 18%, transparent)); border-radius: 18px; color: var(--text, #17202a); background: var(--surface, #fff); box-shadow: var(--elevation-card, 0 4px 16px rgba(24,40,58,.05)); } .ds-card h2 { margin: 0 0 8px; font-size: 1.05rem; letter-spacing: -.015em; } .ds-card p { margin: 8px 0; } @media (max-width: 520px) { .ds-card { padding: 14px; } }"
+    },
+    {
+      "name": "Player navigation",
+      "kind": "nav",
+      "refersTo": "bottom-nav",
+      "description": "Three equally wide destinations with an icon and a persistent Russian label.",
+      "html": "<nav class=\"ds-nav\" aria-label=\"Разделы\"><button type=\"button\" aria-current=\"page\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"3.5\" y=\"5\" width=\"17\" height=\"15.5\" rx=\"2.5\"/><path d=\"M8 3.5v3M16 3.5v3M3.5 9h17M8 13h.01M12 13h.01M16 13h.01M8 17h.01M12 17h.01\"/></svg>Сборы</button><button type=\"button\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3\"/><path d=\"M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01\"/></svg>Игры</button><button type=\"button\"><svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"8\" r=\"3.5\"/><path d=\"M5.5 20v-1.5a6.5 6.5 0 0 1 13 0V20\"/></svg>Профиль</button></nav>",
+      "css": ".ds-nav { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; min-height: 3.25rem; border-top: 1px solid var(--separator, color-mix(in srgb, #17202a 18%, transparent)); background: var(--surface, #fff); } .ds-nav button { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif; display: grid; place-items: center; align-content: center; gap: 2px; min-height: 3rem; border: 0; padding: 3px 6px; font-size: .75rem; font-weight: 620; color: var(--muted, color-mix(in srgb, var(--text, #17202a) 70%, var(--surface, #fff))); background: transparent; cursor: pointer; } .ds-nav button + button { border-left: 1px solid var(--separator, color-mix(in srgb, #17202a 18%, transparent)); } .ds-nav button[aria-current], .ds-nav button:active { color: var(--color-accent-ink, #225e97); background: color-mix(in srgb, var(--button, #2878c8) 8%, var(--surface, #fff)); box-shadow: inset 0 3px 7px var(--nav-press-shadow, rgba(0,0,0,.16)), inset 0 1px 2px var(--nav-press-shadow, rgba(0,0,0,.16)); } .ds-nav svg { width: 1.125rem; height: 1.125rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; } .ds-nav button:focus-visible { outline: 3px solid var(--color-focus, color-mix(in srgb, #2878c8 72%, #17202a)); outline-offset: 2px; outline-offset: -3px; }"
+    },
+    {
+      "name": "Game card",
+      "kind": "card",
+      "refersTo": "game-card",
+      "description": "A missing-cover example retains the title, complexity and player facts.",
+      "html": "<button type=\"button\" class=\"ds-game\"><span class=\"ds-head\"><span class=\"ds-cover\" aria-hidden=\"true\">🎲</span><span class=\"ds-top\"><strong>Каркассон</strong><small>Лёгкая</small></span></span><span>2–5 игроков · 30–45 мин</span></button>",
+      "css": ".ds-game { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif; box-sizing: border-box; display: grid; gap: 12px; width: 100%; min-width: 0; padding: 16px; text-align: left; background: var(--surface, #fff); color: var(--text, #17202a); border: 1px solid var(--separator, color-mix(in srgb, #17202a 18%, transparent)); border-radius: 14px; font-size: .875rem; cursor: pointer; } .ds-head { display: grid; grid-template-columns: 56px minmax(0,1fr); gap: 12px; } .ds-cover { display: grid; place-items: center; width: 56px; height: 76px; background: color-mix(in srgb, var(--muted, #707782) 15%, transparent); border-radius: 8px; font-size: 2rem; } .ds-top { display: flex; align-items: start; flex-wrap: wrap; gap: 4px 8px; } .ds-top strong { flex: 1 1 auto; font-size: .9375rem; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; } .ds-top small { padding: 3px 7px; border: 1px solid color-mix(in srgb,currentColor 24%,transparent); border-radius: 999px; background: var(--complexity-light-bg,#b9f48b); color: var(--complexity-light-fg,#21410e); font-size: .8125rem; font-weight: 600; } .ds-game:hover { background: color-mix(in srgb, var(--button, #2878c8) 4%, var(--surface, #fff)); } .ds-game:focus-visible { outline: 3px solid var(--color-focus, color-mix(in srgb, #2878c8 72%, #17202a)); outline-offset: 2px; outline-offset: -3px; } .ds-game:active { transform: translateY(1px); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The club noticeboard",
+    "overview": "A player opening Telegram should be able to spot the game, the start time and the available seats in a glance. Russian labels and familiar controls carry the action. Game covers and community photos give each table and group its identity.",
+    "keyCharacteristics": [
+      "A persistent community context above the content and labeled destinations below it.",
+      "Game facts in the same positions across catalog, wishlist and gathering cards.",
+      "Short forms and readable lists that fit a narrow Telegram WebView."
+    ],
+    "rules": [
+      {
+        "name": "Community identity",
+        "section": "colors",
+        "body": "Use the club or camp accent beside the community’s name. Reserve confirmation, attention and error colors for the state of the action or game."
+      }
+    ],
+    "dos": [
+      "Do show seat counts, commitment and difficulty in words or numbers alongside their color cues.",
+      "Do reuse the game card and its missing-cover fallback across browse and selection flows.",
+      "Do keep the active community visible and honor Telegram’s content safe areas."
+    ],
+    "donts": [
+      "Don’t give an informational notice the appearance of a primary action.",
+      "Don’t shrink interactive controls to make a long Russian title fit. Let the title and facts wrap.",
+      "Don’t add decorative depth inside a reading card or nested form."
+    ]
+  }
+}

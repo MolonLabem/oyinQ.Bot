@@ -1,3 +1,4 @@
+import type { ProposalSeed } from "./timeProposal";
 import { CommunityDemand } from "./CommunityDemand";
 import { CampWishlist } from "./CampWishlist";
 import { GameDetail } from "./GameDetail";
@@ -18,7 +19,7 @@ import { CloseIcon } from "../../components/CloseIcon";
 import { GameCard } from "../../components/GameCard";
 import { BrowseSearch } from "../../components/BrowseSearch";
 
-type GamesPageProps = { createGathering?: (id: number) => void; openGathering?: (id: string) => void; community: Community; bggAvailable: boolean; initialGameId?: number; onInitialConsumed?: () => void; backToGathering?: () => void };
+type GamesPageProps = { createGathering?: (id: number, proposal?: ProposalSeed) => void; openGathering?: (id: string) => void; community: Community; bggAvailable: boolean; initialGameId?: number; onInitialConsumed?: () => void; backToGathering?: () => void };
 export function GamesPage(props: GamesPageProps) {
   return <CommunityGames key={`${props.community.mode}:${props.community.key}`} {...props} />;
 }
@@ -95,7 +96,7 @@ function CommunityGames({ community, bggAvailable, initialGameId, onInitialConsu
   if (selected) return <GameDetail createGathering={createGathering} openGathering={openGathering} attendanceDate={applied.attendanceDate} community={community} bggId={selected} back={() => { setSelected(undefined); initialBackToGathering?.(); }} openCampWishlist={() => setSection("wishlist")} openPerson={setSelectedPerson} />;
   return <div className={section === "catalog" ? "catalog-screen" : "games-wishes-screen"}><Page title="Игры" hideTitle>
     <Tabs label="Разделы игр" active={section} onChange={setSection} items={[{ id: "catalog", label: "Каталог" }, { id: "wishlist", label: wishlistCopy.title }]} />
-    {section === "wishlist" ? community.mode === "Camp" ? <CampWishlist community={community} bggAvailable={bggAvailable} create={createGathering} openGathering={openGathering} /> : <><WishlistPanel community={community} bggAvailable={bggAvailable} /><CommunityDemand communityKey={community.key} create={createGathering} /></> : <>
+    {section === "wishlist" ? community.mode === "Camp" ? <CampWishlist community={community} bggAvailable={bggAvailable} create={createGathering} openGathering={openGathering} /> : <><WishlistPanel community={community} bggAvailable={bggAvailable} /><CommunityDemand communityKey={community.key} timeZone={community.timeZoneId} create={createGathering} open={openGathering} /></> : <>
       <div className="catalog-browse-toolbar">
         <BrowseSearch label="Поиск игры" value={query} onChange={setQuery} placeholder="Игра или дополнение" />
         <div className="catalog-browse-actions"><label className="catalog-sort"><span className="visually-hidden">Сортировка</span><select value={sort} onChange={e => setSort(e.target.value)}><option value="rating">Рейтинг BGG</option><option value="popular">Популярность</option><option value="name">По алфавиту</option></select></label>
