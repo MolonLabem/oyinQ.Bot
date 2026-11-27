@@ -184,10 +184,12 @@ public sealed class RecruitmentAnnouncementService(AppDbContext db, TimeProvider
         var snapshot = GatheringGameSnapshotSerializer.Deserialize(gathering.GameSnapshotJson);
         var date = GatheringPresentationService.FormatLocalDateTime(gathering.StartsAtUtc, zone);
         var duration = GameDurationPresentation.Format(snapshot.MinPlayTimeMinutes, snapshot.MaxPlayTimeMinutes);
-        var text = $"🎲 Ищем игроков — {RecruitmentDigestFormatter.Shorten(snapshot.Name, 180)}\n📅 {date}";
-        if (duration != null) text += $"\n⏱ {duration}";
-        text += $"\n👥 {GatheringRecruitment.Describe(gathering, forAnnouncement: true).Text}";
-        if (gathering.CanTeachRules) text += "\n📖 Правила объясню";
+        var name = RecruitmentDigestFormatter.Shorten(snapshot.Name.ReplaceLineEndings(" "), 180);
+        var invitation = GatheringRecruitment.Describe(gathering, forAnnouncement: true).Text;
+        var text = $"🎲 {name}\n{invitation}\n\n📅 {date}";
+        // Telegram wraps plain text even inside a numeric range. Keep the duration on one line.
+        if (duration != null) text += $" ·\u00a0{duration.Replace(' ', '\u00a0').Replace("–", "–\u2060")}";
+        if (gathering.CanTeachRules) text += "\nОрганизатор объяснит правила.";
         return new(gathering.PublicId, snapshot.Name, date, text);
     }
 }

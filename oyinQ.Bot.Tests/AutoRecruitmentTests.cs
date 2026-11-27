@@ -8,6 +8,55 @@ namespace oyinQ.Bot.Tests;
 public sealed class AutoRecruitmentTests
 {
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task TelegramAndAdminPreviewShowTheSameInvitation(bool manual, bool minimumReached)
+    {
+        await using var f = new PlanningFixture();
+        var start = new DateTimeOffset(2026, 11, 28, 9, 0, 0, TimeSpan.Zero);
+        f.Clock.Now = start.AddHours(-3);
+        var game = f.Gathering("club", start);
+        game.Community.TimeZoneId = "Asia/Tashkent";
+        game.CreatedAt = start.AddDays(-1);
+        game.CanTeachRules = !minimumReached;
+        if (minimumReached) game.Guests.Add(new());
+        var snapshot = GatheringGameSnapshotSerializer.Deserialize(game.GameSnapshotJson);
+        game.GameSnapshotJson = GatheringGameSnapshotSerializer.Serialize(snapshot with
+        {
+            Name = "Forbidden\nStars <&>",
+            MinPlayTimeMinutes = minimumReached ? null : 120,
+            MaxPlayTimeMinutes = minimumReached ? null : 180
+        });
+        await f.Db.SaveChangesAsync();
+        var service = new RecruitmentAnnouncementService(f.Db, f.Clock);
+        var preview = Assert.Single((await service.OverviewAsync("club", 1, 1, default)).Games);
+        if (manual) await service.RequestAsync("club", game.PublicId, default);
+        else await service.PlanDueAsync(default);
+        var message = await service.MessageAsync(Assert.Single(f.Db.RecruitmentDigests), game.Community, "test_bot", default);
+
+        const string title = "🎲 Forbidden Stars <&>";
+        var body = minimumReached
+            ? "\nМинимум набран. Ищем ещё 1 игрока.\n\n📅 сб, 28 ноября, 14:00"
+            : "\nДля старта нужен ещё 1 игрок.\n\n📅 сб, 28 ноября, 14:00 ·\u00a0120–\u2060180\u00a0мин\nОрганизатор объяснит правила.";
+        Assert.Equal(title + body, preview.Text);
+        Assert.NotNull(message);
+        Assert.Equal($"<b>{System.Net.WebUtility.HtmlEncode(title)}</b>{System.Net.WebUtility.HtmlEncode(body)}", message.Text);
+        Assert.Equal("Записаться на игру", Assert.Single(Assert.Single(message.Keyboard.InlineKeyboard)).Text);
+    }
+
+    [Theory]
+    [InlineData(2, "Для старта нужны ещё 2 игрока.", "Минимум набран. Ищем ещё 2 игроков.")]
+    [InlineData(11, "Для старта нужны ещё 11 игроков.", "Минимум набран. Ищем ещё 11 игроков.")]
+    [InlineData(21, "Для старта нужен ещё 21 игрок.", "Минимум набран. Ищем ещё 21 игрока.")]
+    public void InvitationUsesPlayerCountForTheCurrentTarget(int missing, string forStart, string afterMinimum)
+    {
+        var game = new GameGathering { MinimumPlayers = missing + 1, DesiredPlayers = missing + 1, MaximumPlayers = missing + 5 };
+        Assert.Equal(forStart, GatheringRecruitment.Describe(game, forAnnouncement: true).Text);
+        game.MinimumPlayers = 1;
+        Assert.Equal(afterMinimum, GatheringRecruitment.Describe(game, forAnnouncement: true).Text);
+    }
+
+    [Theory]
     [InlineData(43201, GatheringStatus.Recruiting, 0, false)]
     [InlineData(43200, GatheringStatus.Recruiting, 0, true)]
     [InlineData(5, GatheringStatus.Ready, 1, true)]

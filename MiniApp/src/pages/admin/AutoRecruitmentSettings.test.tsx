@@ -15,7 +15,7 @@ it("previews the selected gathering, waits for confirmation and displays the per
   document.body.append(host);
   const root = createRoot(host);
   const base = "/admin/communities/club/recruitment/announcements";
-  const game = { id: "g1", name: "Немезида", date: "28/11/2026", text: "Ищем игроков — Немезида" };
+  const game = { id: "g1", name: "Немезида", date: "28/11/2026", text: "🎲 Немезида\nДля старта нужен ещё 1 игрок.\n\n📅 сб, 28 ноября, 14:00 ·\u00a0120–\u2060180\u00a0мин" };
   const overview = { settings: { enabled: true, leadHours: 12, topicOverride: null }, destination: "Клуб",
     isForum: false, topics: [], games: [game], moreGames: false, history: [], moreHistory: false };
   vi.mocked(api).mockResolvedValueOnce(overview)
@@ -28,7 +28,9 @@ it("previews the selected gathering, waits for confirmation and displays the per
     const details = host.querySelector("details")!;
     await act(async () => details.querySelector("summary")!.click());
     expect(details.open).toBe(true);
-    expect(details.textContent).toContain(game.text);
+    const preview = details.querySelector(".release-preview")!;
+    expect(preview.textContent).toBe(game.text);
+    expect(preview.querySelector("strong")?.textContent).toBe("🎲 Немезида");
     const send = details.querySelector("button")!;
     await act(async () => send.click());
     expect(api).toHaveBeenCalledTimes(1);

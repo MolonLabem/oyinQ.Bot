@@ -32,6 +32,7 @@ export function AutoRecruitmentSettings({ communityKey }: { communityKey: string
   if (!data) return <Loading label="Загружаем настройки поиска игроков…" />;
   const settings = draft ?? data.settings;
   const game = data.games.find(g => g.id === selected) ?? data.games[0];
+  const previewTitle = game?.text.split("\n", 1)[0] ?? "";
   const pending = busy || state.loading;
   const changed = settings.enabled !== data.settings.enabled || settings.leadHours !== data.settings.leadHours
     || settings.topicOverride !== data.settings.topicOverride;
@@ -77,7 +78,7 @@ export function AutoRecruitmentSettings({ communityKey }: { communityKey: string
       {game ? <><Field label="Сбор"><select value={game.id} onChange={e => select(e.target.value)} disabled={pending}>
         {data.games.map(item => <option key={item.id} value={item.id}>{item.name} · {item.date}</option>)}
       </select></Field>
-        <p className="release-preview">{game.text}</p>
+        <p className="release-preview"><strong>{previewTitle}</strong>{game.text.slice(previewTitle.length)}</p>
         <button type="button" disabled={pending || changed} onClick={() => void send(game.id, game.name)}>Отправить объявление</button>
         {changed && <small>Сначала сохраните настройки публикации.</small>}
       </> : <p className="muted">Сейчас нет сборов, для которых можно отправить объявление.</p>}
