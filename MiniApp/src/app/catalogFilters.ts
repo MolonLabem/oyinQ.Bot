@@ -8,10 +8,12 @@ export type Filters = { importedBy?: string; fromPlayers?: number; toPlayers?: n
 export type FilterOptions = CatalogResponse["filters"];
 export const emptyFilters = (): Filters => ({ playerCountMode: "supported", types: [], categories: [], ownership: "", availability: "", planning: "", providers: [], complexities: [], mechanics: [] });
 const validCount = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+export const maxQuickPlayerCount = 12;
 export function playerFilterError(f: Pick<Filters, "fromPlayers" | "toPlayers">) {
   if (f.fromPlayers !== undefined && f.toPlayers !== undefined && f.fromPlayers > f.toPlayers) return "Число игроков «От» не должно быть больше «До».";
 }
 export function playerFilterLabel(f: Pick<Filters, "fromPlayers" | "toPlayers">) {
+  if (f.fromPlayers === maxQuickPlayerCount + 1 && f.toPlayers === undefined) return `${maxQuickPlayerCount}+`;
   if (f.fromPlayers !== undefined && f.toPlayers !== undefined) return f.fromPlayers === f.toPlayers ? String(f.fromPlayers) : `${f.fromPlayers}–${f.toPlayers}`;
   if (f.fromPlayers !== undefined) return `от ${f.fromPlayers}`;
   if (f.toPlayers !== undefined) return `до ${f.toPlayers}`;
