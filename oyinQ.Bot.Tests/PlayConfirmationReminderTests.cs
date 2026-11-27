@@ -36,7 +36,7 @@ public sealed class PlayConfirmationReminderTests
         Assert.True(NotificationPolicy.IsEssential(row.Kind));
         var transport = new Transport();
         await new NotificationDispatcher(f.Db, f.Clock, transport).ProcessOneAsync(default);
-        Assert.Equal(1, transport.Calls); Assert.Contains("уже закончилась?", row.Text);
+        Assert.Equal(1, transport.Calls); Assert.StartsWith("Партия состоялась?\n", row.Text);
         await Planner(f).EnqueueDueAsync(default);
         Assert.False(await new NotificationDispatcher(f.Db, f.Clock, transport).ProcessOneAsync(default));
         Assert.Equal(1, transport.Calls);

@@ -27,6 +27,9 @@ public sealed class WishlistRecruitmentTests
         Assert.Contains("09:00", buttons[0].Text); Assert.Contains("№1", buttons[0].Text); Assert.Contains("№1", message.Text);
         Assert.Contains("№2", buttons[1].Text); Assert.Contains("11:00", buttons[2].Text);
         Assert.Contains("Завтра 09:00", buttons[3].Text);
+        Assert.StartsWith("<b>Сборы со свободными местами</b>", message.Text);
+        Assert.Contains("Сегодня в 09:00\nДля старта нужен ещё 1 игрок.", message.Text);
+        Assert.Equal("Все сборы", message.Keyboard.InlineKeyboard.Last().Single().Text);
         Assert.Equal(4, buttons.Select(x => x.Url).Distinct().Count());
     }
 
@@ -85,7 +88,7 @@ public sealed class WishlistRecruitmentTests
             new(f.Clock.Now.AddHours(2), 1, 3, 4, "Новое описание", true, []), default);
         var transport = new ReceiptTransport();
         await new NotificationDispatcher(f.Db, f.Clock, transport).ProcessOneAsync(default);
-        Assert.Equal(1, transport.Calls); Assert.Contains("1/4", row.Text);
+        Assert.Equal(1, transport.Calls); Assert.Contains("За столом: 1 из 4. Запись открыта.", row.Text);
         Assert.Single(f.Db.Notifications.Where(x => x.Kind == NotificationKind.WishlistGathering));
         await notices.NotifyWishlistAsync(g, default);
         Assert.False(await new NotificationDispatcher(f.Db, f.Clock, transport).ProcessOneAsync(default));

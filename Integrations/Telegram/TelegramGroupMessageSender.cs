@@ -164,7 +164,7 @@ public sealed class TelegramGroupMessageSender(
             {
                 await notifications.EnqueueAsync(new(telegramUserId, NotificationKind.PostingTopicUnavailable,
                     $"{community.Key}:{invalidatedAt.UtcTicks}",
-                    $"Тема для публикаций в группе «{community.Name}» больше недоступна. Выберите её заново в админ-панели.",
+                    $"Тема для публикаций недоступна\n{community.Name}\n\nВыберите тему в настройках сообщества.",
                     community.Key), cancellationToken);
             }
             catch (Exception notifyException) when (!cancellationToken.IsCancellationRequested)

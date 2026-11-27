@@ -66,10 +66,10 @@ public sealed class NotificationDispatcher(AppDbContext db, TimeProvider time, I
             else if (row.Kind is NotificationKind.WishlistGathering or NotificationKind.WishTimeGathering
                 && !await PrepareWishlistAsync(row, time.GetUtcNow(), ct)) row.State = NotificationState.Expired;
             else if (row.Kind == NotificationKind.WishTimeThreshold && !await PrepareThresholdAsync(row, time.GetUtcNow(), ct)) row.State = NotificationState.Expired;
-            else if (row.Kind == NotificationKind.WaitlistPromotion && !await PromotionStillValidAsync(row, now, ct)) row.State = NotificationState.Expired;
+            else if (row.Kind == NotificationKind.WaitlistPromotion && !await PreparePromotionAsync(row, now, ct)) row.State = NotificationState.Expired;
             else if (row.Kind == NotificationKind.Reminder && !await PrepareReminderAsync(row, prefs, now, ct)) { }
             else if (row.Kind == NotificationKind.PlayConfirmationReminder && !await PreparePlayConfirmationAsync(row, now, ct)) { }
-            else if (row.Kind == NotificationKind.OrganizerMissingProvider && !await ProviderStillNeeded(row, now, ct)) row.State = NotificationState.Expired;
+            else if (row.Kind == NotificationKind.OrganizerMissingProvider && !await PrepareProviderAsync(row, now, ct)) row.State = NotificationState.Expired;
             else if (IsCurrentGatheringNotice(row.Kind) && !await PrepareCurrentGatheringAsync(row, now, ct)) row.State = NotificationState.Expired;
             else if (row.Participant.PrivateChatStartedAt is null || row.Participant.TelegramDeliveryBlockedAt is not null)
             { row.State = NotificationState.CannotMessageUser; row.LastAttemptAt = now; row.LastErrorCategory = "private_chat_unavailable"; }
@@ -136,29 +136,11 @@ public sealed class NotificationDispatcher(AppDbContext db, TimeProvider time, I
         // Collapse queued revisions, including an older revision whose retry was delayed past a newer delivery.
         if (await db.Notifications.AnyAsync(x => x.ParticipantId == row.ParticipantId && x.GatheringPublicId == row.GatheringPublicId
             && x.CommunityKey == row.CommunityKey && x.Kind == row.Kind && x.Id > row.Id, ct)) return false;
-        var name = GatheringGameSnapshotSerializer.Deserialize(g.GameSnapshotJson).Name;
         var occupied = GatheringCapacity.OccupiedSeats(g);
-        switch (row.Kind)
-        {
-            case NotificationKind.GatheringTimeChanged:
-                row.Text = $"Изменилось время сбора «{name}»: {GatheringPresentationService.FormatLocalDateTime(g.StartsAtUtc, g.Community.TimeZoneId)}.";
-                break;
-            case NotificationKind.GatheringDetailsChanged:
-                row.Text = $"Обновлены детали сбора «{name}». Проверьте описание и условия участия.";
-                break;
-            case NotificationKind.GatheringFull:
-                if (occupied < g.MaximumPlayers) return false;
-                row.Text = $"Сбор «{name}» полностью набран.";
-                break;
-            case NotificationKind.OrganizerBelowMinimum:
-                if (occupied >= g.MinimumPlayers) return false;
-                row.Text = $"В сборе «{name}» не хватает участников. Сейчас участников: {occupied}. Минимум для игры: {g.MinimumPlayers}. Нужно найти ещё {g.MinimumPlayers - occupied}.";
-                break;
-            default:
-                // The old departure/replacement is historical; describe the roster the organizer can act on now.
-                row.Text = $"Изменился состав сбора «{name}». Сейчас игроков: {occupied}/{g.MaximumPlayers}. Откройте сбор для проверки состава.";
-                break;
-        }
+        if (row.Kind == NotificationKind.GatheringFull && occupied < g.MaximumPlayers
+            || row.Kind == NotificationKind.OrganizerBelowMinimum && occupied >= g.MinimumPlayers) return false;
+        // Describe the current roster even if a different player has since taken the seat.
+        row.Text = GatheringNotificationService.CurrentText(g, row.Kind);
         return true;
     }
 
@@ -173,8 +155,8 @@ public sealed class NotificationDispatcher(AppDbContext db, TimeProvider time, I
         var due = GatheringPlayTiming.ConfirmationDueAt(gathering);
         if (now >= due.AddDays(1)) { row.State = NotificationState.Expired; return false; }
         if (due > now) { row.State = NotificationState.Pending; row.NextAttemptAt = due; return false; }
-        row.Text = $"Игра «{GatheringGameSnapshotSerializer.Deserialize(gathering.GameSnapshotJson).Name}» уже закончилась?\n"
-            + "Откройте сбор и отметьте, состоялась ли партия. Если сыграли — проверьте состав и результаты. Если ещё играете, заполните запись после окончания.";
+        row.Text = $"Партия состоялась?\n{GatheringGameSnapshotSerializer.Deserialize(gathering.GameSnapshotJson).Name}\n\n"
+            + "Если сыграли, проверьте состав и результаты. Если партия отменилась, отметьте это в сборе. Можно ответить позже.";
         return true;
     }
 
@@ -188,6 +170,8 @@ public sealed class NotificationDispatcher(AppDbContext db, TimeProvider time, I
             || g.Participants.Any(x => x.ParticipantId == row.ParticipantId
                 && x.Status is GatheringParticipationStatus.Confirmed or GatheringParticipationStatus.Waitlisted)) return false;
         var game = GatheringGameSnapshotSerializer.Deserialize(g.GameSnapshotJson);
+        var current = GatheringPresentationService.FormatLocalDateTime(g.StartsAtUtc, g.Community.TimeZoneId);
+        var hasSeat = GatheringCapacity.HasAvailableSeat(g);
         if (row.Kind == NotificationKind.WishTimeGathering)
         {
             if (!GatheringLifecycle.IsJoinOpen(g, now) || row.ProposalSlot is not { } slot) return false;
@@ -195,17 +179,17 @@ public sealed class NotificationDispatcher(AppDbContext db, TimeProvider time, I
                 && p.GatheringId == g.PublicId && p.Votes.Any(v => v.Slot == slot && v.ParticipantId == row.ParticipantId))
                 .Select(p => p.Slots).SingleOrDefaultAsync(ct);
             if (slots is null || slot < 0 || slot >= slots.Length) return false;
-            var current = GatheringPresentationService.FormatLocalDateTime(g.StartsAtUtc, g.Community.TimeZoneId);
-            var when = g.StartsAtUtc == slots[slot] ? $"Вы голосовали за это время: {current}."
-                : $"Вы выбрали {GatheringPresentationService.FormatLocalDateTime(slots[slot], g.Community.TimeZoneId)}. Сбор перенесли на {current}.";
-            row.Text = $"🎲 Открыта запись на «{game.Name}»\n\n{when}\nЧтобы занять место, запишитесь на сбор.";
+            var when = g.StartsAtUtc == slots[slot] ? $"Вы выбрали это время: {current}."
+                : $"Сбор перенесли на {current}.\nВы голосовали за {GatheringPresentationService.FormatLocalDateTime(slots[slot], g.Community.TimeZoneId)}.";
+            var action = hasSeat ? "Чтобы занять место, запишитесь на игру." : "Сейчас все места заняты. Можно встать в очередь.";
+            row.Text = $"Создан сбор по итогам голосования\n{game.Name}\n\n{when}\n{action}";
             return true;
         }
         if (!await db.GameWishes.AnyAsync(x => x.CommunityKey == g.CommunityKey && x.ParticipantId == row.ParticipantId
             && x.BggId == game.BggId, ct)) return false;
-        row.Text = $"🎲 Новый сбор: «{game.Name}»\n\nВы отмечали эту игру как «Хочу сыграть».\n"
-            + GatheringPresentationService.FormatLocalDateTime(g.StartsAtUtc, g.Community.TimeZoneId)
-            + $" · сейчас {GatheringCapacity.OccupiedSeats(g)}/{g.MaximumPlayers} игроков";
+        var signup = !GatheringLifecycle.IsJoinOpen(g, now) ? "Запись закрыта."
+            : hasSeat ? "Запись открыта." : "Мест нет. Можно встать в очередь.";
+        row.Text = $"Новый сбор по вашей хотелке\n{game.Name}\n\n{current}\nЗа столом: {GatheringCapacity.OccupiedSeats(g)} из {g.MaximumPlayers}. {signup}";
         return true;
     }
 
@@ -224,22 +208,24 @@ public sealed class NotificationDispatcher(AppDbContext db, TimeProvider time, I
         var minimum = WishTimeProposalService.MinimumFor(p);
         if (state.Count < minimum) return false;
         var name = ClubCollectionSerializer.Deserialize(p.SnapshotJson).Games.Single().Name;
-        row.Text = $"🎲 На «{name}» набралось достаточно игроков!\n\n"
-            + GatheringPresentationService.FormatLocalDateTime(p.Slots[slot], state.TimeZoneId)
-            + $"\nГолосов: {state.Count}. Для игры нужно: {minimum}.\n\nМожно создавать сбор.";
+        row.Text = $"Можно создать сбор\n{name}\n\n{GatheringPresentationService.FormatLocalDateTime(p.Slots[slot], state.TimeZoneId)}"
+            + $"\nГолосов за это время: {state.Count}. Минимум: {minimum}.";
         return true;
     }
 
-    private async Task<bool> ProviderStillNeeded(Notification row, DateTimeOffset now, CancellationToken ct)
+    private async Task<bool> PrepareProviderAsync(Notification row, DateTimeOffset now, CancellationToken ct)
     {
         var gathering = await db.GameGatherings.AsNoTracking().Include(x => x.Community)
             .SingleOrDefaultAsync(x => x.PublicId == row.GatheringPublicId && x.CommunityKey == row.CommunityKey, ct);
-        return gathering is not null && gathering.Community.IsActive && gathering.Community.DeletedAt is null
-            && gathering.OrganizerParticipantId == row.ParticipantId && GatheringLifecycle.IsUpcoming(gathering, now) && providers is not null
-            && !(await providers.ForGatheringAsync(gathering, row.ParticipantId, ct)).IsConfirmed;
+        if (gathering is null || !gathering.Community.IsActive || gathering.Community.DeletedAt is not null
+            || gathering.OrganizerParticipantId != row.ParticipantId || !GatheringLifecycle.IsUpcoming(gathering, now) || providers is null
+            || (await providers.ForGatheringAsync(gathering, row.ParticipantId, ct)).IsConfirmed) return false;
+        row.Text = $"Коробка для игры пока не подтверждена\n{GatheringNotificationService.Name(gathering)}\n\n"
+            + $"{GatheringPresentationService.FormatLocalDateTime(gathering.StartsAtUtc, gathering.Community.TimeZoneId)}\nУточните, кто принесёт игру.";
+        return true;
     }
 
-    private async Task<bool> PromotionStillValidAsync(Notification row, DateTimeOffset now, CancellationToken ct)
+    private async Task<bool> PreparePromotionAsync(Notification row, DateTimeOffset now, CancellationToken ct)
     {
         var gathering = await db.GameGatherings.AsNoTracking().Include(x => x.Participants).Include(x => x.Community)
             .SingleOrDefaultAsync(x => x.PublicId == row.GatheringPublicId && x.CommunityKey == row.CommunityKey, ct);
@@ -247,8 +233,11 @@ public sealed class NotificationDispatcher(AppDbContext db, TimeProvider time, I
             || !GatheringLifecycle.IsUpcoming(gathering, now)) return false;
         var signup = gathering.Participants.SingleOrDefault(x => x.ParticipantId == row.ParticipantId
             && x.Status == GatheringParticipationStatus.Confirmed);
-        return signup is not null && row.DeduplicationKey ==
-            $"{NotificationKind.WaitlistPromotion}:{gathering.PublicId:N}:{signup.JoinedAt.UtcTicks}:{row.ParticipantId}";
+        if (signup is null || row.DeduplicationKey !=
+            $"{NotificationKind.WaitlistPromotion}:{gathering.PublicId:N}:{signup.JoinedAt.UtcTicks}:{row.ParticipantId}") return false;
+        row.Text = $"Вы перешли из очереди за стол\n{GatheringNotificationService.Name(gathering)}\n\n"
+            + GatheringPresentationService.FormatLocalDateTime(gathering.StartsAtUtc, gathering.Community.TimeZoneId);
+        return true;
     }
 
     private async Task<bool> PrepareReminderAsync(Notification row, NotificationPreferences prefs, DateTimeOffset now, CancellationToken ct)
@@ -262,8 +251,8 @@ public sealed class NotificationDispatcher(AppDbContext db, TimeProvider time, I
         { row.State = NotificationState.Expired; return false; }
         var due = gathering.StartsAtUtc.AddMinutes(-prefs.ReminderLeadMinutes);
         if (due > now) { row.State = NotificationState.Pending; row.NextAttemptAt = due; return false; }
-        row.Text = $"Скоро сбор «{GatheringGameSnapshotSerializer.Deserialize(gathering.GameSnapshotJson).Name}»: "
-            + GatheringPresentationService.FormatLocalDateTime(gathering.StartsAtUtc, gathering.Community.TimeZoneId) + ".";
+        row.Text = $"Скоро начнётся игра\n{GatheringGameSnapshotSerializer.Deserialize(gathering.GameSnapshotJson).Name}\n\n"
+            + GatheringPresentationService.FormatLocalDateTime(gathering.StartsAtUtc, gathering.Community.TimeZoneId);
         return true;
     }
 }

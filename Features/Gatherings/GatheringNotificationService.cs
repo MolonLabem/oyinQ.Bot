@@ -18,7 +18,7 @@ public sealed class GatheringNotificationService(AppDbContext dbContext, Notific
 
     public Task NotifyUnderfilledAsync(UnderfilledGatheringNotification value, CancellationToken ct) => Many(value.TelegramUserIds,
         NotificationKind.GatheringFailed, value.GatheringPublicId.ToString("N"),
-        $"Сбор «{value.GameName}» отменён: не набралось достаточно участников.\n\nНужно минимум {value.MinimumPlayers} игроков, ожидалось {value.OccupiedSeats}.", value.CommunityKey, value.GatheringPublicId, ct);
+        $"Сбор отменён. Не хватило игроков\n{value.GameName}\n\nЗаписались: {value.OccupiedSeats}. Минимум для игры: {value.MinimumPlayers}.", value.CommunityKey, value.GatheringPublicId, ct);
 
     public async Task NotifyWishlistAsync(GameGathering g, CancellationToken ct, WishTimeProposal? proposal = null)
     {
@@ -42,7 +42,7 @@ public sealed class GatheringNotificationService(AppDbContext dbContext, Notific
         }
         var recipients = await wishes.Select(x => x.Participant.TelegramUserId).ToArrayAsync(ct);
         await Many(recipients, NotificationKind.WishlistGathering, g.PublicId.ToString("N"),
-            $"🎲 Собирают {Name(g)}\nВы отмечали эту игру как «Хочу сыграть».",
+            $"Новый сбор по вашей хотелке\n{Name(g)}",
             g.CommunityKey, g.PublicId, ct);
     }
 
@@ -50,19 +50,19 @@ public sealed class GatheringNotificationService(AppDbContext dbContext, Notific
     {
         var g = await Load(id, ct); if (g is null) return;
         await Many(Recipients(g), NotificationKind.GatheringTimeChanged, $"{id:N}:{g.UpdatedAt.UtcTicks}",
-            $"Изменилось время сбора «{Name(g)}»: {GatheringPresentationService.FormatLocalDateTime(g.StartsAtUtc, g.Community.TimeZoneId)}.", g.CommunityKey, id, ct);
+            CurrentText(g, NotificationKind.GatheringTimeChanged), g.CommunityKey, id, ct);
     }
     public async Task NotifyDetailsChangedAsync(Guid id, CancellationToken ct)
     {
         var g = await Load(id, ct); if (g is null) return;
         await Many(Recipients(g), NotificationKind.GatheringDetailsChanged, $"{id:N}:{g.UpdatedAt.UtcTicks}",
-            $"Обновлены детали сбора «{Name(g)}». Проверьте описание и условия участия.", g.CommunityKey, id, ct);
+            CurrentText(g, NotificationKind.GatheringDetailsChanged), g.CommunityKey, id, ct);
     }
     public async Task NotifyCancellationAsync(Guid id, CancellationToken ct)
     {
         var g = await Load(id, ct); if (g is null) return;
         await Many(Recipients(g), NotificationKind.GatheringCancelled, id.ToString("N"),
-            $"Сбор «{Name(g)}» отменён." + (string.IsNullOrWhiteSpace(g.CancellationReason) ? "" : $"\n\nПричина: {g.CancellationReason}"), g.CommunityKey, id, ct);
+            $"Сбор отменён\n{Name(g)}" + (string.IsNullOrWhiteSpace(g.CancellationReason) ? "" : $"\n\nПричина: {g.CancellationReason}"), g.CommunityKey, id, ct);
     }
     public async Task NotifyFullAsync(Guid id, CancellationToken ct)
     {
@@ -71,7 +71,7 @@ public sealed class GatheringNotificationService(AppDbContext dbContext, Notific
         // One full notice per recipient and gathering, even if seats open and refill repeatedly.
         await Many(g.Participants.Where(x => x.Status == GatheringParticipationStatus.Confirmed).Select(x => x.Participant.TelegramUserId)
             .Append(g.OrganizerParticipant.TelegramUserId), NotificationKind.GatheringFull, id.ToString("N"),
-            $"Сбор «{Name(g)}» полностью набран.", g.CommunityKey, id, ct);
+            CurrentText(g, NotificationKind.GatheringFull), g.CommunityKey, id, ct);
     }
     public async Task NotifyPromotionsAsync(string key, Guid id, IEnumerable<GatheringPromotion> promotions, CancellationToken ct)
     {
@@ -80,7 +80,7 @@ public sealed class GatheringNotificationService(AppDbContext dbContext, Notific
             var joinedAt = await dbContext.GameGatheringParticipants.Where(x => x.GameGathering.PublicId == id
                 && x.Participant.TelegramUserId == promotion.TelegramUserId).Select(x => (DateTimeOffset?)x.JoinedAt).SingleOrDefaultAsync(ct);
             await notifications.EnqueueAsync(new(promotion.TelegramUserId, NotificationKind.WaitlistPromotion, $"{id:N}:{joinedAt?.UtcTicks}",
-                $"{promotion.DisplayName}, для вас освободилось место в сборе.", key, id), ct);
+                "Вы перешли из очереди за стол.", key, id), ct);
         }
     }
     public async Task NotifyWithdrawalAsync(GatheringWithdrawalOutcome outcome, CancellationToken ct)
@@ -88,25 +88,37 @@ public sealed class GatheringNotificationService(AppDbContext dbContext, Notific
         if (outcome.PreviousStatus != GatheringParticipationStatus.Confirmed) return;
         var g = await Load(outcome.GatheringPublicId, ct);
         var eventKey = $"{outcome.GatheringPublicId:N}:{outcome.DepartingParticipant.TelegramUserId}:{g?.UpdatedAt.UtcTicks}";
+        var kind = outcome.MissingPlayers > 0 ? NotificationKind.OrganizerBelowMinimum : NotificationKind.OrganizerParticipantLeft;
+        var text = $"Изменился состав сбора\n{outcome.GameName}\n\nОтмена записи: {outcome.DepartingParticipant.DisplayName}.";
         if (outcome.Promotion is { } promotion)
         {
             await NotifyPromotionsAsync(outcome.CommunityKey, outcome.GatheringPublicId, [promotion], ct);
-            await notifications.EnqueueAsync(new(outcome.OrganizerTelegramUserId, NotificationKind.OrganizerReplacement, eventKey,
-                $"ℹ️ {outcome.DepartingParticipant.DisplayName} вышел из сбора «{outcome.GameName}».\n\nЕго место занял {promotion.DisplayName} из листа ожидания.",
-                outcome.CommunityKey, outcome.GatheringPublicId), ct);
+            kind = NotificationKind.OrganizerReplacement;
+            text += $"\nИз очереди за стол: {promotion.DisplayName}.";
         }
-        else
+        else if (kind == NotificationKind.OrganizerBelowMinimum)
+            text += $"\nЗа столом: {outcome.OccupiedSeats}. Минимум для игры: {outcome.MinimumPlayers}.";
+        await notifications.EnqueueAsync(new(outcome.OrganizerTelegramUserId, kind, eventKey, text, outcome.CommunityKey, outcome.GatheringPublicId), ct);
+    }
+
+    internal static string CurrentText(GameGathering g, NotificationKind kind)
+    {
+        var name = Name(g);
+        var occupied = GatheringCapacity.OccupiedSeats(g);
+        return kind switch
         {
-            var kind = outcome.MissingPlayers > 0 ? NotificationKind.OrganizerBelowMinimum : NotificationKind.OrganizerParticipantLeft;
-            var text = $"{outcome.DepartingParticipant.DisplayName} вышел из сбора «{outcome.GameName}».";
-            if (outcome.MissingPlayers > 0) text = "⚠️ " + text + $"\n\nСейчас участников: {outcome.OccupiedSeats}. Минимум для игры: {outcome.MinimumPlayers}. Нужно найти ещё {outcome.MissingPlayers}.";
-            await notifications.EnqueueAsync(new(outcome.OrganizerTelegramUserId, kind, eventKey, text, outcome.CommunityKey, outcome.GatheringPublicId), ct);
-        }
+            NotificationKind.GatheringTimeChanged => $"Сбор перенесли\n{name}\n\n{GatheringPresentationService.FormatLocalDateTime(g.StartsAtUtc, g.Community.TimeZoneId)}",
+            NotificationKind.GatheringDetailsChanged => $"Обновлены детали сбора\n{name}\n\nПроверьте описание и условия участия.",
+            NotificationKind.GatheringFull => $"Все места заняты\n{name}\n\nЗа столом: {occupied} из {g.MaximumPlayers}.",
+            NotificationKind.OrganizerBelowMinimum => $"{GatheringRecruitment.Describe(g, forAnnouncement: true).Text}\n{name}\n\nЗа столом: {occupied}. Минимум для игры: {g.MinimumPlayers}.",
+            NotificationKind.OrganizerParticipantLeft or NotificationKind.OrganizerReplacement => $"Изменился состав сбора\n{name}\n\nЗа столом: {occupied} из {g.MaximumPlayers}.",
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
     }
     private Task<GameGathering?> Load(Guid id, CancellationToken ct) => dbContext.GameGatherings.AsNoTracking()
         .Include(x => x.Community).Include(x => x.OrganizerParticipant).Include(x => x.Guests)
         .Include(x => x.Participants).ThenInclude(x => x.Participant).SingleOrDefaultAsync(x => x.PublicId == id, ct);
-    private static string Name(GameGathering g)
+    internal static string Name(GameGathering g)
     {
         try { return GatheringGameSnapshotSerializer.Deserialize(g.GameSnapshotJson).Name; }
         catch (InvalidOperationException) { return "Игра"; }

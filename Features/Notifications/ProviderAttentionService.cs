@@ -20,7 +20,7 @@ public sealed class ProviderAttentionService(AppDbContext db, GameProviderServic
         {
             if ((await providers.ForGatheringAsync(g, g.OrganizerParticipantId, ct)).IsConfirmed) continue;
             await notifications.EnqueueAsync(new(g.OrganizerParticipant.TelegramUserId, NotificationKind.OrganizerMissingProvider,
-                g.PublicId.ToString("N"), $"До сбора «{GatheringGameSnapshotSerializer.Deserialize(g.GameSnapshotJson).Name}» осталось меньше двух часов. Никто пока не подтвердил коробку.",
+                g.PublicId.ToString("N"), $"Коробка для игры пока не подтверждена\n{GatheringNotificationService.Name(g)}",
                 g.CommunityKey, g.PublicId), ct);
         }
     }

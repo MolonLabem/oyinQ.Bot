@@ -152,7 +152,7 @@ public sealed partial class PostgreSqlStabilizationTests
         Assert.True(await dispatcher.ProcessOneAsync(default));
         Assert.Equal(1, transport.Calls);
         Assert.Equal(NotificationState.Delivered, notice.State);
-        Assert.Contains("Голосов: 1", notice.Text);
+        Assert.Contains("Голосов за это время: 1", notice.Text);
         var cmd = Command() with { GameSource = "demand", StartsAt = proposals[0].Slots[0].StartsAtUtc, ProposalId = id };
         var outcomes = await Task.WhenAll(Enumerable.Range(0, 3).Select(async _ =>
         {

@@ -37,26 +37,29 @@ internal sealed record WishTimeTelegramMessage(string HtmlText, InlineKeyboardMa
             var link = TelegramBotDeepLinks.BuildMainMiniApp(username, MiniAppStartParameter.ForGathering(p.CommunityKey, gathering));
             var chosen = linked is not null && p.Slots.Contains(linked.StartsAtUtc)
                 ? $"\n\n📅 {GatheringPresentationService.FormatLocalDateTime(linked.StartsAtUtc, zoneId)}" : "";
-            var label = linked is not null && GatheringLifecycle.IsJoinOpen(linked, now) ? "Записаться на игру" : "Открыть сбор";
+            var label = linked is not null && GatheringLifecycle.IsJoinOpen(linked, now) ? "Перейти к записи" : "Открыть сбор";
             return new($"{title}\nСбор создан.{chosen}",
                 new([[InlineKeyboardButton.WithUrl(label, link)]]));
         }
         if (p.ExpiresAt <= now) return new($"{title}\nГолосование завершено. Все предложенные даты прошли.", null);
         var minimum = WishTimeProposalService.MinimumFor(p);
         var buttons = new List<InlineKeyboardButton[]>();
+        var minimumReached = false;
         for (var i = 0; i < p.Slots.Length; i++)
         {
             if (p.Slots[i] <= now) continue;
             var count = p.Votes.Count(v => v.Slot == i);
+            minimumReached |= count >= minimum;
             buttons.Add([InlineKeyboardButton.WithCallbackData($"{Local(p.Slots[i])} · {count}/{minimum}", $"{CallbackPrefix}{p.Id:N}:{i}")]);
         }
         var details = TelegramBotDeepLinks.BuildMainMiniApp(username, MiniAppStartParameter.ForProposal(p.CommunityKey, p.Id));
         buttons.Add([InlineKeyboardButton.WithUrl("Открыть голосование", details)]);
         var duration = GameDurationPresentation.ForTelegram(game.MinPlayTimeMinutes, game.MaxPlayTimeMinutes);
-        var text = $"{title}\nКогда сыграем? Отметьте все подходящие варианты.\n\nМинимум голосов на вариант:\u00a0{minimum}"
+        var prompt = minimumReached ? "Организатор уже может создать сбор." : "Выбираем время для партии.";
+        var text = $"{title}\n{prompt}\n\nМинимум голосов на вариант:\u00a0{minimum}"
             + (duration is null ? "" : $"\nДлительность: {duration}")
             + (string.IsNullOrWhiteSpace(p.Comment) ? "" : $"\n\n{WebUtility.HtmlEncode(p.Comment)}")
-            + "\n\nНажмите ещё раз, чтобы снять голос.\nЗапись откроется после создания сбора.";
+            + "\n\nОтметьте все удобные варианты. Повторное нажатие снимает голос.\nЗапись откроется после создания сбора.";
         return new(text, new(buttons));
     }
 }

@@ -131,13 +131,13 @@ public sealed class CampWishlistTests
         await s.Act(f.Db, f.Clock, s.Owner.Id, "offer");
         var offered = Assert.Single(f.Db.Notifications); Assert.Equal(NotificationKind.CampBoxOffered, offered.Kind);
         Assert.True(await new CampWishlistNotifications(f.Db, f.Clock).PrepareAsync(offered, default));
-        Assert.Contains("Пока без окончательного подтверждения", offered.Text);
+        Assert.Contains("Договорённость пока предварительная", offered.Text);
         Assert.False((await s.Service(f.Db, f.Clock).DetailsAsync("camp-wishes", s.A.Id, 42, default)).Item.Confirmed);
         await s.Act(f.Db, f.Clock, s.Owner.Id, "confirm");
         Assert.Equal(NotificationState.Expired, offered.State);
         var confirmed = Assert.Single(f.Db.Notifications.Where(x => x.Kind == NotificationKind.CampBoxConfirmed));
         Assert.True(await new CampWishlistNotifications(f.Db, f.Clock).PrepareAsync(confirmed, default));
-        Assert.Contains("нашлась коробка", confirmed.Text);
+        Assert.StartsWith("Коробка для игры подтверждена\n", confirmed.Text);
         Assert.Equal(CampBringCommitment.Bringing, Assert.Single(f.Db.CampGameContributions).Commitment);
         await s.Act(f.Db, f.Clock, s.Owner.Id, "offer"); await s.Act(f.Db, f.Clock, s.Owner.Id, "confirm");
         Assert.Equal(2, await f.Db.Notifications.CountAsync());

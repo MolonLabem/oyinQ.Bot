@@ -29,5 +29,5 @@ public sealed class CampImportNotificationService(oyinQ.Bot.Features.Notificatio
         CampImportConfirmationResult result, CancellationToken cancellationToken) => result.WasAlreadyConfirmed
         ? Task.CompletedTask
         : notifications.EnqueueAsync(new(telegramUserId, NotificationKind.ImportCompleted, importId.ToString("N"),
-            $"Импорт BGG завершён. Добавлено: {result.Added}. Результат и выбор копий доступны в профиле.", communityKey, ImportPublicId: importId), cancellationToken);
+            $"Импорт из BGG завершён\nДобавлено: {result.Added}. Результат и выбор копий доступны в коллекции.", communityKey, ImportPublicId: importId), cancellationToken);
 }

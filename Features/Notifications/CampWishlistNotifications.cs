@@ -127,14 +127,14 @@ public sealed class CampWishlistNotifications(AppDbContext db, TimeProvider cloc
                 if (valid.All(p => request.Requesters.Single(r => r.ParticipantId == p.ParticipantId).Dates
                     .Where(d => p.SelectedDays.Any(s => s.Date == d)).All(covered.Contains))) return false;
             }
-            row.Text = $"Вас попросили привезти «{game}» на {camp.Name}. К просьбе присоединились: {valid.Length}. Откройте хотелки, чтобы посмотреть дни и ответить. Если вы берёте коробку, это не обязывает вести партию или объяснять правила.";
+            row.Text = $"Вас просят привезти игру\n{game} · {camp.Name}\n\nИгроков, которым нужна коробка: {valid.Length}. Посмотрите даты и ответьте, сможете ли её взять. Вести партию и объяснять правила необязательно.";
             return true;
         }
         var author = request?.Requesters.SingleOrDefault(x => x.ParticipantId == row.ParticipantId && x.Active);
         if (row.Kind == NotificationKind.CampBringDeclined)
         {
             if (request?.Declined != true || author == null) return false;
-            row.Text = $"{name} не сможет привезти «{game}» на {camp.Name}. В хотелках можно посмотреть другие коробки.";
+            row.Text = $"{name} не сможет привезти коробку\n{game} · {camp.Name}\n\nВ хотелках можно посмотреть, у кого ещё есть игра.";
             return true;
         }
         var wished = await db.GameWishes.AnyAsync(x => x.CommunityKey == row.CommunityKey && x.BggId == row.BggId && x.ParticipantId == row.ParticipantId, ct);
@@ -145,10 +145,10 @@ public sealed class CampWishlistNotifications(AppDbContext db, TimeProvider cloc
         if (dates.Length == 0 || (!wished && !requests.Any(x => x.Dates.Any(dates.Contains)))) return false;
         var confirmed = contribution.Commitment == CampBringCommitment.Bringing;
         if (row.Kind == NotificationKind.CampBoxConfirmed && !confirmed || row.Kind == NotificationKind.CampBoxOffered && confirmed) return false;
-        var days = string.Join(", ", dates.Select(x => x.ToString("dd.MM.yyyy")));
-        row.Text = confirmed ? $"Для вашей {(wished ? "хотелки" : "просьбы")} нашлась коробка: {name} привезёт «{game}» на {camp.Name}, {days}."
-            : $"{name} может привезти «{game}» на {camp.Name}, {days}. Пока без окончательного подтверждения.";
-        row.Text += " Откройте игру: посмотрите сборы или организуйте свой.";
+        var days = string.Join(", ", dates.Order().Select(x => x.ToString("dd'/'MM'/'yyyy")));
+        var headline = confirmed ? "Коробка для игры подтверждена" : "Для игры предложили коробку";
+        var offer = confirmed ? $"{name} привезёт игру." : $"{name} может привезти игру. Договорённость пока предварительная.";
+        row.Text = $"{headline}\n{game} · {camp.Name}\n\n{offer}\nДаты: {days}.";
         return true;
     }
 }

@@ -63,7 +63,8 @@ public sealed class WishTimeProposalTests
         Assert.Equal(f.Me.Id, notice.ParticipantId);
         Assert.Equal(p.Id, notice.ProposalId);
         Assert.Equal(1, notice.ProposalSlot);
-        Assert.Contains("Голосов: 2", notice.Text);
+        Assert.StartsWith("Можно создать сбор\n", notice.Text);
+        Assert.Contains("Голосов за это время: 2", notice.Text);
         var withdrawn = await service.ToggleAsync(club, f.Other.Id, p.Id, 1, "callback-3", default);
         Assert.False(withdrawn.Slots[1].Voted);
         await service.UpdateAsync(club, f.Other.Id, 42, p.Id, false, [0, 1], default);
@@ -77,9 +78,10 @@ public sealed class WishTimeProposalTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CreatingGatheringInvitesOnlyChosenVotersOnceAndDoesNotReserveSeats(bool rescheduled)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task CreatingGatheringInvitesOnlyChosenVotersOnceAndDoesNotReserveSeats(bool rescheduled, bool filledBeforeDelivery)
     {
         await using var f = new PlanningFixture();
         var club = f.Gathering("club", f.Clock.Now.AddHours(8)).Community.ToBotCommunity();
@@ -103,17 +105,19 @@ public sealed class WishTimeProposalTests
         var notice = Assert.Single(f.Db.Notifications.Where(n => n.GatheringPublicId == g.PublicId));
         Assert.Equal(f.Other.Id, notice.ParticipantId);
         Assert.Equal(NotificationKind.WishTimeGathering, notice.Kind);
-        if (rescheduled)
+        if (rescheduled) g.StartsAtUtc = g.StartsAtUtc.AddHours(2);
+        if (filledBeforeDelivery)
         {
-            g.StartsAtUtc = g.StartsAtUtc.AddHours(2);
-            await f.Db.SaveChangesAsync();
+            for (var i = 1; i < g.MaximumPlayers; i++) g.Guests.Add(new() { DisplayName = $"Гость {i}" });
+            GatheringCapacity.SynchronizeScheduledStatus(g);
         }
+        await f.Db.SaveChangesAsync();
         var transport = new RecordingTransport();
         var dispatcher = new NotificationDispatcher(f.Db, f.Clock, transport, membership: new Membership());
         while (await dispatcher.ProcessOneAsync(default)) { }
         Assert.Equal("published", (await service.GetAsync(club, f.Other.Id, p.Id, default)).Status);
         var text = Assert.Single(transport.Sent).Text;
-        Assert.Contains("запишитесь на сбор", text);
+        Assert.Contains(filledBeforeDelivery ? "Можно встать в очередь" : "запишитесь на игру", text);
         Assert.Contains(GatheringPresentationService.FormatLocalDateTime(cmd.StartsAt, club.TimeZoneId), text);
         Assert.Contains(GatheringPresentationService.FormatLocalDateTime(g.StartsAtUtc, club.TimeZoneId), text);
         Assert.Equal(rescheduled, text.Contains("Сбор перенесли"));

@@ -22,7 +22,7 @@ public sealed class GatheringNotificationReliabilityTests
 
     [Theory]
     [InlineData(NotificationKind.WishTimeThreshold, "Создать сбор")]
-    [InlineData(NotificationKind.WishTimeGathering, "Записаться на игру")]
+    [InlineData(NotificationKind.WishTimeGathering, "Перейти к записи")]
     public async Task WishTimeMessagesOpenTheSelectedSlotOrCreatedGathering(NotificationKind kind, string label)
     {
         using var telegram = new RecordingTelegramHandler(reject: false);
@@ -32,13 +32,33 @@ public sealed class GatheringNotificationReliabilityTests
         var proposalId = Guid.NewGuid();
         var gatheringId = Guid.NewGuid();
         var message = new Notification { Kind = kind, ProposalId = proposalId, ProposalSlot = 1, CommunityKey = "club",
-            GatheringPublicId = kind == NotificationKind.WishTimeGathering ? gatheringId : null, Text = "Голосование" };
+            GatheringPublicId = kind == NotificationKind.WishTimeGathering ? gatheringId : null,
+            Text = "Итоги 🎲\nИгра <&>\n\nКомментарий — <b>текст</b>." };
         var result = await transport.SendAsync(message, new Participant { TelegramUserId = 42 }, default);
         Assert.NotNull(result.MessageId);
         var sent = Assert.Single(telegram.Requests);
+        Assert.Equal(message.Text, sent.Text);
+        Assert.Equal("bold", sent.EntityType);
+        Assert.Equal("Итоги 🎲".Length, sent.HeadingLength);
         Assert.Equal(label, sent.ButtonText);
         Assert.Equal("https://example.test/app/?community=club&" + (kind == NotificationKind.WishTimeThreshold
             ? $"proposal={proposalId}&slot=1" : $"gathering={gatheringId}"), sent.ButtonUrl);
+    }
+
+    [Fact]
+    public async Task LegacySingleLineNotificationIsDeliveredAsLiteralText()
+    {
+        using var telegram = new RecordingTelegramHandler(reject: false);
+        using var http = new HttpClient(telegram);
+        var transport = new TelegramNotificationTransport(new TelegramBotClient("123456:local_test", http),
+            new MiniAppLinkBuilder(Options.Create(new BotOptions { PublicBaseUrl = "https://example.test" })));
+        const string original = "Отмена — <игра> & гости.";
+        var result = await transport.SendAsync(new Notification { Kind = NotificationKind.GatheringCancelled, Text = original },
+            new Participant { TelegramUserId = 42 }, default);
+        Assert.NotNull(result.MessageId);
+        var sent = Assert.Single(telegram.Requests);
+        Assert.Equal(original, sent.Text);
+        Assert.Null(sent.EntityType);
     }
 
     [Fact]
@@ -71,12 +91,14 @@ public sealed class GatheringNotificationReliabilityTests
         Assert.Equal(2, fixture.Telegram.Requests.Count);
         var promoted = Assert.Single(fixture.Telegram.Requests, x =>
             x.ChatId == fixture.Waitlisted[0].TelegramUserId);
-        Assert.Contains("для вас освободилось место", promoted.Text);
+        Assert.StartsWith("Вы перешли из очереди за стол\n", promoted.Text);
+        Assert.Contains(GatheringPresentationService.FormatLocalDateTime(fixture.Gathering.StartsAtUtc, "UTC"), promoted.Text);
         AssertGatheringButton(promoted, fixture.Gathering.PublicId, "club");
         var organizer = Assert.Single(fixture.Telegram.Requests, x =>
             x.ChatId == fixture.Organizer.TelegramUserId);
         Assert.Contains("Изменился состав сбора", organizer.Text);
-        Assert.Contains("Сейчас игроков: 2/2", organizer.Text);
+        Assert.Contains("За столом: 2 из 2", organizer.Text);
+        Assert.Equal("Посмотреть состав", organizer.ButtonText);
         Assert.DoesNotContain("Его место занял", organizer.Text);
     }
 
@@ -93,9 +115,9 @@ public sealed class GatheringNotificationReliabilityTests
         var warning = Assert.Single(fixture.Telegram.Requests);
 
         Assert.Equal(fixture.Organizer.TelegramUserId, warning.ChatId);
-        Assert.Contains("Сейчас участников: 2", warning.Text);
+        Assert.Contains("За столом: 2", warning.Text);
         Assert.Contains("Минимум для игры: 3", warning.Text);
-        Assert.Contains("Нужно найти ещё 1", warning.Text);
+        Assert.StartsWith("Для старта нужен ещё 1 игрок.", warning.Text);
         AssertGatheringButton(warning, fixture.Gathering.PublicId, "club");
     }
 
@@ -231,7 +253,7 @@ public sealed class GatheringNotificationReliabilityTests
         Assert.Equal(3, fixture.Telegram.Requests.Count);
         Assert.Single(fixture.Telegram.Requests, x => x.ChatId == fixture.Waitlisted.TelegramUserId);
         Assert.Equal(2, fixture.Telegram.Requests.Count(x => x.ChatId == fixture.Organizer.TelegramUserId));
-        Assert.Single(fixture.Telegram.Requests, x => x.Text.Contains("Нужно найти ещё 1"));
+        Assert.Single(fixture.Telegram.Requests, x => x.Text.StartsWith("Для старта нужен ещё 1 игрок."));
     }
 
     [Fact]
@@ -511,7 +533,7 @@ public sealed class GatheringNotificationReliabilityTests
         for (var i = 0; i < 20 && await dispatcher.ProcessOneAsync(default); i++) { }
     }
 
-    private sealed record TelegramRequest(long ChatId, string Text, string? ButtonText, string? ButtonUrl);
+    private sealed record TelegramRequest(long ChatId, string Text, string? ButtonText, string? ButtonUrl, string? EntityType, int? HeadingLength);
 
     private sealed class RecordingTelegramHandler(bool reject, bool serverError = false) : HttpMessageHandler
     {
@@ -535,7 +557,10 @@ public sealed class GatheringNotificationReliabilityTests
                 buttonText = button.GetProperty("text").GetString();
                 buttonUrl = button.GetProperty("web_app").GetProperty("url").GetString();
             }
-            Requests.Add(new(chatId, text, buttonText, buttonUrl));
+            var heading = root.TryGetProperty("entities", out var entities) ? entities[0] : default;
+            Requests.Add(new(chatId, text, buttonText, buttonUrl,
+                heading.ValueKind == JsonValueKind.Object ? heading.GetProperty("type").GetString() : null,
+                heading.ValueKind == JsonValueKind.Object ? heading.GetProperty("length").GetInt32() : null));
             if (serverError) return Json(HttpStatusCode.BadGateway, "{\"ok\":false,\"error_code\":502,\"description\":\"Bad Gateway\"}");
             return reject
                 ? Json(HttpStatusCode.Forbidden,

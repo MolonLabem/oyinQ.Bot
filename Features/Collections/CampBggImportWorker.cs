@@ -155,7 +155,7 @@ public sealed class CampBggImportWorker(
             var communityKey = import.CampId is { } campId ? await dbContext.Camps.Where(x => x.Id == campId).Select(x => x.BotChatKey).SingleAsync(stoppingToken) : null;
             await scope.ServiceProvider.GetRequiredService<oyinQ.Bot.Features.Notifications.NotificationService>().EnqueueAsync(
                 new(userId, NotificationKind.ImportCompleted, import.PublicId.ToString("N"),
-                    "Коллекция BGG загружена. Откройте «Моя коллекция» в профиле и подтвердите выбор игр.", CommunityKey: communityKey, ImportPublicId: import.PublicId), stoppingToken);
+                    "Коллекция BGG загружена\nВыберите игры для импорта и подтвердите выбор.", CommunityKey: communityKey, ImportPublicId: import.PublicId), stoppingToken);
         }
         await completionTransaction.CommitAsync(CancellationToken.None);
         return true;

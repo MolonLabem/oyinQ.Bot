@@ -19,6 +19,30 @@ namespace oyinQ.Bot.Tests;
 public sealed class WishTimeTelegramTests
 {
     [Fact]
+    public async Task PollOnlyAnnouncesEnoughVotesForASingleFutureOption()
+    {
+        await using var f = new PlanningFixture();
+        var (proposal, _, _, _) = await Setup(f);
+        WishTimeTelegramMessage Render() => WishTimeTelegramMessage.Build(proposal, true, "UTC", f.Clock.Now, "test_bot", null);
+        proposal.Votes.AddRange([new() { Slot = 0, ParticipantId = 1 }, new() { Slot = 1, ParticipantId = 2 }]);
+        Assert.Contains("Выбираем время для партии.", Render().HtmlText);
+        var extra = new WishTimeVote { Slot = 0, ParticipantId = 2 };
+        proposal.Votes.Add(extra);
+        var enough = Render();
+        Assert.Contains("Организатор уже может создать сбор.", enough.HtmlText);
+        Assert.EndsWith("2/2", enough.Keyboard!.InlineKeyboard.First().Single().Text);
+        proposal.Votes.Remove(extra);
+        Assert.DoesNotContain("Организатор уже может создать сбор.", Render().HtmlText);
+        proposal.Votes.Add(extra);
+        f.Clock.Now = proposal.Slots[0];
+        Assert.Contains("Выбираем время для партии.", Render().HtmlText);
+        proposal.GatheringId = Guid.NewGuid();
+        var linked = new GameGathering { Status = GatheringStatus.Full, StartsAtUtc = proposal.Slots[1] };
+        var converted = WishTimeTelegramMessage.Build(proposal, true, "UTC", f.Clock.Now, "test_bot", linked);
+        Assert.Equal("Перейти к записи", Assert.Single(Assert.Single(converted.Keyboard!.InlineKeyboard)).Text);
+    }
+
+    [Fact]
     public async Task ConvertingAnAnnouncedProposalReplacesVoteButtonsWithTheGatheringLink()
     {
         await using var f = new PlanningFixture();
@@ -38,7 +62,7 @@ public sealed class WishTimeTelegramTests
         var convertedText = edit.GetProperty("text").GetString()!;
         Assert.Equal($"<b>🎲 Игра</b>\nСбор создан.\n\n📅 {GatheringPresentationService.FormatLocalDateTime(gathering.StartsAtUtc, club.TimeZoneId)}", convertedText);
         var action = Assert.Single(edit.GetProperty("reply_markup").GetProperty("inline_keyboard").EnumerateArray())[0];
-        Assert.Equal("Записаться на игру", action.GetProperty("text").GetString());
+        Assert.Equal("Перейти к записи", action.GetProperty("text").GetString());
         Assert.Contains(MiniAppStartParameter.ForGathering(club.Key, gathering.PublicId), action.GetProperty("url").GetString());
         Assert.Empty(await f.Db.GameGatheringParticipants.ToListAsync());
         Assert.Single(await f.Db.Notifications.Where(n => n.Kind == NotificationKind.WishTimeGathering
@@ -68,7 +92,7 @@ public sealed class WishTimeTelegramTests
         var html = original.GetProperty("text").GetString()!;
         var message = System.Xml.Linq.XElement.Parse("<root>" + html + "</root>");
         Assert.Equal("🎲 Игра <&>", Assert.Single(message.Elements()).Value);
-        Assert.StartsWith("<b>🎲 Игра &lt;&amp;&gt;</b>\nКогда сыграем? Отметьте все подходящие варианты.", html);
+        Assert.StartsWith("<b>🎲 Игра &lt;&amp;&gt;</b>\nВыбираем время для партии.", html);
         Assert.Contains("Минимум голосов на вариант:\u00a02", message.Value);
         Assert.Contains("Длительность: 90–\u2060120\u00a0мин", message.Value);
         Assert.Contains(proposal.Comment, message.Value);
