@@ -8,7 +8,7 @@ const nativeBack = vi.hoisted(() => ({ show: vi.fn(), hide: vi.fn(), onClick: vi
 vi.mock("../../api/client", async original => ({ ...await original<object>(), api: vi.fn() }));
 vi.mock("../../telegram/webApp", async () => {
   const { backButtonStack } = await import("../../telegram/backButtonStack");
-  return { telegram: { hasBackButton: true, back: backButtonStack(nativeBack), success: vi.fn(), confirm: vi.fn() }, successEventName: "success" };
+  return { telegram: { hasBackButton: true, openContact: vi.fn(), back: backButtonStack(nativeBack), success: vi.fn(), confirm: vi.fn() }, successEventName: "success" };
 });
 import { api } from "../../api/client";
 import { telegram } from "../../telegram/webApp";
@@ -47,7 +47,7 @@ async function back() { await act(async () => nativeBack.onClick.mock.calls.at(-
 
 it("shows current values in a short overview and loads only the selected editor", async () => {
   await act(async () => root.render(<CampProfileProvider community={camp}><Settings community={camp} /></CampProfileProvider>));
-  expect(host.querySelectorAll(".settings-row")).toHaveLength(6);
+  expect(host.querySelectorAll(".settings-row")).toHaveLength(7);
   expect(host.querySelector('[data-setting="registration"]')!.textContent).toContain("24 октября · без жилья");
   expect(host.querySelector('[data-setting="privacy"]')!.textContent).toContain("Коллекция скрыта");
   expect(host.querySelector("form")).toBeNull(); expect(host.querySelector("input")).toBeNull();
@@ -67,7 +67,7 @@ it("shows current values in a short overview and loads only the selected editor"
 
 it("keeps global settings available without requesting Camp data", async () => {
   await act(async () => root.render(<Settings />));
-  expect(host.querySelectorAll(".settings-row")).toHaveLength(3);
+  expect(host.querySelectorAll(".settings-row")).toHaveLength(4);
   expect(vi.mocked(api).mock.calls).toHaveLength(0);
   await openSetting("identity");
   expect(host.querySelector<HTMLInputElement>('input')!.value).toBe("Игрок");
@@ -145,4 +145,26 @@ it("keeps registration and the cancellation action available when the server rej
   expect(host.textContent).toContain("Не удалось отменить регистрацию");
   expect(host.querySelector<HTMLButtonElement>(".registration-cancellation button")!.disabled).toBe(false);
   await back(); expect(host.querySelector('[data-setting="cancel-registration"]')).not.toBeNull();
+});
+
+it("shares the server-issued link and removes it after confirmed global opt-out", async () => {
+  const url = "https://t.me/runtime_bot?startapp=shared-profile-1b67be1d-caba-41d0-855d-04bc29bd042d";
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.assign(navigator, { clipboard: { writeText } });
+  vi.mocked(api).mockImplementation(async (path, options) => {
+    if (path === "/profile/sharing/link") return { url };
+    if (path === "/profile/sharing") return { visible: options?.method !== "PUT" };
+    throw Error(path);
+  });
+  await act(async () => root.render(<Settings />));
+  await openSetting("sharing");
+  expect(host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(true);
+  const button = (name: string) => [...host.querySelectorAll("button")].find(element => element.textContent === name)!;
+  await act(async () => button("Поделиться в Telegram").click());
+  expect(telegram.openContact).toHaveBeenCalledWith("https://t.me/share/url?url=" + encodeURIComponent(url));
+  await act(async () => button("Скопировать ссылку").click());
+  expect(writeText).toHaveBeenCalledWith(url);
+  await act(async () => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+  expect(api).toHaveBeenCalledWith("/profile/sharing", expect.objectContaining({ method: "PUT", body: JSON.stringify({ visible: false }) }));
+  expect(host.querySelector('input[readonly]')).toBeNull();
 });

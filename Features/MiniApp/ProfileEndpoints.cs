@@ -17,6 +17,7 @@ internal static class ProfileEndpoints
     public static RouteGroupBuilder MapProfileEndpoints(this RouteGroupBuilder group)
     {
         group.MapGet("/profile", GetAsync);
+        group.MapSharedProfileEndpoints();
         group.MapGet("/profile/changelog", (HttpRequest request, TelegramMiniAppAuthenticator authenticator) =>
         {
             if (MiniAppEndpointSupport.Authenticate(request, authenticator) is null) return Results.Unauthorized();

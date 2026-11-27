@@ -1,3 +1,4 @@
+import { ProfileSharing } from "./ProfileSharing";
 import { useEffect, useRef, useState } from "react";
 import { api, json } from "../../api/client";
 import type { Community, Profile } from "../../api/types";
@@ -12,7 +13,7 @@ import { CampPrivacy, useCampProfile } from "./CampProfileContext";
 import { NotificationSettings } from "./NotificationSettings";
 import { ProfileDeletion } from "./ProfileDeletion";
 
-export type ProfileSettingSection = "identity" | "registration" | "privacy" | "notifications" | "cancel-registration" | "deletion";
+export type ProfileSettingSection = "sharing" | "identity" | "registration" | "privacy" | "notifications" | "cancel-registration" | "deletion";
 
 export function ProfileSettings({ community, profile, reloadProfile, section, open }: {
   community?: Community; profile: Profile; reloadProfile: () => Promise<boolean>;
@@ -41,6 +42,7 @@ export function ProfileSettings({ community, profile, reloadProfile, section, op
   </div>;
   if (section) return <div className="profile-settings-editor">
     <BackButton onClick={() => open()} />
+    {section === "sharing" && <ProfileSharing />}
     {section === "identity" && <IdentitySettings profile={profile} reload={reloadProfile} />}
     {section === "privacy" && camp && <CampPrivacy community={camp} />}
     {section === "notifications" && <NotificationSettings />}
@@ -57,6 +59,7 @@ export function ProfileSettings({ community, profile, reloadProfile, section, op
     : privacy ? `${privacy.shareCollection ? "Коллекция видна" : "Коллекция скрыта"} · ${privacy.shareWishes ? "Хотелки с именем" : "Хотелки без имени"}` : "Коллекция и хотелки";
   return <section ref={overview} className="profile-settings-overview" aria-label="Разделы настроек">
     <SettingsRow id="identity" title="Имя в OyinQ" summary={profile.preferredDisplayName || profile.telegramDisplayName} open={open} />
+    <SettingsRow id="sharing" title="Профиль по ссылке" summary="Доступ к вашей коллекции и ссылка для друзей" open={open} />
     {camp && <>
       <SettingsRow id="registration" title="Регистрация на кэмп" summary={registrationSummary} open={open} />
       <SettingsRow id="privacy" title="Видимость в этом кэмпе" summary={privacySummary} open={open} />

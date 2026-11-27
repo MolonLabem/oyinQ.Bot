@@ -17,6 +17,8 @@ using oyinQ.Bot.Integrations.Telegram;
 using Telegram.Bot;
 
 var builder = WebApplication.CreateBuilder(args);
+var syncCollections = args.Contains("--sync-bgg-collections", StringComparer.OrdinalIgnoreCase);
+if (syncCollections) builder.Logging.ClearProviders(); // The command emits its own anonymized per-account results.
 
 if (args.Contains("--refresh-personal-complexity", StringComparer.OrdinalIgnoreCase))
 {
@@ -102,6 +104,7 @@ builder.Services.AddScoped<ClubMetadataRefreshService>();
 builder.Services.AddScoped<ClubBggImportService>();
 builder.Services.AddScoped<CampContributionSelectionService>();
 builder.Services.AddScoped<ParticipantCollectionService>();
+builder.Services.AddScoped<ProfileBggCollectionSync>();
 builder.Services.AddScoped<GameCatalogService>();
 builder.Services.AddScoped<GameWishService>();
 builder.Services.AddScoped<WishTimeProposalService>();
@@ -170,6 +173,15 @@ else
 }
 
 var app = builder.Build();
+
+if (syncCollections)
+{
+    using var stop = new CancellationTokenSource();
+    Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
+    Environment.ExitCode = await BggCollectionSyncCommand.RunAsync(app.Services, args, stop.Token);
+    await app.DisposeAsync();
+    return;
+}
 
 app.UseDefaultFiles();
 app.UseStaticFiles(MiniAppStaticFiles.Options());

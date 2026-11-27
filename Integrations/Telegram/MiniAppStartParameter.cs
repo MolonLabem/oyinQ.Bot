@@ -6,6 +6,8 @@ public sealed record MiniAppStartContext(string CommunityKey, Guid? GatheringPub
 
 public static class MiniAppStartParameter
 {
+    public static string ForSharedProfile(Guid shareId) => $"shared-profile-{shareId:D}";
+
     public static string ForCommunity(string communityKey) => $"community-{communityKey}";
 
     public static string ForGathering(string communityKey, Guid publicId) =>

@@ -1,3 +1,4 @@
+using oyinQ.Bot.Features.Collections;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json.Nodes;
 using oyinQ.Bot.Data;
@@ -86,6 +87,10 @@ public sealed class ProfileDeletionService(AppDbContext db, TimeProvider time, G
             var suppliedBoxes = await db.CampGameContributions.Where(x => x.ParticipantId == id
                 && x.ItemType == CollectionItemType.BaseGame && x.Commitment == CampBringCommitment.Bringing)
                 .Select(x => new { x.CampId, x.BggId }).ToArrayAsync(ct);
+            await ClubLiveCollection.RefreshParticipantAsync(db, id, DateTimeOffset.UtcNow, ct, unlink: true);
+            var imports = db.ClubImportItems.Where(x => x.ParticipantId == id);
+            if (db.Database.IsRelational()) await imports.ExecuteDeleteAsync(ct);
+            else await RemoveAsync(imports, ct);
             await RemoveAsync(db.ParticipantCollectionItems.Where(x => x.ParticipantId == id), ct);
             await RemoveAsync(db.WishTimeVotes.Where(x => x.ParticipantId == id), ct);
             await RemoveAsync(db.WishTimeProposals.Where(x => x.HostId == id), ct);

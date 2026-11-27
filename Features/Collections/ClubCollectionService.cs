@@ -37,8 +37,17 @@ public sealed partial class ClubCollectionService(AppDbContext dbContext)
         var club = await LockClubAsync(clubId, cancellationToken);
         EnsureRevision(club, expectedRevision);
         club.EnsureOwnCollection();
-        var current = club.ReadCollection();
-        club.ReplaceCollection(ClubCollectionEditor.AddOrReplace(current, game), now);
+        var current = ClubCollectionSerializer.Deserialize(club.ManualCollectionJson ?? club.CollectionJson);
+        if (club.ManualCollectionJson is not null && club.ReadCollection().Games.SingleOrDefault(x => x.BggId == game.BggId) is { } published)
+        {
+            var manual = current.Games.SingleOrDefault(x => x.BggId == game.BggId);
+            if (manual is null) throw LinkedGameError();
+            var inherited = published.Expansions.Select(x => x.BggId).Except(manual.Expansions.Select(x => x.BggId)).ToHashSet();
+            if (inherited.Except(game.Expansions.Select(x => x.BggId)).Any())
+                throw new InvalidOperationException("Уберите дополнение в связанном профиле OyinQ или коллекции BGG.");
+            game = game with { Expansions = game.Expansions.Where(x => !inherited.Contains(x.BggId)).ToArray() };
+        }
+        await ReplaceAndPruneAsync(dbContext, club, ClubCollectionEditor.AddOrReplace(current, game), now, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
@@ -54,14 +63,15 @@ public sealed partial class ClubCollectionService(AppDbContext dbContext)
         var club = await LockClubAsync(clubId, cancellationToken);
         EnsureRevision(club, expectedRevision);
         club.EnsureOwnCollection();
-        var current = club.ReadCollection();
+        var current = ClubCollectionSerializer.Deserialize(club.ManualCollectionJson ?? club.CollectionJson);
         var updated = ClubCollectionEditor.Remove(current, bggId);
         if (updated.Games.Count == current.Games.Count)
         {
+            if (club.ReadCollection().Games.Any(x => x.BggId == bggId)) throw LinkedGameError();
             await transaction.CommitAsync(cancellationToken);
             return false;
         }
-        club.ReplaceCollection(updated, now);
+        await ReplaceAndPruneAsync(dbContext, club, updated, now, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;
@@ -78,7 +88,7 @@ public sealed partial class ClubCollectionService(AppDbContext dbContext)
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         var club = await LockClubAsync(clubId, cancellationToken);
         EnsureRevision(club, expectedRevision);
-        club.ReplaceCollection(document, now);
+        await ReplaceAndPruneAsync(dbContext, club, document, now, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
@@ -99,6 +109,8 @@ public sealed partial class ClubCollectionService(AppDbContext dbContext)
         EnsureRevision(club, expectedRevision);
         _ = await new SharedCollectionReader(dbContext).SourceAsync(sourceClubId, cancellationToken, clubId);
         if (club.SourceClubId == sourceClubId) { await transaction.CommitAsync(cancellationToken); return; }
+        await dbContext.ClubImportItems.Where(x => x.ClubId == clubId).ExecuteDeleteAsync(cancellationToken);
+        await dbContext.ClubProfileLinks.Where(x => x.ClubId == clubId).ExecuteDeleteAsync(cancellationToken);
         club.SourceClubId = sourceClubId;
         club.CollectionRevision++;
         club.UpdatedAt = now;
@@ -106,11 +118,21 @@ public sealed partial class ClubCollectionService(AppDbContext dbContext)
         await transaction.CommitAsync(cancellationToken);
     }
 
+    internal static async Task<bool> ReplaceAndPruneAsync(AppDbContext db, Club club, ClubCollectionDocument document,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        if (club.ManualCollectionJson is null) return club.ReplaceCollection(document, now);
+        var revision = club.CollectionRevision;
+        club.ManualCollectionJson = ClubCollectionSerializer.Serialize(document);
+        await ClubLiveCollection.RebuildAsync(db, club, now, ct);
+        return revision != club.CollectionRevision;
+    }
+
     private async Task<Club> LockClubAsync(long clubId, CancellationToken cancellationToken) =>
-        await dbContext.Clubs
-            .FromSqlInterpolated($"SELECT * FROM \"Clubs\" WHERE \"Id\" = {clubId} FOR UPDATE")
-            .SingleOrDefaultAsync(cancellationToken)
-        ?? throw new KeyNotFoundException("Клуб не найден.");
+        await ClubLiveCollection.LockClubAsync(dbContext, clubId, cancellationToken);
+
+    private static InvalidOperationException LinkedGameError() =>
+        new("Игра входит в связанную коллекцию. Измените её в профиле OyinQ или в коллекции BGG.");
 
     private static void EnsureRevision(Club club, long expectedRevision)
     {
@@ -122,12 +144,13 @@ public sealed partial class ClubCollectionService(AppDbContext dbContext)
 public static class ClubCollectionEditor
 {
     public static ClubBggImportMergeResult Merge(ClubCollectionDocument current,
-        IEnumerable<CampBggImportDraftItem> items, bool refreshMetadata)
+        IEnumerable<CampBggImportDraftItem> items, bool refreshMetadata, ISet<(long Game, long Item)>? accepted = null)
     {
         var games = current.Games.ToDictionary(game => game.BggId);
         var imported = items.DistinctBy(item => (item.BggId, item.ItemType)).ToArray();
         foreach (var item in imported.Where(item => item.ItemType == CollectionItemType.BaseGame))
         {
+            accepted?.Add((item.BggId, item.BggId));
             var game = item.Snapshot.ToCollectionGame(item.BggId);
             if (!games.TryAdd(item.BggId, game) && refreshMetadata)
                 games[item.BggId] = game with { Expansions = games[item.BggId].Expansions };
@@ -140,6 +163,7 @@ public static class ClubCollectionEditor
             var included = parents.Distinct().Where(games.ContainsKey).ToArray();
             if (included.Length == 0) orphans++;
             var expansion = item.Snapshot.ToExpansion(item.BggId);
+            foreach (var id in included) accepted?.Add((id, item.BggId));
             links.AddRange(included.Select(id => (id, expansion)));
         }
         var addedExpansions = 0;

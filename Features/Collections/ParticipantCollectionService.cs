@@ -9,7 +9,8 @@ public sealed class ParticipantCollectionService(AppDbContext dbContext)
 {
     // All ownership writers serialize on the participant, independently of Camp registration.
     public async Task UpsertAsync(long participantId, IReadOnlyCollection<CampBggImportDraftItem> items,
-        CollectionItemSource source, DateTimeOffset now, CancellationToken cancellationToken, bool preserveExisting = false)
+        CollectionItemSource source, DateTimeOffset now, CancellationToken cancellationToken, bool preserveExisting = false,
+        string? bggSourceUsername = null)
     {
         var ownsTransaction = dbContext.Database.CurrentTransaction is null && dbContext.Database.IsRelational();
         await using var transaction = ownsTransaction
@@ -25,12 +26,17 @@ public sealed class ParticipantCollectionService(AppDbContext dbContext)
             if (!existing.TryGetValue((item.BggId, item.ItemType), out var row))
             {
                 row = new ParticipantCollectionItem { ParticipantId = participantId, BggId = item.BggId,
-                    ItemType = item.ItemType, Source = source, CreatedAt = now };
+                    ItemType = item.ItemType, Source = source, CreatedAt = now,
+                    BggSourceUsername = source == CollectionItemSource.BggImport ? bggSourceUsername?.Trim() : null };
                 dbContext.ParticipantCollectionItems.Add(row);
                 existing.Add((item.BggId, item.ItemType), row);
             }
             // Import refreshes metadata but never takes ownership of a manual entry or removes anything.
-            if (source == CollectionItemSource.Manual) row.Source = source;
+            if (source == CollectionItemSource.Manual)
+            {
+                row.Source = source;
+                row.BggSourceUsername = null;
+            }
             var snapshot = item.Snapshot;
             if (!string.IsNullOrEmpty(row.SnapshotJson) && GameComplexityPresentation.Present(snapshot) is null)
             {
@@ -44,6 +50,7 @@ public sealed class ParticipantCollectionService(AppDbContext dbContext)
             row.UpdatedAt = now;
         }
         await dbContext.SaveChangesAsync(cancellationToken);
+        await ClubLiveCollection.RefreshParticipantAsync(dbContext, participantId, now, cancellationToken);
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
     }
 
@@ -62,6 +69,7 @@ public sealed class ParticipantCollectionService(AppDbContext dbContext)
         if (row is null) return;
         dbContext.Remove(row);
         await dbContext.SaveChangesAsync(cancellationToken);
+        await ClubLiveCollection.RefreshParticipantAsync(dbContext, participantId, DateTimeOffset.UtcNow, cancellationToken);
         if (transaction is not null) await transaction.CommitAsync(cancellationToken);
     }
 }

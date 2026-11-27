@@ -246,6 +246,21 @@ public sealed class BoardGameGeekClient(
         return result;
     }
 
+    public async Task<IReadOnlyList<BggCollectionItem>> GetCompleteOwnedItemsAsync(
+        string username, CancellationToken cancellationToken, Func<int, int?, Task>? reportCounts = null)
+    {
+        var bases = await FetchCollectionAsync(username, "boardgame", "boardgameexpansion", cancellationToken, true);
+        if (reportCounts is not null) await reportCounts(bases.Count, null);
+        var expansions = await FetchCollectionAsync(username, "boardgameexpansion", null, cancellationToken, true);
+        if (reportCounts is not null) await reportCounts(bases.Count, expansions.Count);
+        // Standalone expansions may occur in both collection views. The thing response owns classification.
+        var expected = bases.Concat(expansions).Select(x => x.BggId).ToHashSet();
+        var items = await GetItemsByIdsAsync(expected, cancellationToken);
+        if (!expected.SetEquals(items.Select(x => x.Game.BggId.GetValueOrDefault())))
+            throw new InvalidDataException("BGG вернул неполные сведения об играх коллекции.");
+        return items;
+    }
+
     public Task<IReadOnlyList<BggCollectionItem>> GetItemsByIdsAsync(
         IReadOnlyCollection<long> bggIds, CancellationToken cancellationToken) =>
         GetItemsByIdsCoreAsync(bggIds, cancellationToken);
@@ -290,7 +305,7 @@ public sealed class BoardGameGeekClient(
         string username,
         string subtype,
         string? excludedSubtype,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool requireComplete = false)
     {
         var exclude = string.IsNullOrWhiteSpace(excludedSubtype)
             ? string.Empty
@@ -299,6 +314,17 @@ public sealed class BoardGameGeekClient(
             $"/xmlapi2/collection?username={Uri.EscapeDataString(username)}&own=1&subtype={Uri.EscapeDataString(subtype)}{exclude}&stats=1",
             cancellationToken,
             acceptedAttempts: CollectionAcceptedAttempts);
+
+        if (requireComplete)
+        {
+            var root = document.Root;
+            var rows = root?.Elements("item").ToArray() ?? [];
+            if (root is null || root.Name != "items" || ReadIntAttribute(root, "totalitems") != rows.Length
+                || root.Elements().Any(x => x.Name != "item")
+                || rows.Any(row => ParseCollectionItem(row) is not { BggId: > 0 }
+                    || (string?)row.Element("status")?.Attribute("own") != "1"))
+                throw new InvalidDataException("BGG вернул неполную коллекцию пользователя.");
+        }
 
         return document.Root?
             .Elements("item")

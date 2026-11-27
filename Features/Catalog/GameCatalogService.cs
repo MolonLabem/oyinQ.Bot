@@ -17,15 +17,16 @@ public sealed record CatalogQuery(string? Search, int? Players, IReadOnlyCollect
     IReadOnlyCollection<GameComplexity>? ComplexityLevels = null, int? MaxDurationMinutes = null,
     IReadOnlyCollection<long>? MechanicIds = null, DateOnly? AttendanceDate = null,
     int? FromYear = null, int? ToYear = null, CatalogPlayerCountMode PlayerCountMode = CatalogPlayerCountMode.Supported,
-    int? FromPlayers = null, int? ToPlayers = null);
+    int? FromPlayers = null, int? ToPlayers = null, Guid? ImportedBy = null);
 public sealed record LocalizedTaxonomyItem(long BggId, string Name);
+public sealed record CatalogImportMember(Guid ProfileId, string DisplayName);
 public sealed record CatalogProviderFilter(long ParticipantId, string DisplayName);
 public sealed record GameListItemResponse(long BggId, string Name, string? OriginalName, string? ThumbnailImageUrl,
     GameType Type, string TypeName, IReadOnlyList<string> TypeNames,
     int? MinPlayers, int? MaxPlayers, string? BestPlayers,
     string AvailabilitySummary, bool IsDefinitelyAvailable,
     bool NeedsProviderCoordination, int ScheduledGatherings = 0, int RecordedPlays = 0, bool IsWished = false, bool CanWish = true, IReadOnlyList<ClubCollectionExpansion>? Expansions = null, PlayerCountRange? ExpansionPlayerRange = null, ComplexityInfo? ComplexityInfo = null,
-    int? MinPlayTimeMinutes = null, int? MaxPlayTimeMinutes = null, decimal? BggRating = null, int CompletedGatherings = 0);
+    int? MinPlayTimeMinutes = null, int? MaxPlayTimeMinutes = null, decimal? BggRating = null, int CompletedGatherings = 0, bool ImportedExpansionsOnly = false);
 public sealed record GameAvailabilityResponse(bool IsInBaseCollection, IReadOnlyList<CampCatalogProvider> Providers,
     bool HasCommittedProvider, bool IsOwned = false);
 public sealed record GameDetailsResponse(long BggId, string Name, string? OriginalName, string? ImageUrl, string? Description,
@@ -38,7 +39,7 @@ public sealed record GameDetailsResponse(long BggId, string Name, string? Origin
 public sealed record CatalogFilterOptions(IReadOnlyList<LocalizedTaxonomyItem> Categories,
     IReadOnlyList<KeyValuePair<GameType, string>> Types, IReadOnlyList<CatalogProviderFilter> Providers,
     IReadOnlyList<LocalizedTaxonomyItem>? Mechanics = null, IReadOnlyList<ComplexityInfo>? Complexities = null,
-    IReadOnlyList<int>? PlayerCounts = null);
+    IReadOnlyList<int>? PlayerCounts = null, IReadOnlyList<CatalogImportMember>? ImportMembers = null);
 public sealed record GameCatalogResponse(IReadOnlyList<GameListItemResponse> Items, CatalogFilterOptions Filters, int Total = 0,
     bool RatingsPending = false, bool RatingsUnavailable = false);
 public sealed record GameDemand(ClubCollectionGame Game, int InterestedParticipants, int ScheduledGatherings, string AvailabilitySummary);
@@ -144,6 +145,18 @@ public sealed class GameCatalogService(AppDbContext dbContext, EffectiveCampCata
         var played = playedSnapshots.Select(x => Features.Gatherings.GatheringGameSnapshotSerializer.Deserialize(x).BggId)
             .Where(x => x.HasValue).GroupBy(x => x!.Value).ToDictionary(x => x.Key, x => x.Count());
         IEnumerable<EffectiveGame> filtered = effective;
+        var clubImports = dbContext.ClubImportItems.AsNoTracking().Where(x => x.Club.BotChatKey == communityKey
+            && x.Club.SourceClubId == null && x.Participant.DeletedAt == null);
+        if (query.ImportedBy is { } source)
+        {
+            var edges = await clubImports.Where(x => x.Participant.PublicId == source)
+                .Select(x => new { x.GameBggId, x.ItemBggId }).ToArrayAsync(cancellationToken);
+            var byGame = edges.ToLookup(x => x.GameBggId, x => x.ItemBggId);
+            filtered = filtered.Where(x => x.IsInBaseCollection && x.IsBaseGame && byGame.Contains(x.Game.BggId))
+                .Select(x => x with { ImportedExpansionsOnly = !byGame[x.Game.BggId].Contains(x.Game.BggId),
+                    Game = x.Game with { Expansions = x.Game.Expansions
+                    .Where(e => byGame[x.Game.BggId].Contains(e.BggId)).ToArray() } });
+        }
         filtered = query.Ownership switch
         {
             "club" => filtered.Where(x => x.IsInBaseCollection),
@@ -229,7 +242,11 @@ public sealed class GameCatalogService(AppDbContext dbContext, EffectiveCampCata
             foreach (var best in BggBestPlayerRecommendation.Ranges(value.Game.BestPlayers))
                 playerCounts.UnionWith(Enumerable.Range(best.Minimum, best.Maximum - best.Minimum + 1));
         }
-        return new GameCatalogResponse(items, new CatalogFilterOptions(categories, types, providerFilters, mechanics, complexities, playerCounts.ToArray()), total,
+        var members = mode == BotMode.Club
+            ? await clubImports.Select(x => x.Participant).Distinct().ToArrayAsync(cancellationToken) : [];
+        var importMembers = members.Select(p => new CatalogImportMember(p.PublicId, Integrations.Telegram.ParticipantPresentation.GetDisplayName(p)))
+            .OrderBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.ProfileId).ToArray();
+        return new GameCatalogResponse(items, new CatalogFilterOptions(categories, types, providerFilters, mechanics, complexities, playerCounts.ToArray(), importMembers), total,
             ratings.Pending, ratings.Unavailable);
     }
 
@@ -340,12 +357,12 @@ public sealed class GameCatalogService(AppDbContext dbContext, EffectiveCampCata
             value.Game.Type, presentation.TypeName, presentation.TypeNames, value.Game.MinPlayers,
             value.Game.MaxPlayers, value.Game.BestPlayers, summary,
             committed, coordination, IsWished: value.IsWished, CanWish: value.IsBaseGame, Expansions: value.Game.Expansions, ExpansionPlayerRange: ExpansionRange(value.Game), ComplexityInfo: GameComplexityPresentation.Present(value.Game),
-            MinPlayTimeMinutes: value.Game.MinPlayTimeMinutes, MaxPlayTimeMinutes: value.Game.MaxPlayTimeMinutes);
+            MinPlayTimeMinutes: value.Game.MinPlayTimeMinutes, MaxPlayTimeMinutes: value.Game.MaxPlayTimeMinutes, ImportedExpansionsOnly: value.ImportedExpansionsOnly);
     }
 
     public static CatalogQuery NormalizeQuery(CatalogQuery query, BotMode mode) => mode == BotMode.Club
         ? query with { Availability = null, ProviderParticipantIds = [], Ownership = query.Ownership == "participants" ? null : query.Ownership }
-        : query;
+        : query with { ImportedBy = null };
 
     public static PlayerCountRange? ExpansionRange(ClubCollectionGame game)
     {
@@ -393,5 +410,5 @@ public sealed class GameCatalogService(AppDbContext dbContext, EffectiveCampCata
     }
 
     public sealed record EffectiveGame(ClubCollectionGame Game, bool IsInBaseCollection,
-        IReadOnlyList<CampCatalogProvider> Providers, bool IsOwned = false, bool IsWished = false, bool IsBaseGame = true);
+        IReadOnlyList<CampCatalogProvider> Providers, bool IsOwned = false, bool IsWished = false, bool IsBaseGame = true, bool ImportedExpansionsOnly = false);
 }

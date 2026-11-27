@@ -70,7 +70,7 @@ export function ClubCollection({ clubId, bggAvailable, back, initiallyOpenImport
           .then((value) => {
             setClubImport(value);
             if (value.status === "Completed") {
-              telegram.success("Коллекция BGG добавлена");
+              telegram.success("Коллекция BGG обновлена");
               state.reload();
             }
           })
@@ -81,20 +81,21 @@ export function ClubCollection({ clubId, bggAvailable, back, initiallyOpenImport
   }, [clubImport?.publicId, clubImport?.status, clubId]);
   const games = useMemo(() => searchGames(state.data?.collection.games ?? [], query), [state.data, query]);
   async function remove(id: number, name: string) {
-    if (busy || !state.data || !(await telegram.confirm(`Удалить «${name}» из коллекции клуба?\n\nИгра исчезнет из коллекции клуба. В уже созданных сборах сведения о ней останутся.`))) return;
+    if (busy || !state.data || !(await telegram.confirm(`Удалить «${name}» из ручной коллекции клуба? Если у игры есть связанный источник, она останется в каталоге.`))) return;
     setBusy(true);
     setError(undefined);
     try {
-      await api(`/admin/clubs/${clubId}/games/${id}?expectedRevision=${state.data.revision}`, { method: "DELETE" });
-      telegram.success("Игра удалена из коллекции");
-      state.reload();
+      const saved = await api<ClubCollectionState>(`/admin/clubs/${clubId}/games/${id}?expectedRevision=${state.data.revision}`, { method: "DELETE" });
+      state.setData(saved);
+      telegram.success(saved.collection.games.some(game => game.bggId === id)
+        ? "Ручная копия удалена. Игра осталась в связанном источнике." : "Игра удалена из коллекции");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       state.reload();
     } finally { setBusy(false); }
   }
   async function importFile(file: File) {
-    if (busy || !state.data || !(await telegram.confirm(`Полностью заменить текущую коллекцию (${plural(state.data.collection.games.length, "игра", "игры", "игр")}) содержимым файла?\n\nУже созданные сборы сохранят свои снимки игр.`))) return;
+    if (busy || !state.data || !(await telegram.confirm("Заменить ручную коллекцию клуба содержимым файла? Игры из связанных источников будут добавлены к ней."))) return;
     setBusy(true);
     setError(undefined);
     try {
@@ -123,7 +124,7 @@ export function ClubCollection({ clubId, bggAvailable, back, initiallyOpenImport
     }
   }
   async function importBgg() {
-    if (busy || !bggInput.trim() || !(await telegram.confirm("Добавить все игры и связанные дополнения из коллекции BGG?\n\nТекущие игры и выбранные дополнения не будут удалены."))) return;
+    if (busy || !bggInput.trim() || !(await telegram.confirm("Обновить коллекцию клуба по этому аккаунту BGG? Игры с отметкой Own появятся в клубе. Игры, снятые с Own, уйдут из каталога, если их добавил только этот источник."))) return;
     setBusy(true);
     setError(undefined);
     try {
@@ -154,9 +155,9 @@ export function ClubCollection({ clubId, bggAvailable, back, initiallyOpenImport
           {state.data.canEdit === false && <Notice>Общая коллекция обновляется автоматически. Для изменений откройте клуб-источник, если у вас есть права на его управление.</Notice>}
           {state.data.canEdit !== false && <>
           {!bggAvailable && <Notice kind="warning">BGG временно недоступен. Игры можно добавить из профиля OyinQ.</Notice>}
-          <details className="club-collection-tools" open={initiallyOpenImport}><summary>Инструменты коллекции</summary>
-          <Card className="form-grid">
-            <h2>Добавить коллекцию</h2>
+          <details className="club-collection-import" open={initiallyOpenImport}>
+            <summary>Импортировать коллекцию <small>Из профиля участника или BoardGameGeek</small></summary>
+            <div className="form-grid">
             <Field label="Источник коллекции">
               <select name="collectionSource" value={importSource} disabled={busy} onChange={event => setImportSource(event.target.value)}>
                 <option value="profile">Профиль OyinQ</option>
@@ -165,16 +166,18 @@ export function ClubCollection({ clubId, bggAvailable, back, initiallyOpenImport
             </Field>
             {importSource === "profile" ? <ClubProfileImport clubId={clubId} revision={state.data.revision} reload={state.reload}
               busy={busy} setBusy={setBusy} /> : <>
-            <p className="muted">Добавит игры и дополнения из коллекции BGG. Уже сохранённые останутся.</p>
+            <p className="muted">Повторный импорт сверяет игры и дополнения с отметкой Own в BGG. Игры из других источников сохраняются.</p>
             <Field label="Пользователь BGG" hint="Имя пользователя или ссылка на профиль">
               <input value={bggInput} maxLength={300} onChange={(event) => setBggInput(event.target.value)} placeholder="RollMoveClub" />
             </Field>
             <button disabled={!bggAvailable || busy || !bggInput.trim() || Boolean(clubImport && ["Queued", "Running"].includes(clubImport.status))} onClick={importBgg}>
-              {busy ? "Запускаем импорт…" : "Добавить из BGG"}
+              {busy ? "Запускаем импорт…" : "Обновить из BGG"}
             </button>
             </>}
             {clubImport && <Notice kind={clubImport.status === "Failed" ? "danger" : clubImport.status === "Completed" ? "success" : "info"}><Badge tone={importStatusTone(clubImport.status, clubImport.stage)}>{clubImport.status === "Queued" ? "В очереди" : clubImport.status === "Running" ? "Выполняется" : clubImport.status === "Completed" ? "Завершён" : "Ошибка"}</Badge><p>{clubImport.status === "Completed" ? clubImportResultText(clubImport) : clubImport.status === "Failed" ? (clubImport.error ?? "Не удалось импортировать коллекцию BGG.") : bggImportProgressText(clubImport)}</p></Notice>}
-          </Card>
+            </div>
+          </details>
+          <details className="club-collection-tools"><summary>Обновление данных и резервная копия</summary>
           <Card className="form-grid">
             <h2>Данные игр из BGG</h2>
             <p className="muted">Обновит названия, описания, обложки и характеристики. Игры и выбранные дополнения останутся в коллекции.</p>
@@ -187,9 +190,9 @@ export function ClubCollection({ clubId, bggAvailable, back, initiallyOpenImport
             <h2>Экспорт / восстановление</h2>
             <div className="row">
               <button onClick={() => download(`/admin/clubs/${clubId}/collection/export`, `club-${clubId}.json`)}>Скачать JSON</button>
-              <label className="button">
-                Импорт JSON
-                <input hidden type="file" accept="application/json,.json" onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />
+              <label className="button backup-file">
+                Восстановить из JSON
+                <input className="visually-hidden" type="file" accept="application/json,.json" onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />
               </label>
             </div>
           </Card>
@@ -201,9 +204,9 @@ export function ClubCollection({ clubId, bggAvailable, back, initiallyOpenImport
               : refresh.status === "Failed" ? "Не удалось обновить данные BGG. Коллекция не изменена; повторите позже."
               : `Обновляем данные: ${refresh.progressCurrent} из ${refresh.progressTotal}`}
           </Notice>}
-          <BrowseSearch label="Поиск по коллекции" value={query} onChange={setQuery} />
+          {Boolean(state.data.collection.games.length || query) && <BrowseSearch label="Поиск по коллекции" value={query} onChange={setQuery} />}
           {error && <Notice kind="danger">{error}</Notice>}
-          {!games.length && <Empty>{query ? "Ничего не найдено. Попробуйте другое название." : "В коллекции пока нет игр. Нажмите «+ Добавить игру», чтобы начать."}</Empty>}
+          {!games.length && <Empty>{query ? "Ничего не найдено. Попробуйте другое название." : "В коллекции клуба пока нет игр."}</Empty>}
           <div className="stack club-collection-list">
             {games.map((game) => (
               <Card key={game.bggId}>

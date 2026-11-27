@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { json } from "../../api/client";
-import { currentLocalMinute, formatLocalDateTime, isFutureLocalDateTime } from "../../app/format";
+import { currentLocalMinute, formatLocalDateTime, isFutureLocalDateTime, plural, timeZoneLabel } from "../../app/format";
 import { DateTimeField } from "../../components/DateTimeField";
-import { Card, Field, Notice } from "../../components/Ui";
+import { Field, Notice } from "../../components/Ui";
 import { useScreenRequest } from "../../hooks/useScreenRequest";
 import { useBackButton } from "../../hooks/useBackButton";
 import { telegram } from "../../telegram/webApp";
-import type { ProposalSeed, TimeProposal } from "./timeProposal";
+import { futureProposalSlots, type ProposalSeed, type TimeProposal } from "./timeProposal";
 
 type Actions = { communityKey: string; timeZone: string; saved: (value: TimeProposal) => void };
 const pathFor = (key: string, game: number, suffix = "") =>
@@ -33,7 +33,7 @@ export function ProposeTimes({ communityKey, timeZone, bggId, saved, close }: Ac
     finally { setBusy(false); }
   }
   return <form className="proposal-editor" aria-busy={busy} onSubmit={submit}>
-    <p>Выберите два или три варианта по времени клуба ({timeZone}).</p>
+    <p>Предложите два или три варианта. Часовой пояс клуба: {timeZoneLabel(timeZone)}.</p>
     {times.map((time, index) => <DateTimeField key={index} label={`Вариант ${index + 1}`} value={time}
       min={currentLocalMinute(timeZone)} required disabled={busy}
       onChange={value => setTimes(current => current.map((old, i) => i === index ? value : old))} />)}
@@ -46,8 +46,9 @@ export function ProposeTimes({ communityKey, timeZone, bggId, saved, close }: Ac
   </form>;
 }
 
-export function WishlistTimeProposal({ proposal, communityKey, timeZone, saved, create, open }: Actions & {
+export function WishlistTimeProposal({ proposal, communityKey, timeZone, saved, create, open, initiallyOpen, distinguish, createSeparate }: Actions & {
   proposal: TimeProposal; create?: (id: number, seed: ProposalSeed) => void; open?: (id: string) => void;
+  initiallyOpen?: boolean; distinguish?: boolean; createSeparate?: () => void;
 }) {
   const request = useScreenRequest();
   const [editedVotes, setEditedVotes] = useState<number[]>();
@@ -55,7 +56,7 @@ export function WishlistTimeProposal({ proposal, communityKey, timeZone, saved, 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
-  const future = proposal.slots.filter(slot => Date.parse(slot.startsAtUtc) > Date.now());
+  const future = futureProposalSlots(proposal);
   const votes = editedVotes ?? future.filter(slot => slot.voted).map(slot => slot.index);
   const chosen = future.find(slot => slot.index === chosenSlot);
   async function save(cancel = false) {
@@ -70,18 +71,24 @@ export function WishlistTimeProposal({ proposal, communityKey, timeZone, saved, 
     } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
     finally { setBusy(false); }
   }
-  return <Card className="time-proposal"><h4>{proposal.game.name}</h4>
-    {proposal.status === "open" && future.length > 0 ? <>
-      <fieldset disabled={busy} className="proposal-slots"><legend>Когда вам удобно? · {timeZone}</legend>
+  if (proposal.status !== "open" || !future.length) return proposal.gatheringId && open
+    ? <button onClick={() => open(proposal.gatheringId!)}>Открыть сбор</button>
+    : <p className="muted">{proposal.status === "cancelled" ? "Предложение закрыто." : "Предложенное время прошло."}</p>;
+  return <div className="time-proposal">
+    <details className="proposal-vote" open={initiallyOpen}><summary>Выбрать время <small>{distinguish ? formatLocalDateTime(future[0].startsAtLocal) : plural(future.length, "вариант", "варианта", "вариантов")}</small></summary>
+      <fieldset disabled={busy} className="proposal-slots"><legend>Когда вам удобно?</legend>
+        <small className="muted">Время клуба · {timeZoneLabel(timeZone)}</small>
         {proposal.slots.map(slot => <label className="check" key={slot.index}>
           <input type="checkbox" disabled={!future.includes(slot)} checked={future.includes(slot) ? votes.includes(slot.index) : slot.voted}
             onChange={event => { setFeedback(""); setEditedVotes(event.target.checked ? [...votes, slot.index] : votes.filter(id => id !== slot.index)); }} />
           <span>{formatLocalDateTime(slot.startsAtLocal)}</span><small>Могут: {slot.voteCount}</small>
         </label>)}
       </fieldset>
-      <p className="muted">Запись откроется, когда организатор создаст сбор.</p>
+      <p className="vote-note">Запись откроется после создания сбора.</p>
       <button type="button" disabled={busy || !editedVotes} onClick={() => void save()}>Сохранить ответ</button>
-      {proposal.canManage && create && <div className="content-section proposal-host">
+      {feedback && <p role="status">{feedback}</p>}
+    </details>
+    {proposal.canManage && create && <details className="proposal-management"><summary>Назначить сбор по голосованию</summary><div className="proposal-host">
         <Field label="Время для сбора"><select disabled={busy} value={chosen?.index ?? ""} onChange={event => setChosenSlot(Number(event.target.value))}>
           <option value="" disabled>Выберите время</option>
           {future.map(slot => <option key={slot.index} value={slot.index}>{formatLocalDateTime(slot.startsAtLocal)} · могут {slot.voteCount}</option>)}
@@ -89,9 +96,8 @@ export function WishlistTimeProposal({ proposal, communityKey, timeZone, saved, 
         <div className="row"><button className="primary" disabled={busy || !chosen} onClick={() => chosen && create(proposal.bggId,
           { id: proposal.id, game: proposal.game, startsAtLocal: chosen.startsAtLocal, availableTimes: future.map(slot => slot.startsAtLocal) })}>Создать сбор</button>
           <button disabled={busy} onClick={() => void save(true)}>Закрыть предложение</button></div>
-      </div>}
-    </> : proposal.gatheringId && open ? <button onClick={() => open(proposal.gatheringId!)}>Открыть сбор</button> :
-      <p>{proposal.status === "cancelled" ? "Предложение закрыто." : "Предложенное время прошло."}</p>}
-    {feedback && <p role="status">{feedback}</p>}{error && <Notice kind="danger">{error}</Notice>}
-  </Card>;
+        {createSeparate && <button className="ghost" disabled={busy} onClick={createSeparate}>Создать отдельный сбор</button>}
+      </div></details>}
+    {error && <Notice kind="danger">{error}</Notice>}
+  </div>;
 }

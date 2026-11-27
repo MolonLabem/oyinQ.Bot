@@ -24,3 +24,7 @@ export type ProposalSeed = {
   startsAtLocal: string;
   availableTimes: string[];
 };
+
+export function futureProposalSlots(proposal: TimeProposal) {
+  return proposal.slots.filter(slot => Date.parse(slot.startsAtUtc) > Date.now());
+}

@@ -1,3 +1,4 @@
+import { SharedProfilePage } from "../pages/profile/SharedProfilePage";
 import { BackButtonScope } from "../hooks/useBackButton";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
@@ -19,23 +20,34 @@ import { useAsync } from "../hooks/useAsync";
 import { profileDeletedEvent } from "./profileLifecycle";
 import { DeletedProfilePage } from "../pages/profile/ProfileDeletion";
 
+const tabs = [{ id: "gatherings", label: "Сборы", icon: "gatherings" as const }, { id: "games", label: "Игры", icon: "games" as const }, { id: "profile", label: "Профиль", icon: "profile" as const }];
+
 export function App() {
   const [deleted, setDeleted] = useState(false);
+  const [launchContext] = useState(() => miniAppLaunchContext(location.search, telegram.startParam));
+  const [sharedProfileId, setSharedProfileId] = useState(launchContext.sharedProfileId);
+  useEffect(() => {
+    if (sharedProfileId) {
+      document.title = "OyinQ — Профиль игрока";
+      return () => { document.title = "OyinQ"; };
+    }
+  }, [sharedProfileId]);
   useEffect(() => {
     const erased = () => setDeleted(true);
     window.addEventListener(profileDeletedEvent, erased);
     return () => window.removeEventListener(profileDeletedEvent, erased);
   }, []);
-  return deleted ? <DeletedProfilePage onRecreated={() => setDeleted(false)} /> : <ActiveApp />;
+  if (deleted) return <DeletedProfilePage onRecreated={() => setDeleted(false)} />;
+  if (sharedProfileId) return <SharedProfilePage id={sharedProfileId} back={() => setSharedProfileId(undefined)} />;
+  return <ActiveApp launchContext={launchContext} />;
 }
 
-function ActiveApp() {
-  const [launchContext] = useState(() => miniAppLaunchContext(location.search, telegram.startParam));
+function ActiveApp({ launchContext }: { launchContext: ReturnType<typeof miniAppLaunchContext> }) {
   const discovery = useAsync(() => api<Bootstrap>("/communities"), []);
   const capabilityState = useAsync(() => api<Capabilities>("/capabilities"), []);
   const bootstrap = discovery.error || discovery.loading ? undefined : discovery.data;
   const capabilities = capabilityState.data;
-  const [communityKey, setCommunityKey] = useState(() => launchContext.communityKey ?? localStorage.getItem("oyinq-community") ?? ""); const [tab, setTab] = useState(() => new URLSearchParams(location.search).get("tab") ?? "gatherings");
+  const [communityKey, setCommunityKey] = useState(() => launchContext.communityKey ?? localStorage.getItem("oyinq-community") ?? ""); const [tab, setTab] = useState(() => launchContext.sharedProfileId ? "profile" : new URLSearchParams(location.search).get("tab") ?? "gatherings");
   useEffect(() => {
     const openProfile = (event: MouseEvent) => {
       const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[data-profile-nav]") : null;
@@ -65,6 +77,13 @@ function ActiveApp() {
   useEffect(() => { if (!communityKey && bootstrap?.communities.length === 1) setCommunityKey(bootstrap.communities[0].key); }, [bootstrap]);
   useEffect(() => { if (communityKey) localStorage.setItem("oyinq-community", communityKey); }, [communityKey]);
   const community = useMemo(() => bootstrap?.communities.find(x => x.key === communityKey), [bootstrap, communityKey]);
+  const activeTab = mainTab(tab);
+  const sectionTitle = adminMode ? "Администрирование" : profileVisit || activeTab === "profile" ? "Профиль"
+    : community ? tabs.find(item => item.id === activeTab)?.label : "Сообщества";
+  useEffect(() => {
+    document.title = sectionTitle ? `OyinQ — ${sectionTitle}` : "OyinQ";
+    return () => { document.title = "OyinQ"; };
+  }, [sectionTitle]);
   if (capabilityState.error) return <Page title="OyinQ"><ErrorState message={capabilityState.error} retry={capabilityState.reload} /></Page>;
   if (!capabilities) return <Page title="OyinQ"><Loading /></Page>;
   if (!bootstrap) {
@@ -84,8 +103,6 @@ function ActiveApp() {
     <ProfilePage communities={bootstrap.communities} bggAvailable={capabilities.boardGameGeekAvailable}
       openGathering={(key, id) => { setProfileReturnCommunityKey(""); setCommunityKey(key); setInitialGatheringId(id); setTab("gatherings"); }} />
   </GlobalProfileShell>;
-  const tabs = [{ id: "gatherings", label: "Сборы", icon: "gatherings" as const }, { id: "games", label: "Игры", icon: "games" as const }, { id: "profile", label: "Профиль", icon: "profile" as const }];
-  const activeTab = mainTab(tab);
   const editRegistration = () => { setRegistrationEditRequest(value => value + 1); setTab("profile"); };
   const openCollection = (bggId: number, gatheringId: string) => { const visit = collectionVisitFromGathering(bggId, gatheringId); setInitialCollectionGameId(visit.bggId); setCollectionReturnGatheringId(visit.returnGatheringId); setTab("games"); };
   const backToGathering = collectionReturnGatheringId ? () => { setInitialGatheringId(collectionReturnGatheringId); setCollectionReturnGatheringId(undefined); setTab("gatherings"); } : undefined;

@@ -510,6 +510,9 @@ namespace oyinQ.Bot.Data.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("ManualCollectionJson")
+                        .HasColumnType("text");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(160)
@@ -590,6 +593,9 @@ namespace oyinQ.Bot.Data.Migrations
                     b.Property<Guid>("PublicId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("SourceCollectionJson")
+                        .HasColumnType("text");
+
                     b.Property<int>("Stage")
                         .HasColumnType("integer");
 
@@ -612,6 +618,27 @@ namespace oyinQ.Bot.Data.Migrations
                     b.HasIndex("Status", "LeaseExpiresAt", "CreatedAt");
 
                     b.ToTable("ClubBggImports", (string)null);
+                });
+
+            modelBuilder.Entity("oyinQ.Bot.Data.Entities.ClubImportItem", b =>
+                {
+                    b.Property<long>("ClubId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("ParticipantId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("GameBggId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("ItemBggId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("ClubId", "ParticipantId", "GameBggId", "ItemBggId");
+
+                    b.HasIndex("ParticipantId");
+
+                    b.ToTable("ClubImportItems");
                 });
 
             modelBuilder.Entity("oyinQ.Bot.Data.Entities.ClubMetadataRefresh", b =>
@@ -676,6 +703,21 @@ namespace oyinQ.Bot.Data.Migrations
                     b.HasIndex("Status", "LeaseExpiresAt", "CreatedAt");
 
                     b.ToTable("ClubMetadataRefreshes", (string)null);
+                });
+
+            modelBuilder.Entity("oyinQ.Bot.Data.Entities.ClubProfileLink", b =>
+                {
+                    b.Property<long>("ClubId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("ParticipantId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("ClubId", "ParticipantId");
+
+                    b.HasIndex("ParticipantId");
+
+                    b.ToTable("ClubProfileLinks");
                 });
 
             modelBuilder.Entity("oyinQ.Bot.Data.Entities.DeletedProfile", b =>
@@ -1346,6 +1388,9 @@ namespace oyinQ.Bot.Data.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)");
 
+                    b.Property<long>("BggOwnershipRevision")
+                        .HasColumnType("bigint");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1357,6 +1402,11 @@ namespace oyinQ.Bot.Data.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
+                    b.Property<bool>("IsProfileVisible")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
                     b.Property<string>("PreferredDisplayName")
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
@@ -1365,6 +1415,11 @@ namespace oyinQ.Bot.Data.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("PublicId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.Property<Guid>("ShareId")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasDefaultValueSql("gen_random_uuid()");
@@ -1387,6 +1442,9 @@ namespace oyinQ.Bot.Data.Migrations
                     b.HasIndex("PublicId")
                         .IsUnique();
 
+                    b.HasIndex("ShareId")
+                        .IsUnique();
+
                     b.HasIndex("TelegramUserId")
                         .IsUnique();
 
@@ -1403,6 +1461,10 @@ namespace oyinQ.Bot.Data.Migrations
 
                     b.Property<long>("BggId")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("BggSourceUsername")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -1901,6 +1963,25 @@ namespace oyinQ.Bot.Data.Migrations
                     b.Navigation("Club");
                 });
 
+            modelBuilder.Entity("oyinQ.Bot.Data.Entities.ClubImportItem", b =>
+                {
+                    b.HasOne("oyinQ.Bot.Data.Entities.Club", "Club")
+                        .WithMany()
+                        .HasForeignKey("ClubId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("oyinQ.Bot.Data.Entities.Participant", "Participant")
+                        .WithMany()
+                        .HasForeignKey("ParticipantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Club");
+
+                    b.Navigation("Participant");
+                });
+
             modelBuilder.Entity("oyinQ.Bot.Data.Entities.ClubMetadataRefresh", b =>
                 {
                     b.HasOne("oyinQ.Bot.Data.Entities.Club", "Club")
@@ -1910,6 +1991,21 @@ namespace oyinQ.Bot.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Club");
+                });
+
+            modelBuilder.Entity("oyinQ.Bot.Data.Entities.ClubProfileLink", b =>
+                {
+                    b.HasOne("oyinQ.Bot.Data.Entities.Club", null)
+                        .WithMany()
+                        .HasForeignKey("ClubId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("oyinQ.Bot.Data.Entities.Participant", null)
+                        .WithMany()
+                        .HasForeignKey("ParticipantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("oyinQ.Bot.Data.Entities.GameGathering", b =>

@@ -44,6 +44,10 @@ public interface IBoardGameGeekClient
         string username,
         CancellationToken cancellationToken);
 
+    Task<IReadOnlyList<BggCollectionItem>> GetCompleteOwnedItemsAsync(
+        string username, CancellationToken cancellationToken, Func<int, int?, Task>? reportCounts = null) =>
+        throw new NotSupportedException("Этот клиент не проверяет полноту коллекции BGG.");
+
     Task<IReadOnlyList<BggCollectionItem>> GetItemsByIdsAsync(
         IReadOnlyCollection<long> bggIds,
         CancellationToken cancellationToken);

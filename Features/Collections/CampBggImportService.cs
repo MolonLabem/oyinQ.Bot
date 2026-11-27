@@ -31,6 +31,22 @@ public sealed class CampBggImportService(IBoardGameGeekClient bggClient)
             selection.Select(value => value.ToDraftItem()).ToArray());
     }
 
+    public async Task<IReadOnlyList<CampImportSelectionItem>> LoadAuthoritativeSelectionAsync(
+        string username, CancellationToken cancellationToken, Func<int, int?, Task>? reportCounts = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(username);
+        var items = await bggClient.GetCompleteOwnedItemsAsync(username.Trim(), cancellationToken, reportCounts);
+        var bases = items.Where(x => !x.IsExpansion).Select(x => x.Game.BggId).ToHashSet();
+        return items.Select(item =>
+        {
+            var parent = item.ParentBggIds.FirstOrDefault(id => bases.Contains(id));
+            if (parent == 0) parent = item.ParentBggIds.FirstOrDefault();
+            return BggGameMapper.ToImportSelection(item.Game,
+                item.IsExpansion ? CollectionItemType.Expansion : CollectionItemType.BaseGame,
+                parent > 0 ? parent : null, item.ParentBggIds);
+        }).ToArray();
+    }
+
     public async Task<IReadOnlyList<CampImportSelectionItem>> LoadSelectionAsync(
         string username,
         CancellationToken cancellationToken,

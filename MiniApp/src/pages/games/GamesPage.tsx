@@ -8,11 +8,12 @@ import { WishlistPanel } from "../../components/Wishlist";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { CatalogResponse, Community, GameListItem } from "../../api/types";
-import { Badge, Pagination, Empty, ErrorState, Loading, Page, Tabs } from "../../components/Ui";
+import { Badge, Pagination, Empty, ErrorState, Loading, Page, SegmentedControl, Tabs } from "../../components/Ui";
 import { useAsync, useDebouncedValue } from "../../hooks/useAsync";
 import { successEventName } from "../../telegram/webApp";
 import { activeGroups, catalogParams, emptyFilters, filterChips, filterStorageKey, gameCount, normalizeFilters, restoreFilters, type FilterOptions } from "../../app/catalogFilters";
 import { CatalogFilters } from "./CatalogFilters";
+import { ClubCatalogQuickFilters } from "./ClubCatalogQuickFilters";
 import { plural } from "../../app/format";
 import { catalogGroups } from "../../app/catalogPagination";
 import { CloseIcon } from "../../components/CloseIcon";
@@ -24,6 +25,7 @@ export function GamesPage(props: GamesPageProps) {
   return <CommunityGames key={`${props.community.mode}:${props.community.key}`} {...props} />;
 }
 function CommunityGames({ community, bggAvailable, initialGameId, onInitialConsumed, backToGathering, createGathering, openGathering }: GamesPageProps) {
+  const [wishScope, setWishScope] = useState("club");
   const [section, setSection] = useState(() => {
     if (new URLSearchParams(location.search).get("wishlist") === "1") return "wishlist";
     try { return sessionStorage.getItem(`oyinq-games-section:${community.key}`) ?? "catalog"; } catch { return "catalog"; }
@@ -96,9 +98,15 @@ function CommunityGames({ community, bggAvailable, initialGameId, onInitialConsu
   if (selected) return <GameDetail createGathering={createGathering} openGathering={openGathering} attendanceDate={applied.attendanceDate} community={community} bggId={selected} back={() => { setSelected(undefined); initialBackToGathering?.(); }} openCampWishlist={() => setSection("wishlist")} openPerson={setSelectedPerson} />;
   return <div className={section === "catalog" ? "catalog-screen" : "games-wishes-screen"}><Page title="Игры" hideTitle>
     <Tabs label="Разделы игр" active={section} onChange={setSection} items={[{ id: "catalog", label: "Каталог" }, { id: "wishlist", label: wishlistCopy.title }]} />
-    {section === "wishlist" ? community.mode === "Camp" ? <CampWishlist community={community} bggAvailable={bggAvailable} create={createGathering} openGathering={openGathering} /> : <><WishlistPanel community={community} bggAvailable={bggAvailable} /><CommunityDemand communityKey={community.key} timeZone={community.timeZoneId} create={createGathering} open={openGathering} /></> : <>
+    {section === "wishlist" ? community.mode === "Camp" ? <CampWishlist community={community} bggAvailable={bggAvailable} create={createGathering} openGathering={openGathering} /> : <>
+      <SegmentedControl label="Чьи хотелки" active={wishScope} onChange={setWishScope}
+        items={[{ id: "club", label: "Весь клуб" }, { id: "mine", label: wishlistCopy.mine }]} />
+      {wishScope === "mine" ? <WishlistPanel community={community} bggAvailable={bggAvailable} />
+        : <CommunityDemand communityKey={community.key} timeZone={community.timeZoneId} create={createGathering} open={openGathering} />}
+    </> : <>
       <div className="catalog-browse-toolbar">
         <BrowseSearch label="Поиск игры" value={query} onChange={setQuery} placeholder="Игра или дополнение" />
+        {community.mode === "Club" && <ClubCatalogQuickFilters filters={applied} options={options} change={setApplied} />}
         <div className="catalog-browse-actions"><label className="catalog-sort"><span className="visually-hidden">Сортировка</span><select value={sort} onChange={e => setSort(e.target.value)}><option value="rating">Рейтинг BGG</option><option value="popular">Популярность</option><option value="name">По алфавиту</option></select></label>
         <button type="button" disabled={!options} aria-expanded={filtersOpen} aria-controls="catalog-filters" className={count ? "filter-button active" : "filter-button"} onClick={() => setFiltersOpen(true)}>Фильтры{count ? ` · ${count}` : ""}</button></div>
       </div>
@@ -131,6 +139,7 @@ export function CatalogGameList({ items, searching = false, open, offset = 0, li
 
 function CatalogCard({ game, open }: { game: GameListItem; open: () => void }) {
   return <GameCard game={game} context="catalog" open={open}>
+    {game.importedExpansionsOnly && <span className="game-card-secondary">Из этого профиля добавлены только дополнения</span>}
     {(game.availabilitySummary || Boolean(game.scheduledGatherings)) && <span className="catalog-card-availability">
       {game.availabilitySummary && <span className={game.needsProviderCoordination ? "availability warning" : game.isDefinitelyAvailable ? "availability success" : "availability"}>{game.availabilitySummary}</span>}
       {Boolean(game.scheduledGatherings) && <span className="catalog-activity">{plural(game.scheduledGatherings!, "сбор", "сбора", "сборов")} впереди</span>}

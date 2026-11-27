@@ -28,3 +28,9 @@ describe("Mini App launch context", () => {
     });
   });
 });
+
+it("opens a shared collection independently of the stored community context", () => {
+  const id = "1b67be1d-caba-41d0-855d-04bc29bd042d";
+  expect(miniAppLaunchContext("?community=camp", "shared-profile-" + id)).toEqual({ sharedProfileId: id });
+  expect(miniAppLaunchContext("", "shared-profile-bad/id").sharedProfileId).toBeUndefined();
+});

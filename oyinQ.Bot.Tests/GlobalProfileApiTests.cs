@@ -93,6 +93,49 @@ public sealed class GlobalProfileApiTests
                 await db.SaveChangesAsync();
             }
             var collection = await client.GetFromJsonAsync<JsonElement>("/api/miniapp/profile/collection/");
+            using var viewer = new HttpClient { BaseAddress = client.BaseAddress };
+            var sharing = "/api/miniapp/profile/sharing";
+            Assert.True((await client.GetFromJsonAsync<JsonElement>(sharing)).GetProperty("visible").GetBoolean());
+            var link = (await client.GetFromJsonAsync<JsonElement>(sharing + "/link")).GetProperty("url").GetString()!;
+            const string prefix = "https://t.me/ActualBot?startapp=shared-profile-";
+            Assert.StartsWith(prefix, link);
+            var sharedPath = "/api/miniapp/shared-profiles/" + Guid.Parse(link[prefix.Length..]);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await viewer.GetAsync(sharedPath)).StatusCode);
+            viewer.DefaultRequestHeaders.Add("X-Telegram-Init-Data", SignedData(99));
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var owner = await db.Participants.SingleAsync(p => p.TelegramUserId == 42);
+                Assert.NotEqual(owner.PublicId, owner.ShareId);
+                Assert.DoesNotContain(owner.ShareId.ToString(), JsonSerializer.Serialize(owner));
+                Assert.Equal(HttpStatusCode.NotFound, (await viewer.GetAsync("/api/miniapp/shared-profiles/" + owner.PublicId)).StatusCode);
+            }
+            var shared = await viewer.GetFromJsonAsync<JsonElement>(sharedPath);
+            Assert.Equal(["displayName", "items"], shared.EnumerateObject().Select(x => x.Name));
+            Assert.Equal("Моё имя", shared.GetProperty("displayName").GetString());
+            var item = Assert.Single(shared.GetProperty("items").EnumerateArray());
+            Assert.Equal(["bggId", "itemType", "snapshot"], item.EnumerateObject().Select(x => x.Name));
+            Assert.Equal(42, item.GetProperty("bggId").GetInt64());
+            Assert.Equal("BaseGame", item.GetProperty("itemType").GetString());
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var owner = await db.Participants.SingleAsync(p => p.TelegramUserId == 42);
+                await new ParticipantCollectionService(db).UpsertAsync(owner.Id,
+                    [new(44, CollectionItemType.Expansion, 42, new(1, "Дополнение", null, null, 1, 4, null))],
+                    CollectionItemSource.Manual, DateTimeOffset.UtcNow, default);
+            }
+            var refreshed = await viewer.GetFromJsonAsync<JsonElement>(sharedPath);
+            var expansion = Assert.Single(refreshed.GetProperty("items").EnumerateArray(), x => x.GetProperty("itemType").GetString() == "Expansion");
+            Assert.Equal(42, Assert.Single(expansion.GetProperty("snapshot").GetProperty("parentBggIds").EnumerateArray()).GetInt64());
+            Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync("/api/miniapp/profile/collection/Expansion/44")).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await viewer.PutAsJsonAsync(sharing + "?publicId=" + link[prefix.Length..], new { visible = false })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await viewer.GetAsync(sharedPath)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync(sharing, new { visible = false })).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await viewer.GetAsync(sharedPath)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(sharing + "/link")).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync(sharing, new { visible = true })).StatusCode);
+            Assert.Equal(link, (await client.GetFromJsonAsync<JsonElement>(sharing + "/link")).GetProperty("url").GetString());
             var sourceResponse = await client.GetAsync("/api/miniapp/profile/collection/imports/source?participantId=2&community=private");
             Assert.True(sourceResponse.Headers.CacheControl?.NoStore);
             var source = await sourceResponse.Content.ReadFromJsonAsync<JsonElement>();
@@ -103,6 +146,7 @@ public sealed class GlobalProfileApiTests
             Assert.Empty((await client.GetFromJsonAsync<JsonElement>("/api/miniapp/profile/plays")).GetProperty("items").EnumerateArray());
             Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/miniapp/profile/notifications")).StatusCode);
             Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync("/api/miniapp/profile/collection/BaseGame/42")).StatusCode);
+            Assert.Empty((await viewer.GetFromJsonAsync<JsonElement>(sharedPath)).GetProperty("items").EnumerateArray());
             async Task<HttpResponseMessage> DeleteProfile(bool confirmed) => await client.SendAsync(new HttpRequestMessage(HttpMethod.Delete,
                 "/api/miniapp/profile?participantId=2") { Content = JsonContent.Create(new { confirmed, telegramUserId = 99 }) });
             client.DefaultRequestHeaders.Remove("X-Telegram-Init-Data");
@@ -111,6 +155,7 @@ public sealed class GlobalProfileApiTests
             Assert.Equal(HttpStatusCode.BadRequest, (await DeleteProfile(false)).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/miniapp/profile")).StatusCode);
             Assert.Equal(HttpStatusCode.NoContent, (await DeleteProfile(true)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await viewer.GetAsync(sharedPath)).StatusCode);
             Assert.Equal(HttpStatusCode.NoContent, (await DeleteProfile(true)).StatusCode);
             foreach (var path in new[] { "/profile", "/profile/gatherings", "/profile/collection/", "/profile/notifications" })
             {
@@ -132,10 +177,10 @@ public sealed class GlobalProfileApiTests
         }
         finally { await app.StopAsync(); }
     }
-    private static string SignedData()
+    private static string SignedData(long id = 42)
     {
         var values = new SortedDictionary<string, string>(StringComparer.Ordinal)
-        { ["auth_date"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(), ["user"] = "{\"id\":42,\"first_name\":\"Игрок\"}" };
+        { ["auth_date"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(), ["user"] = JsonSerializer.Serialize(new { id, first_name = id == 42 ? "Игрок" : "Другой" }) };
         var secret = HMACSHA256.HashData(Encoding.UTF8.GetBytes("WebAppData"), Encoding.UTF8.GetBytes("123:test"));
         var hash = HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes(string.Join('\n', values.Select(x => $"{x.Key}={x.Value}"))));
         return string.Join('&', values.Select(x => $"{x.Key}={Uri.EscapeDataString(x.Value)}")) + "&hash=" + Convert.ToHexStringLower(hash);

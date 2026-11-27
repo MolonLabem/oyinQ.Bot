@@ -233,12 +233,12 @@ public sealed partial class PostgreSqlStabilizationTests
         await SeedAsync(database);
         await using (var db = database.Open())
         {
-            var club = await db.Clubs.SingleAsync(); club.CollectionRevision = 617;
-            club.CollectionJson = ClubCollectionSerializer.Serialize(new(2, [RevisionGame(1), RevisionGame(2)]));
-            await db.SaveChangesAsync();
+            var clubId = await db.Clubs.Select(c => c.Id).SingleAsync();
+            var document = ClubCollectionSerializer.Serialize(new(2, [RevisionGame(1), RevisionGame(2)]));
             await db.Database.ExecuteSqlInterpolatedAsync($$"""
+                UPDATE "Clubs" SET "CollectionRevision" = 617, "CollectionJson" = {{document}}::jsonb WHERE "Id" = {{clubId}};
                 INSERT INTO "ClubMetadataRefreshes" ("PublicId","ClubId","Status","BggIdsJson","ProgressCurrent","ProgressTotal","CreatedAt","UpdatedAt")
-                VALUES ({{Guid.NewGuid()}},{{club.Id}},0,'[1,2]',1,2,{{Now}},{{Now}})
+                VALUES ({{Guid.NewGuid()}},{{clubId}},0,'[1,2]',1,2,{{Now}},{{Now}})
                 """);
             await db.Database.MigrateAsync();
         }

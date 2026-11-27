@@ -13,7 +13,7 @@ public sealed record ClubBggImportView(Guid PublicId, string BggUsername, ClubBg
 public sealed record ClubBggImportMergeResult(ClubCollectionDocument Document, int AddedGames,
     int AddedExpansions, int OrphanExpansions);
 
-public sealed class ClubBggImportService(AppDbContext dbContext, CampBggImportService loader,
+public sealed partial class ClubBggImportService(AppDbContext dbContext, CampBggImportService loader,
     TimeProvider timeProvider, ILogger<ClubBggImportService> logger)
 {
     private static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(30);
@@ -80,27 +80,21 @@ public sealed class ClubBggImportService(AppDbContext dbContext, CampBggImportSe
 
         try
         {
-            var selection = await loader.LoadSelectionAsync(job.BggUsername, cancellationToken,
-                async progress =>
+            var selection = await loader.LoadAuthoritativeSelectionAsync(job.BggUsername, cancellationToken,
+                async (games, expansions) =>
                 {
-                    await dbContext.Entry(job).ReloadAsync(cancellationToken);
-                    if (job.LeaseId != leaseId) throw new InvalidOperationException("Задача импорта передана другому обработчику.");
-                    job.Stage = progress.Stage;
-                    job.FoundGames = progress.FoundGames;
-                    job.FoundExpansions = progress.FoundExpansions;
-                    job.ProgressCurrent = progress.FoundGames + progress.FoundExpansions;
-                    job.ProgressTotal = progress.Stage == BggImportStage.Preparing ? job.ProgressCurrent : 0;
-                    job.LeaseExpiresAt = timeProvider.GetUtcNow().Add(LeaseDuration);
-                    job.UpdatedAt = timeProvider.GetUtcNow();
-                    await dbContext.SaveChangesAsync(cancellationToken);
+                    var updated = timeProvider.GetUtcNow();
+                    var total = games + expansions.GetValueOrDefault();
+                    var stage = expansions.HasValue ? BggImportStage.Preparing : BggImportStage.FetchingExpansions;
+                    var changed = await dbContext.ClubBggImports.Where(x => x.Id == job.Id && x.LeaseId == leaseId)
+                        .ExecuteUpdateAsync(set => set.SetProperty(x => x.Stage, stage)
+                            .SetProperty(x => x.FoundGames, games).SetProperty(x => x.FoundExpansions, expansions.GetValueOrDefault())
+                            .SetProperty(x => x.ProgressCurrent, total).SetProperty(x => x.ProgressTotal, expansions.HasValue ? total : 0)
+                            .SetProperty(x => x.UpdatedAt, updated).SetProperty(x => x.LeaseExpiresAt, updated.Add(LeaseDuration)),
+                            cancellationToken);
+                    if (changed == 0) throw new InvalidOperationException("Импорт передан другому обработчику.");
                 });
-
-            await dbContext.Entry(job).ReloadAsync(cancellationToken);
-            if (job.LeaseId != leaseId) return true;
-            job.Stage = BggImportStage.Saving;
-            job.UpdatedAt = timeProvider.GetUtcNow();
-            await dbContext.SaveChangesAsync(cancellationToken);
-
+            dbContext.ChangeTracker.Clear();
             await using var finalize = await dbContext.Database.BeginTransactionAsync(cancellationToken);
             job = await dbContext.ClubBggImports
                 .FromSqlInterpolated($"SELECT * FROM \"ClubBggImports\" WHERE \"Id\" = {job.Id} FOR UPDATE")
@@ -109,8 +103,14 @@ public sealed class ClubBggImportService(AppDbContext dbContext, CampBggImportSe
             var club = await dbContext.Clubs
                 .FromSqlInterpolated($"SELECT * FROM \"Clubs\" WHERE \"Id\" = {job.ClubId} FOR UPDATE")
                 .SingleAsync(cancellationToken);
+            club.EnsureOwnCollection();
+            if (!await dbContext.OyinQCommunities.AnyAsync(x => x.Key == club.BotChatKey && x.IsActive && x.DeletedAt == null, cancellationToken))
+                throw new InvalidOperationException("Клуб больше не активен.");
+            ClubLiveCollection.Initialize(club);
             var merged = Merge(club.ReadCollection(), selection);
-            club.ReplaceCollection(merged.Document, timeProvider.GetUtcNow());
+            job.SourceCollectionJson = ClubBggSources.Serialize(job.BggUsername, selection);
+            job.FoundGames = selection.Count(x => x.ItemType == CollectionItemType.BaseGame);
+            job.FoundExpansions = selection.Count - job.FoundGames;
             job.AddedGames = merged.AddedGames;
             job.AddedExpansions = merged.AddedExpansions;
             job.OrphanExpansions = merged.OrphanExpansions;
@@ -122,6 +122,7 @@ public sealed class ClubBggImportService(AppDbContext dbContext, CampBggImportSe
             job.LeaseExpiresAt = null;
             job.UpdatedAt = timeProvider.GetUtcNow();
             await dbContext.SaveChangesAsync(cancellationToken);
+            await ClubLiveCollection.RebuildAsync(dbContext, club, timeProvider.GetUtcNow(), cancellationToken);
             await finalize.CommitAsync(cancellationToken);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)

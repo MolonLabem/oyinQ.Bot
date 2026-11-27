@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "../../api/client";
 import { changeDateTime } from "../../components/dateTimeTestHelper";
 import { ProposeTimes, WishlistTimeProposal } from "./WishlistTimeProposal";
+import { CommunityDemand } from "./CommunityDemand";
 import type { TimeProposal } from "./timeProposal";
 
 vi.mock("../../api/client", async original => ({ ...await original<object>(), api: vi.fn() }));
@@ -59,4 +60,20 @@ it("opens the host’s selected time without publishing or reserving seats", asy
   await act(async () => button("Создать сбор").click());
   expect(create).toHaveBeenCalledWith(42, { id: proposal.id, game, startsAtLocal: slots[1].startsAtLocal, availableTimes: slots.map(s => s.startsAtLocal) });
   expect(api).not.toHaveBeenCalled();
+});
+
+it("groups polls by game and keeps a poll visible after the last wish is removed", async () => {
+  const orphan = { ...proposal, id: "orphan", bggId: 43, game: { ...game, bggId: 43 }, status: "published" as const, gatheringId: "table" };
+  vi.mocked(api).mockImplementation(async path => path.startsWith("/catalog/demand")
+    ? [{ game, interestedParticipants: 2, scheduledGatherings: 0, availabilitySummary: "В клубе" }]
+    : [proposal, orphan]);
+  const open = vi.fn();
+  await act(async () => root.render(<CommunityDemand communityKey="my-club" timeZone="UTC" open={open} />));
+  const cards = host.querySelectorAll(".club-wish");
+  expect(cards).toHaveLength(2);
+  expect(cards[0].querySelectorAll(".time-proposal")).toHaveLength(1);
+  expect(cards[0].textContent).toContain("Хотят сыграть: 2");
+  expect(cards[1].textContent).not.toContain("Хотят сыграть");
+  await act(async () => button("Открыть сбор").click());
+  expect(open).toHaveBeenCalledWith("table");
 });

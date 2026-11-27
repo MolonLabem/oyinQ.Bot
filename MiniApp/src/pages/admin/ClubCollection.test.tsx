@@ -35,7 +35,8 @@ beforeEach(() => {
   progress = { publicId:'job', status:'Running', progressCurrent:1, progressTotal:3 };
   vi.mocked(api).mockImplementation(async (path, options) => {
     if (path.endsWith('/members/search')) return [{ publicId: "member-id", displayName: "Участник клуба" }];
-    if (path.endsWith('/profile-imports')) return { foundGames: 1, addedGames: 1, addedExpansions: 0, orphanExpansions: 0 };
+    if (path.endsWith('/profile-imports')) return options?.method === 'POST'
+      ? { foundGames: 1, addedGames: 1, addedExpansions: 0, orphanExpansions: 0 } : [];
     if (path.includes('metadata-refresh')) return { ...progress };
     if (options?.method === 'POST') {
       const body = JSON.parse(String(options.body));
@@ -74,16 +75,39 @@ it('imports a verified OyinQ profile with BGG offline only after confirmation', 
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await click("Найти участника");
-  const imports = () => vi.mocked(api).mock.calls.filter(([path]) => path.endsWith("/profile-imports"));
+  const imports = () => vi.mocked(api).mock.calls.filter(([path, options]) => path.endsWith("/profile-imports") && options?.method === "POST");
   expect(host.querySelector('select[name=memberProfile]')).toHaveProperty("value", "member-id");
   vi.mocked(telegram.confirm).mockResolvedValue(false);
-  await click("Добавить игры в клуб");
+  await click("Связать с клубом");
   expect(imports()).toHaveLength(0);
   vi.mocked(telegram.confirm).mockResolvedValue(true);
-  await click("Добавить игры в клуб");
+  await click("Связать с клубом");
   expect(JSON.parse(String(imports()[0][1]?.body))).toEqual({ profileId: "member-id", expectedRevision: 10 });
   expect(host.textContent).toContain("Добавлено: 1 игра");
   expect(host.querySelector('select[name=memberProfile]')).toHaveProperty("value", "");
+});
+
+it('lists linked profiles and disconnects the selected source only after confirmation', async () => {
+  const path = '/admin/clubs/1/profile-imports';
+  let linked = true;
+  vi.mocked(api).mockImplementation(async (url, options) => {
+    if (url === path) return linked ? [{ publicId: 'member-id', displayName: 'Игрок' }] : [];
+    if (options?.method === 'DELETE') {
+      expect(url).toBe(path + '/member-id?expectedRevision=10');
+      linked = false;
+      return;
+    }
+    return structuredClone(collection);
+  });
+  await mount();
+  vi.mocked(telegram.confirm).mockResolvedValue(false);
+  await click('Отвязать');
+  expect(linked).toBe(true);
+  vi.mocked(telegram.confirm).mockResolvedValue(true);
+  await click('Отвязать');
+  expect(linked).toBe(false);
+  expect(host.textContent).toContain('Профиль отвязан.');
+  expect(host.querySelector('[aria-label="Отвязать профиль: Игрок"]')).toBeNull();
 });
 it('recognizes existing games, disables no-op and submits the exact edited expansion membership', async () => {
   await mount(); await click('+ Добавить игру'); await click('Выбрать существующую');

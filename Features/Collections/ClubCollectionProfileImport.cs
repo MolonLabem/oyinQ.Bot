@@ -38,11 +38,14 @@ public sealed partial class ClubCollectionService
         var person = await dbContext.Participants.AsNoTracking()
             .Where(p => p.PublicId == profileId && p.DeletedAt == null && p.TelegramUserId > 0)
             .Select(p => new { p.Id, p.TelegramUserId }).SingleOrDefaultAsync(ct);
-        if (person is null || !await membership.IsMemberAsync(chatId, person.TelegramUserId, ct))
+        if (person is null)
             throw new KeyNotFoundException("Профиль участника этого клуба не найден.");
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
+        await ParticipantWriteStore.RequireActiveAsync(dbContext, person.Id, ct);
         var club = await LockClubAsync(clubId, ct);
+        if (!await membership.IsMemberAsync(chatId, person.TelegramUserId, ct))
+            throw new KeyNotFoundException("Профиль участника этого клуба не найден.");
         club.EnsureOwnCollection();
         EnsureRevision(club, expectedRevision);
         if (!await dbContext.OyinQCommunities.AnyAsync(c => c.Key == club.BotChatKey && c.DeletedAt == null
@@ -50,13 +53,58 @@ public sealed partial class ClubCollectionService
             throw new InvalidOperationException("Группа клуба изменилась. Откройте коллекцию заново.");
         var rows = await dbContext.ParticipantCollectionItems.AsNoTracking()
             .Where(item => item.ParticipantId == person.Id && item.Participant.DeletedAt == null).ToArrayAsync(ct);
-        if (rows.Length == 0) throw new InvalidOperationException("В профиле пока нет сохранённых игр и дополнений.");
+        ClubLiveCollection.Initialize(club);
         var snapshots = rows.Select(row => new CampBggImportDraftItem(row.BggId, row.ItemType, row.ParentBggId, row.ReadSnapshot()));
-        var merged = ClubCollectionEditor.Merge(club.ReadCollection(), snapshots, refreshMetadata: false);
-        club.ReplaceCollection(merged.Document, now);
+        var merged = ClubCollectionEditor.Merge(club.ReadCollection(), snapshots, false);
+        if (!await dbContext.ClubProfileLinks.AnyAsync(x => x.ClubId == clubId && x.ParticipantId == person.Id, ct))
+            dbContext.ClubProfileLinks.Add(new() { ClubId = clubId, ParticipantId = person.Id });
         await dbContext.SaveChangesAsync(ct);
+        await ClubLiveCollection.RebuildAsync(dbContext, club, now, ct);
         await transaction.CommitAsync(ct);
         return new(rows.Count(item => item.ItemType == CollectionItemType.BaseGame), merged.AddedGames, merged.AddedExpansions, merged.OrphanExpansions);
+    }
+
+    public async Task<ClubImportProfile[]> LinkedProfilesAsync(long clubId, CancellationToken ct)
+    {
+        await ImportChatAsync(clubId, ct);
+        var links = dbContext.ClubProfileLinks.Where(x => x.ClubId == clubId).Select(x => x.ParticipantId);
+        var people = await dbContext.Participants.AsNoTracking().Where(x => links.Contains(x.Id) && x.DeletedAt == null)
+            .ToArrayAsync(ct);
+        return people.Select(x => new ClubImportProfile(x.PublicId, ParticipantPresentation.GetDisplayName(x), x.TelegramUsername))
+            .OrderBy(x => x.DisplayName, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.PublicId).ToArray();
+    }
+
+    public async Task UnlinkProfileAsync(long clubId, Guid profileId, long expectedRevision, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var tx = await dbContext.Database.BeginTransactionAsync(ct);
+        var club = await LockClubAsync(clubId, ct);
+        club.EnsureOwnCollection();
+        EnsureRevision(club, expectedRevision);
+        var id = await dbContext.Participants.Where(x => x.PublicId == profileId).Select(x => (long?)x.Id).SingleOrDefaultAsync(ct);
+        if (id is { } participantId) await RemoveLinkAsync(club, participantId, now, ct);
+        await tx.CommitAsync(ct);
+    }
+
+    public async Task MemberDepartedAsync(long chatId, long telegramUserId, DateTimeOffset now, CancellationToken ct)
+    {
+        var clubId = await dbContext.Clubs.Where(x => x.BotChat.TelegramChatId == chatId && x.BotChat.DeletedAt == null
+            && x.SourceClubId == null).Select(x => (long?)x.Id).SingleOrDefaultAsync(ct);
+        var personId = await dbContext.Participants.Where(x => x.TelegramUserId == telegramUserId && x.DeletedAt == null)
+            .Select(x => (long?)x.Id).SingleOrDefaultAsync(ct);
+        if (clubId is null || personId is null) return;
+        await using var tx = dbContext.Database.IsRelational() ? await dbContext.Database.BeginTransactionAsync(ct) : null;
+        var club = await LockClubAsync(clubId.Value, ct);
+        if (club.SourceClubId == null) await RemoveLinkAsync(club, personId.Value, now, ct);
+        if (tx is not null) await tx.CommitAsync(ct);
+    }
+
+    private async Task RemoveLinkAsync(Club club, long participantId, DateTimeOffset now, CancellationToken ct)
+    {
+        var link = await dbContext.ClubProfileLinks.SingleOrDefaultAsync(x => x.ClubId == club.Id && x.ParticipantId == participantId, ct);
+        if (link == null) return;
+        dbContext.Remove(link);
+        await dbContext.SaveChangesAsync(ct);
+        await ClubLiveCollection.RebuildAsync(dbContext, club, now, ct);
     }
 
     private async Task<long> ImportChatAsync(long clubId, CancellationToken ct) =>

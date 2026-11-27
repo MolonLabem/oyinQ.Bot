@@ -4,7 +4,7 @@ import type { CatalogResponse, CommunityMode, GameType } from "../api/types";
 import { plural } from "./format";
 import { buildCatalogQuery, type PlayerCountMode } from "./catalogQuery";
 
-export type Filters = { fromPlayers?: number; toPlayers?: number; playerCountMode: PlayerCountMode; fromYear?: number; toYear?: number; types: GameType[]; categories: number[]; ownership: string; availability: string; planning: string; providers: number[]; complexities: string[]; mechanics: number[]; maxDurationMinutes?: number; attendanceDate?: string };
+export type Filters = { importedBy?: string; fromPlayers?: number; toPlayers?: number; playerCountMode: PlayerCountMode; fromYear?: number; toYear?: number; types: GameType[]; categories: number[]; ownership: string; availability: string; planning: string; providers: number[]; complexities: string[]; mechanics: number[]; maxDurationMinutes?: number; attendanceDate?: string };
 export type FilterOptions = CatalogResponse["filters"];
 export const emptyFilters = (): Filters => ({ playerCountMode: "supported", types: [], categories: [], ownership: "", availability: "", planning: "", providers: [], complexities: [], mechanics: [] });
 const validCount = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
@@ -40,6 +40,7 @@ export function normalizeFilters(value: unknown, mode: CommunityMode, options?: 
   const legacyPlayers = f.fromPlayers === undefined && f.toPlayers === undefined && validCount(f.players) ? f.players : undefined;
   const ownership = typeof f.ownership === "string" && Object.hasOwn(ownershipLabels, f.ownership) && (mode === "Camp" || f.ownership !== "participants") ? f.ownership : "";
   return {
+    importedBy: mode === "Club" && typeof f.importedBy === "string" && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(f.importedBy) ? f.importedBy : undefined,
     fromPlayers: validCount(f.fromPlayers) ? f.fromPlayers : legacyPlayers,
     toPlayers: validCount(f.toPlayers) ? f.toPlayers : legacyPlayers,
     playerCountMode: f.playerCountMode === "best" ? "best" : "supported",
@@ -57,19 +58,21 @@ export function normalizeFilters(value: unknown, mode: CommunityMode, options?: 
   };
 }
 export function activeGroups(f: Filters) {
-  return [f.fromPlayers !== undefined || f.toPlayers !== undefined, f.fromYear !== undefined || f.toYear !== undefined, f.types.length > 0, f.categories.length > 0, Boolean(f.ownership), Boolean(f.availability), Boolean(f.planning), f.providers.length > 0, f.complexities.length > 0, f.mechanics.length > 0, Boolean(f.maxDurationMinutes), Boolean(f.attendanceDate)].filter(Boolean).length;
+  return [Boolean(f.importedBy), f.fromPlayers !== undefined || f.toPlayers !== undefined, f.fromYear !== undefined || f.toYear !== undefined, f.types.length > 0, f.categories.length > 0, Boolean(f.ownership), Boolean(f.availability), Boolean(f.planning), f.providers.length > 0, f.complexities.length > 0, f.mechanics.length > 0, Boolean(f.maxDurationMinutes), Boolean(f.attendanceDate)].filter(Boolean).length;
 }
 export function catalogParams(key: string, mode: CommunityMode, f: Filters, search: string, sort: string) {
   const normalized = normalizeFilters(f, mode);
   const params = new URLSearchParams(buildCatalogQuery({ communityKey: key, search, sort, ...normalized }));
   for (const name of ["ownership", "availability", "planning"] as const) if (normalized[name]) params.set(name, normalized[name]);
   if (normalized.providers.length) params.set("providers", normalized.providers.join(","));
+  if (normalized.importedBy) params.set("importedBy", normalized.importedBy);
   return params.toString();
 }
 export function gameCount(n: number) { return plural(n, "игра", "игры", "игр"); }
 export function showGames(n: number) { return `Показать ${gameCount(n).replace(/игра$/, "игру")}`; }
 export function filterChips(f: Filters, options?: FilterOptions): { key: string; label: string; remove: Filters }[] {
   return [
+    ...(f.importedBy ? [{ key: "importedBy", label: `Из профиля: ${options?.importMembers?.find(member => member.profileId === f.importedBy)?.displayName ?? "Участник"}`, remove: { ...f, importedBy: undefined } }] : []),
     ...(f.attendanceDate ? [{ key: "day", label: formatDate(f.attendanceDate), remove: { ...f, attendanceDate: undefined } }] : []),
     ...(f.maxDurationMinutes ? [{ key: "duration", label: `До ${f.maxDurationMinutes} мин`, remove: { ...f, maxDurationMinutes: undefined } }] : []),
     ...(f.fromYear !== undefined || f.toYear !== undefined ? [{ key: "year", label: `Год выпуска: ${yearFilterLabel(f)}`, remove: { ...f, fromYear: undefined, toYear: undefined } }] : []),

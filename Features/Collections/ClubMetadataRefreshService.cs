@@ -142,7 +142,7 @@ public sealed class ClubMetadataRefreshService(AppDbContext dbContext, IBoardGam
                     if (!ClubCollectionSerializer.ContentEquals(new(2, [existing]), new(2, [enriched]))) changed++;
                     return enriched;
                 }).ToArray();
-                var published = club.ReplaceCollection(new(ClubCollectionDocument.CurrentVersion, games), timeProvider.GetUtcNow());
+                var published = club.RefreshMetadata(new(ClubCollectionDocument.CurrentVersion, games), timeProvider.GetUtcNow());
                 job.UpdatedGames = published ? changed : 0;
                 job.Status = ClubMetadataRefreshStatus.Completed;
             }

@@ -87,7 +87,7 @@ public sealed class CampBggImportCoordinator(
         return new CampBggImportView(import.PublicId, import.Status, import.BggUsername,
             import.Stage, import.FoundGames, import.FoundExpansions, import.ProgressCurrent, import.ProgressTotal,
             import.Status is CampBggImportStatus.Completed or CampBggImportStatus.Confirmed
-                ? CampBggImportDraftSerializer.Deserialize(import.DraftJson) : null,
+                ? CampBggImportDraftSerializer.Deserialize(import.DraftJson) with { ProfileOwnership = null } : null,
             import.Status == CampBggImportStatus.Failed
                 ? "Не удалось загрузить коллекцию BGG. Сохранённые игры не изменены; попробуйте ещё раз позже."
                 : null,
@@ -126,7 +126,7 @@ public sealed class CampBggImportCoordinator(
             return Result(replayConfirmation) with { WasAlreadyConfirmed = true };
         }
         if (import.ExpiresAt <= timeProvider.GetUtcNow()) throw new InvalidOperationException("Черновик импорта истёк.");
-        if (import.Status != CampBggImportStatus.Completed) throw new InvalidOperationException("Импорт ещё не готов.");
+        if (import.CancellationRequestedAt is not null || import.Status != CampBggImportStatus.Completed) throw new InvalidOperationException("Импорт ещё не готов.");
         var draft = CampBggImportDraftSerializer.Deserialize(import.DraftJson);
         var selected = draft.Items.Where(x => x.ItemType == CollectionItemType.BaseGame
             ? selectedBaseGameIds.Contains(x.BggId) : selectedExpansionIds.Contains(x.BggId)).ToArray();
@@ -137,8 +137,12 @@ public sealed class CampBggImportCoordinator(
             throw new InvalidOperationException("Нельзя импортировать элементы, которые BGG не подтвердил как поддерживаемые игры.");
         if (campId is { } contributionCampId) await contributionService.ConfirmImportAsync(contributionCampId, participantId, draft,
             selectedBaseGameIds, selectedExpansionIds, timeProvider.GetUtcNow(), cancellationToken);
+        if (campId is null)
+            await new ProfileBggCollectionSync(dbContext, timeProvider).StageRemovalsForConfirmationAsync(
+                participantId, draft, import.BggUsername, cancellationToken);
         await new ParticipantCollectionService(dbContext).UpsertAsync(participantId, selected,
-            CollectionItemSource.BggImport, timeProvider.GetUtcNow(), cancellationToken);
+            CollectionItemSource.BggImport, timeProvider.GetUtcNow(), cancellationToken,
+            bggSourceUsername: import.BggUsername);
         var confirmation = BuildConfirmation(draft, selectedBaseGameIds, selectedExpansionIds);
         import.Status = CampBggImportStatus.Confirmed;
         import.ConfirmationJson = CampBggImportConfirmationSerializer.Serialize(confirmation);

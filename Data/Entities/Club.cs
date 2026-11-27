@@ -10,6 +10,7 @@ public sealed class Club
     public BotMode BotChatMode { get; private set; } = BotMode.Club;
     public string Name { get; set; } = string.Empty;
     public string CollectionJson { get; set; } = ClubCollectionSerializer.Serialize(ClubCollectionDocument.Empty);
+    public string? ManualCollectionJson { get; set; }
     public long CollectionRevision { get; set; } = 1;
     public long? SourceClubId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
@@ -29,6 +30,21 @@ public sealed class Club
         CollectionRevision++;
         UpdatedAt = now.ToUniversalTime();
         return true;
+    }
+
+    public bool RefreshMetadata(ClubCollectionDocument document, DateTimeOffset now)
+    {
+        if (ManualCollectionJson is { } json)
+        {
+            var manual = ClubCollectionSerializer.Deserialize(json);
+            var metadata = document.Games.ToDictionary(x => x.BggId);
+            ManualCollectionJson = ClubCollectionSerializer.Serialize(manual with
+            {
+                Games = manual.Games.Select(game => metadata.TryGetValue(game.BggId, out var updated)
+                    ? ClubMetadataRefreshService.EnrichPreservingMembership(game, updated) : game).ToArray()
+            });
+        }
+        return ReplaceCollection(document, now);
     }
 
     public void EnsureOwnCollection()

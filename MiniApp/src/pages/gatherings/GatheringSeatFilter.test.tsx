@@ -8,6 +8,7 @@ import { api } from "../../api/client";
 import { GatheringsPage } from "./GatheringsPage";
 let root: Root; let host: HTMLDivElement;
 const community = { key: "camp", name: "Кэмп", mode: "Camp" as const, timeZoneId: "UTC" };
+const fullTable = { card: { publicId: "full", gameName: "Каркассон", occupiedSeats: 4, maximumPlayers: 4 }, status: "Full", isOrganizer: false };
 async function click(text: string) { await act(async () => [...host.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === text)!.click()); }
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); vi.clearAllMocks();
@@ -34,6 +35,7 @@ it("shows the viewer's signup, queue position and one organizer label, then refr
   expect(host.textContent).not.toContain("Вы записаны"); expect(host.textContent).not.toContain("Коробка пока не подтверждена");
 });
 it("requests seats, shows a filtered empty state and omits seats from history", async () => {
+  vi.mocked(api).mockResolvedValueOnce({ items: [fullTable] });
   await act(async () => root.render(<GatheringsPage community={community} bggAvailable={false} onInitialConsumed={() => {}} editRegistration={() => {}} openCollection={() => {}} />));
   await click("Есть места");
   expect(api).toHaveBeenLastCalledWith(expect.stringContaining("seats=available"), { cache: "no-store" });
@@ -47,6 +49,7 @@ it("requests seats, shows a filtered empty state and omits seats from history", 
   await click("Показать все"); expect(vi.mocked(api).mock.lastCall?.[0]).not.toContain("seats=");
 });
 it("refreshes the selected filter after mutations and ignores a late response for another filter", async () => {
+  vi.mocked(api).mockResolvedValueOnce({ items: [fullTable] });
   await act(async () => root.render(<GatheringsPage community={community} bggAvailable={false} onInitialConsumed={() => {}} editRegistration={() => {}} openCollection={() => {}} />));
   let resolve!: (value: unknown) => void;
   vi.mocked(api).mockImplementationOnce(() => new Promise(r => { resolve = r; }));
@@ -55,4 +58,12 @@ it("refreshes the selected filter after mutations and ignores a late response fo
   expect(host.textContent).not.toContain("Старый ответ");
   await act(async () => window.dispatchEvent(new Event("success")));
   expect(vi.mocked(api).mock.lastCall?.[0]).toContain("seats=full");
+});
+
+it("offers one create action and omits seat filters when the unfiltered upcoming list is empty", async () => {
+  await act(async () => root.render(<GatheringsPage community={community} bggAvailable={false} onInitialConsumed={() => {}} editRegistration={() => {}} openCollection={() => {}} />));
+  expect(host.querySelector('[aria-label="Наличие мест"]')).toBeNull();
+  expect([...host.querySelectorAll("button")].filter(button => button.textContent === "Создать сбор")).toHaveLength(1);
+  await click("История");
+  expect(host.textContent).toContain("История сборов пока пуста");
 });

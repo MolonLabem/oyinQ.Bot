@@ -172,7 +172,7 @@ public static class ClubCollectionRefreshGenerator
         var newIds = CollectionIds(document);
         var oldLinks = ExpansionLinks(current);
         var newLinks = ExpansionLinks(document);
-        var changed = club.ReplaceCollection(document, DateTimeOffset.UtcNow);
+        var changed = await ClubCollectionService.ReplaceAndPruneAsync(dbContext, club, document, DateTimeOffset.UtcNow, cancellationToken);
         if (changed) await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         Console.WriteLine($"Applied Club '{clubKey}' reconciliation: changed={changed}, "

@@ -276,6 +276,35 @@ public sealed partial class PostgreSqlStabilizationTests
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     [PostgreSqlFact]
+    public async Task ExistingProfilesGetSeparateShareLinksAndKeepTheirVisibilityChoice()
+    {
+        await using var database = await Database.CreateAsync("20261127053804_WishlistTimeProposals");
+        await using var db = database.Open();
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO "Participants" ("TelegramUserId","DisplayName","CreatedAt","UpdatedAt")
+            VALUES (111,'Первый игрок',now(),now()),(222,'Второй игрок',now(),now());
+            """);
+
+        await db.Database.MigrateAsync();
+        var owners = await db.Participants.OrderBy(p => p.TelegramUserId).ToArrayAsync();
+        Assert.Equal(2, owners.Length);
+        Assert.All(owners, owner =>
+        {
+            Assert.True(owner.IsProfileVisible);
+            Assert.NotEqual(Guid.Empty, owner.ShareId);
+            Assert.DoesNotContain(owner.ShareId, owners.Select(p => p.PublicId));
+        });
+        Assert.NotEqual(owners[0].ShareId, owners[1].ShareId);
+
+        owners[0].IsProfileVisible = false;
+        await db.SaveChangesAsync();
+        await db.Database.MigrateAsync();
+        var saved = await db.Participants.AsNoTracking().SingleAsync(p => p.TelegramUserId == 111);
+        Assert.False(saved.IsProfileVisible);
+        Assert.Equal(owners[0].ShareId, saved.ShareId);
+    }
+
+    [PostgreSqlFact]
     public async Task MigrationsBackfillPersonalOwnershipWithoutLosingCampCommitmentsOrRegistration()
     {
         await using var database = await Database.CreateAsync("20260903073138_AddGatheringGuests");
@@ -501,8 +530,23 @@ public sealed partial class PostgreSqlStabilizationTests
         }
         await using (var writer = database.Open())
         {
-            await new ClubCollectionService(writer).RemoveGameAsync(sourceId, 42, 3, Now, default);
-            await new ClubCollectionService(writer).RemoveGameAsync(sourceId, 43, 4, Now, default);
+            var sync = new ClubBggImportService(writer, new(new Bgg()), Time, NullLogger<ClubBggImportService>.Instance);
+            var target = Assert.Single(await sync.GetSyncTargetsAsync(default));
+            var preview = await sync.SynchronizeAsync(target, [], false, default);
+            Assert.Equal(2, preview.Removed);
+            Assert.Equal(2, (await new ClubCollectionService(writer).GetAsync(consumerId, default)).Collection.Games.Count);
+            var binding = await writer.OyinQCommunities.SingleAsync(x => x.Club!.Id == sourceId);
+            binding.IsActive = false;
+            await writer.SaveChangesAsync();
+            Assert.Empty(await sync.GetSyncTargetsAsync(default));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => sync.SynchronizeAsync(target, [], true, default));
+            binding.IsActive = true;
+            await writer.SaveChangesAsync();
+            Assert.Equal(preview, await sync.SynchronizeAsync(target, [], true, default));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => sync.SynchronizeAsync(target, [], true, default));
+            var remaining = await new ClubCollectionService(writer).GetAsync(consumerId, default);
+            Assert.Equal(42, Assert.Single(remaining.Collection.Games).BggId);
+            await new ClubCollectionService(writer).RemoveGameAsync(sourceId, 42, remaining.Revision, Now, default);
         }
         await using (var reader = database.Open())
         {
@@ -554,7 +598,8 @@ public sealed partial class PostgreSqlStabilizationTests
     {
         await using var db = database.Open();
         Participant p;
-        if ((await db.Database.GetPendingMigrationsAsync()).Contains("20261003073652_ProfileDeletion"))
+        var pending = (await db.Database.GetPendingMigrationsAsync()).ToHashSet();
+        if (pending.Contains("20261127065643_ClubImportSourcesAndProfileVisibility"))
         {
             // Upgrade fixtures must use the old schema rather than current identity code before migration.
             var id = await db.Database.SqlQuery<long>($"INSERT INTO \"Participants\" (\"TelegramUserId\", \"DisplayName\", \"CreatedAt\", \"UpdatedAt\") VALUES (12345, 'Игрок', {Now}, {Now}) RETURNING \"Id\" AS \"Value\"").ToArrayAsync();
@@ -570,6 +615,16 @@ public sealed partial class PostgreSqlStabilizationTests
             db.Camps.Add(c); db.CampRegistrations.Add(new() { Camp = c, ParticipantId = p.Id, City = "Алматы", NeedsAccommodation = false,
                 SelectedDays = [new() { Date = DateOnly.FromDateTime(Now.UtcDateTime) }] });
         }
+        else if (pending.Contains("20261127071810_LiveCollectionSources"))
+        {
+            db.OyinQCommunities.Add(community);
+            await db.SaveChangesAsync();
+            var document = ClubCollectionSerializer.Serialize(new(2, []));
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO "Clubs" ("BotChatKey","BotChatMode","Name","CollectionJson","CollectionRevision","CreatedAt","UpdatedAt")
+                VALUES ('club',0,'Сообщество',{document}::jsonb,1,{Now},{Now})
+                """);
+        }
         else db.Clubs.Add(new() { BotChat = community, CollectionJson = ClubCollectionSerializer.Serialize(new(2, [])) });
         await db.SaveChangesAsync(); return p;
     }
@@ -580,6 +635,9 @@ public sealed partial class PostgreSqlStabilizationTests
         { if (lookup is not null) await lookup(); return new(new ExternalGame(42, "Игра", 1, 4, null, "https://boardgamegeek.com/boardgame/42"), Expansions); }
         public Task<IReadOnlyList<BggBaseGameSearchResult>> SearchAsync(string q, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<ExternalGame>> GetOwnedBaseGamesAsync(string u, CancellationToken ct) => importGames is null ? throw new NotSupportedException() : Task.FromResult(importGames);
+        public Task<IReadOnlyList<BggCollectionItem>> GetCompleteOwnedItemsAsync(string username, CancellationToken ct,
+            Func<int, int?, Task>? reportCounts = null) => importGames is null ? throw new NotSupportedException()
+                : Task.FromResult<IReadOnlyList<BggCollectionItem>>(importGames.Select(x => new BggCollectionItem(x, false, [])).ToArray());
         public Task<IReadOnlyList<BggOwnedExpansion>> GetOwnedExpansionsAsync(string u, CancellationToken ct) => importGames is null ? throw new NotSupportedException() : Task.FromResult<IReadOnlyList<BggOwnedExpansion>>([]);
         public Task<IReadOnlyList<BggCollectionItem>> GetItemsByIdsAsync(IReadOnlyCollection<long> ids, CancellationToken ct) => Task.FromResult<IReadOnlyList<BggCollectionItem>>([]);
     }

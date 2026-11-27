@@ -4,6 +4,9 @@ public sealed class Participant
 {
     public long Id { get; set; }
     public Guid PublicId { get; set; } = Guid.NewGuid();
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid ShareId { get; set; } = Guid.NewGuid();
+    public bool IsProfileVisible { get; set; } = true;
     public long TelegramUserId { get; set; }
     public string? TelegramUsername { get; set; }
     public string DisplayName { get; set; } = string.Empty;
@@ -14,6 +17,7 @@ public sealed class Participant
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
+    public long BggOwnershipRevision { get; set; }
 
     public ICollection<GameGathering> OrganizedGatherings { get; set; } = [];
     public ICollection<GameGatheringParticipant> GatheringParticipations { get; set; } = [];

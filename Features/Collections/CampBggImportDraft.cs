@@ -3,10 +3,14 @@ using oyinQ.Bot.Data.Entities;
 
 namespace oyinQ.Bot.Features.Collections;
 
-public sealed record CampBggImportDraft(int Version, string BggUsername, IReadOnlyList<CampBggImportDraftItem> Items)
+public sealed record CampBggImportDraft(int Version, string BggUsername, IReadOnlyList<CampBggImportDraftItem> Items,
+    ProfileBggOwnershipProof? ProfileOwnership = null)
 {
     public const int CurrentVersion = 3;
 }
+
+public sealed record ProfileBggOwnershipProof(IReadOnlyList<string> Accounts, int ConfirmedImportCount,
+    IReadOnlyList<CampImportItemKey> OtherOwned, long? OwnershipRevision = null);
 
 public sealed record CampBggImportDraftItem(
     long BggId,

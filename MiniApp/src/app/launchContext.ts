@@ -1,4 +1,5 @@
 export interface MiniAppLaunchContext {
+  sharedProfileId?: string;
   communityKey?: string;
   gatheringId?: string;
 }
@@ -6,6 +7,7 @@ export interface MiniAppLaunchContext {
 export function miniAppLaunchContext(search: string, startParameter?: string): MiniAppLaunchContext {
   const query = new URLSearchParams(search);
   const direct = startParameterContext(startParameter);
+  if (direct.sharedProfileId) return direct;
   return {
     communityKey: nonEmpty(query.get("community")) ?? direct.communityKey,
     gatheringId: nonEmpty(query.get("gathering")) ?? direct.gatheringId
@@ -13,6 +15,8 @@ export function miniAppLaunchContext(search: string, startParameter?: string): M
 }
 
 function startParameterContext(parameter?: string): MiniAppLaunchContext {
+  const profile = /^shared-profile-([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.exec(parameter ?? "");
+  if (profile) return { sharedProfileId: profile[1] };
   if (parameter?.startsWith("community-")) {
     return { communityKey: nonEmpty(parameter.slice("community-".length)) };
   }

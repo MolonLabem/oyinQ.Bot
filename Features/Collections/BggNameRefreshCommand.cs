@@ -83,7 +83,7 @@ public static class BggNameRefreshCommand
             };
             var updatedJson = ClubCollectionSerializer.Serialize(updated);
             if (string.Equals(club.CollectionJson, updatedJson, StringComparison.Ordinal)) continue;
-            club.ReplaceCollection(updated, now);
+            club.RefreshMetadata(updated, now);
             changedClubs++;
         }
 

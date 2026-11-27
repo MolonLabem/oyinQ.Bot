@@ -15,6 +15,7 @@ public sealed class ClubBggImport
     public int AddedGames { get; set; }
     public int AddedExpansions { get; set; }
     public int OrphanExpansions { get; set; }
+    public string? SourceCollectionJson { get; set; }
     public string? Error { get; set; }
     public Guid? LeaseId { get; set; }
     public DateTimeOffset? LeaseExpiresAt { get; set; }

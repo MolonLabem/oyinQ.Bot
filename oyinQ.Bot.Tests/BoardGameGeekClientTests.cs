@@ -10,6 +10,40 @@ namespace oyinQ.Bot.Tests;
 
 public sealed class BoardGameGeekClientTests
 {
+    [Theory]
+    [InlineData("<errors><error message='User not found'/></errors>")]
+    [InlineData("<items/>")]
+    [InlineData("<items totalitems='2'><item objectid='9'><name>A</name><status own='1'/></item></items>")]
+    [InlineData("<items totalitems='1'><item objectid='9'><name>A</name><status own='0'/></item></items>")]
+    public async Task AuthoritativeOwnershipRejectsIncompleteCollection(string xml)
+    {
+        var client = CreateClient(new StubHttpMessageHandler(_ => XmlResponse(HttpStatusCode.OK, xml)));
+        await Assert.ThrowsAsync<InvalidDataException>(() => client.GetCompleteOwnedItemsAsync("owner", default));
+    }
+
+    [Fact]
+    public async Task AuthoritativeOwnershipKeepsOrphanExpansionListedInBothViews()
+    {
+        var client = CreateClient(new StubHttpMessageHandler(request => XmlResponse(HttpStatusCode.OK,
+            request.RequestUri!.AbsolutePath.EndsWith("/collection", StringComparison.Ordinal)
+                ? "<items totalitems='1'><item objectid='9'><name>A</name><status own='1'/></item></items>"
+                : "<items><item id='9' type='boardgameexpansion'><name type='primary' value='A'/></item></items>")));
+        var result = Assert.Single(await client.GetCompleteOwnedItemsAsync("owner", default));
+        Assert.True(result.IsExpansion);
+        Assert.Empty(result.ParentBggIds);
+    }
+
+    [Fact]
+    public async Task AuthoritativeOwnershipRejectsMissingThingAndAcceptsExplicitEmpty()
+    {
+        var response = "<items totalitems='1'><item objectid='9'><name>A</name><status own='1'/></item></items>";
+        var client = CreateClient(new StubHttpMessageHandler(request => XmlResponse(HttpStatusCode.OK,
+            request.RequestUri!.Query.Contains("excludesubtype") ? response : "<items totalitems='0'/>")));
+        await Assert.ThrowsAsync<InvalidDataException>(() => client.GetCompleteOwnedItemsAsync("owner", default));
+        response = "<items totalitems='0'/>";
+        Assert.Empty(await client.GetCompleteOwnedItemsAsync("owner", default));
+    }
+
     [Fact]
     public async Task ExpansionMetadataFailureRetainsEveryOfficialExpansionLink()
     {

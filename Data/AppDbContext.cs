@@ -6,6 +6,8 @@ namespace oyinQ.Bot.Data;
 
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
+    public DbSet<ClubProfileLink> ClubProfileLinks => Set<ClubProfileLink>();
+    public DbSet<ClubImportItem> ClubImportItems => Set<ClubImportItem>();
     public DbSet<BggRatingCacheEntry> BggRatingCache => Set<BggRatingCacheEntry>();
     public DbSet<CampBringRequest> CampBringRequests => Set<CampBringRequest>();
     public DbSet<CampBringRequester> CampBringRequesters => Set<CampBringRequester>();
@@ -120,7 +122,22 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             b.HasIndex(x => new { x.State, x.AttemptedAt });
         });
         modelBuilder.Entity<GameGathering>().Property<string>("LegacyPlayOutcomeJson").HasColumnType("jsonb");
+        modelBuilder.Entity<ClubProfileLink>(b =>
+        {
+            b.HasKey(x => new { x.ClubId, x.ParticipantId });
+            b.HasOne<Club>().WithMany().HasForeignKey(x => x.ClubId);
+            b.HasOne<Participant>().WithMany().HasForeignKey(x => x.ParticipantId);
+        });
+        modelBuilder.Entity<ClubImportItem>(b =>
+        {
+            b.HasKey(x => new { x.ClubId, x.ParticipantId, x.GameBggId, x.ItemBggId });
+            b.HasOne(x => x.Club).WithMany().HasForeignKey(x => x.ClubId);
+            b.HasOne(x => x.Participant).WithMany().HasForeignKey(x => x.ParticipantId);
+        });
         modelBuilder.Entity<Participant>().Property(x => x.PublicId).HasDefaultValueSql("gen_random_uuid()");
+        modelBuilder.Entity<Participant>().Property(x => x.ShareId).HasDefaultValueSql("gen_random_uuid()");
+        modelBuilder.Entity<Participant>().HasIndex(x => x.ShareId).IsUnique();
+        modelBuilder.Entity<Participant>().Property(x => x.IsProfileVisible).HasDefaultValue(true);
         modelBuilder.Entity<GameGatheringGuest>().Property(x => x.PublicId).HasDefaultValueSql("gen_random_uuid()");
         modelBuilder.Entity<Participant>().HasIndex(x => x.PublicId).IsUnique();
         modelBuilder.Entity<GameGatheringGuest>().HasIndex(x => x.PublicId).IsUnique();

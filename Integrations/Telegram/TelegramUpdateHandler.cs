@@ -31,6 +31,19 @@ public sealed class TelegramUpdateHandler(
         await TrackKnownChatAsync(update, cancellationToken);
         if (update.Message is { } observedMessage)
             await postingTopics.ObserveAsync(observedMessage, cancellationToken);
+        var departure = update switch
+        {
+            { ChatMember: { } member } when member.NewChatMember.Status is ChatMemberStatus.Left or ChatMemberStatus.Kicked
+                || member.NewChatMember is ChatMemberRestricted { IsMember: false } => (member.Chat.Id, member.NewChatMember.User.Id),
+            { Message: { LeftChatMember: { } formerMember } serviceMessage } => (serviceMessage.Chat.Id, formerMember.Id),
+            _ => ((long ChatId, long UserId)?)null
+        };
+        if (departure is { } departed)
+        {
+            await new ClubCollectionService(dbContext).MemberDepartedAsync(departed.ChatId, departed.UserId,
+                DateTimeOffset.UtcNow, cancellationToken);
+            return;
+        }
         if (update.Message is { MigrateToChatId: { } migrateTo } toMessage)
         {
             await HandleChatMigrationAsync(toMessage.Chat.Id, migrateTo, cancellationToken);

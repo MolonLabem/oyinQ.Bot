@@ -30,6 +30,8 @@ internal static class ClubEndpoints
         clubs.MapPost("/{clubId:long}/bgg-imports", QueueBggImportAsync);
         clubs.MapPost("/{clubId:long}/profile-imports/members/search", FindProfilesAsync);
         clubs.MapPost("/{clubId:long}/profile-imports", ImportProfileAsync);
+        clubs.MapGet("/{clubId:long}/profile-imports", LinkedProfilesAsync);
+        clubs.MapDelete("/{clubId:long}/profile-imports/{publicId:guid}", UnlinkProfileAsync);
         clubs.MapGet("/{clubId:long}/bgg-imports/{publicId:guid}", GetBggImportAsync);
         return group;
     }
@@ -41,6 +43,29 @@ internal static class ClubEndpoints
         request.HttpContext.Response.Headers.CacheControl = "no-store";
         if (await AdminAsync(request, clubId, authenticator, authorization, ct) is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try { return Results.Ok(await service.FindProfilesAsync(clubId, body.Query, membership, ct)); }
+        catch (Exception ex) { return MiniAppEndpointSupport.FromException(ex); }
+    }
+
+    private static async Task<IResult> LinkedProfilesAsync(HttpRequest request, long clubId,
+        TelegramMiniAppAuthenticator authenticator, IAdminAuthorizationService authorization, ClubCollectionService service,
+        CancellationToken ct)
+    {
+        request.HttpContext.Response.Headers.CacheControl = "no-store";
+        if (await AdminAsync(request, clubId, authenticator, authorization, ct) is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        try { return Results.Ok(await service.LinkedProfilesAsync(clubId, ct)); }
+        catch (Exception ex) { return MiniAppEndpointSupport.FromException(ex); }
+    }
+
+    private static async Task<IResult> UnlinkProfileAsync(HttpRequest request, long clubId, Guid publicId, long expectedRevision,
+        TelegramMiniAppAuthenticator authenticator, IAdminAuthorizationService authorization, ClubCollectionService service,
+        TimeProvider clock, CancellationToken ct)
+    {
+        if (await AdminAsync(request, clubId, authenticator, authorization, ct) is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        try
+        {
+            await service.UnlinkProfileAsync(clubId, publicId, expectedRevision, clock.GetUtcNow(), ct);
+            return Results.NoContent();
+        }
         catch (Exception ex) { return MiniAppEndpointSupport.FromException(ex); }
     }
 

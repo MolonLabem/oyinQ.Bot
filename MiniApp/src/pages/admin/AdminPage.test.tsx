@@ -128,7 +128,8 @@ describe("first gathering", () => {
     expect(localStorage.getItem("oyinq-admin-community")).toBe("club-8");
     await click("Импортировать коллекцию");
     expect(api).toHaveBeenCalledWith("/admin/clubs/8/collection", undefined);
-    expect(host.querySelector("details.club-collection-tools")).toHaveProperty("open", true);
+    expect(host.querySelector("details.club-collection-import")).toHaveProperty("open", true);
+    expect(host.querySelector("details.club-collection-tools")).toHaveProperty("open", false);
     await click("Назад");
     await click("Создать первый сбор");
     expect(title()).toBe("Новый сбор");

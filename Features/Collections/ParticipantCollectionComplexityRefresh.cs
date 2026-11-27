@@ -63,6 +63,8 @@ public sealed class ParticipantCollectionComplexityRefresh(
                 .ExecuteUpdateAsync(set => set.SetProperty(x => x.SnapshotJson, json)
                     .SetProperty(x => x.UpdatedAt, now), ct);
         }
+        foreach (var owner in plans.Select(x => x.Row.ParticipantId).Distinct().Order())
+            await ClubLiveCollection.RefreshParticipantAsync(db, owner, now, ct);
         await transaction.CommitAsync(ct);
         return new(ids.Length, plans.Count, updated, plans.Count - updated, unresolved.Order().ToArray());
     }

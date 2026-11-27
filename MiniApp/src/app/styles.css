@@ -127,7 +127,10 @@ a { color: var(--color-accent-ink); }.app-shell { min-height: 100vh; min-height:
 .gathering-list-screen .page-header > button { width: auto; flex-shrink: 0; padding: 10px 13px; font-size: .85rem; box-shadow: none; }
 .gathering-list-screen .page-header h1 { font-size: 1.65rem; }
 .gathering-list-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
-.gathering-list-toolbar > .page-tabs { flex: 1 1 190px; min-width: 0; margin: 0; }
+.gathering-list-toolbar > .page-tabs { flex: 1 1 max-content; min-width: 0; margin: 0; }
+.gathering-list-empty { padding: var(--space-4) 0; }
+.gathering-list-empty h2 { margin: 0; font-size: 1.25rem; }
+.gathering-list-empty p { margin: var(--space-2) 0 var(--space-4); color: var(--muted); }
 .gathering-list-toolbar > button { flex: none; margin-left: auto; font-size: var(--font-small); padding-inline: 12px; }
 .gathering-days { display: grid; gap: 28px; margin-top: 24px; }
 .gathering-day-heading { display: flex; align-items: center; gap: 14px; margin: 0 0 12px; font-size: 1rem; font-weight: 650; text-transform: capitalize; }
@@ -566,6 +569,9 @@ body.game-picker-open { overflow: hidden; }.game-picker { position: relative; }.
 
 /* Catalog browsing keeps the games in view; the modal has one scrolling surface. */
 .catalog-browse-toolbar { display: grid; gap: 10px; margin-block: 16px 10px; }
+.catalog-quick-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.catalog-quick-filters label { display: grid; align-content: end; gap: var(--space-1); min-width: 0; color: var(--muted); font-size: var(--font-caption); }
+.catalog-quick-filters select { width: 100%; min-width: 0; min-height: var(--touch-target); }
 .catalog-browse-actions { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
 .catalog-browse-toolbar .field { margin: 0; }
 .catalog-sort { min-width: 0; flex: 1 1 11em; }
@@ -587,6 +593,11 @@ body.game-picker-open { overflow: hidden; }.game-picker { position: relative; }.
 .catalog-dialog::backdrop { background: rgb(0 0 0 / .48); }
 .club-add-action { width: 100%; margin-bottom: 18px; min-height: 50px; }
 .club-collection-tools { margin-bottom: 12px; }
+.club-collection-import { margin-bottom: var(--space-2); border: var(--surface-border); border-radius: var(--radius-control); background: var(--surface); }
+.club-collection-import > summary { min-height: var(--touch-target); padding: var(--space-3) var(--space-4); cursor: pointer; font-weight: 650; }
+.club-collection-import > summary small { display: block; margin-top: var(--space-1); font-weight: 400; color: var(--muted); }
+.club-collection-import > .form-grid { padding: 0 var(--space-4) var(--space-4); }
+.backup-file:focus-within { outline: 3px solid var(--color-accent-ink); outline-offset: 2px; }
 .club-collection-tools > summary, .club-collection-technical > summary { cursor: pointer; padding: 14px 0; color: var(--muted); }
 .club-collection-tools .card { margin-block: 12px; }
 .club-collection-technical { margin-top: 24px; font-size: .85rem; }
@@ -596,7 +607,8 @@ body.game-picker-open { overflow: hidden; }.game-picker { position: relative; }.
 .club-game-dialog .game-picker.search-mode { position: relative; inset: auto; height: auto; max-height: none; padding: 0; background: transparent; }
 .club-game-dialog .game-picker-results { overflow: visible; }
 .catalog-dialog-layout { display: flex; flex-direction: column; max-height: calc(var(--catalog-panel-height) - 2px); }
-.catalog-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: var(--surface-border); flex-shrink: 0; }
+.catalog-dialog-layout > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: var(--surface-border); flex-shrink: 0; }
+.game-snapshot-dialog .catalog-dialog-scroll { padding-block: var(--space-4); }
 .catalog-dialog h2 { font-size: 1.125rem; margin: 0; }
 .catalog-dialog header .catalog-filter-close { display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; flex: 0 0 44px; padding: 0; border: 0; background: transparent; box-shadow: none; }
 .close-icon { display: block; width: 22px; height: 22px; flex-shrink: 0; }
@@ -706,7 +718,7 @@ button.collection-delete::before { content: ""; position: absolute; inset: 6px; 
 
 .wish-toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 10px; }
 .wish-toolbar button { min-height: 44px; flex: 1 1 auto; padding-inline: 10px; }
-.wish-toolbar .wish-refresh { flex: 0 0 44px; display: grid; place-items: center; padding: 0; }
+.wish-toolbar .wish-refresh, .club-demand-heading .wish-refresh { flex: 0 0 var(--touch-target); width: var(--touch-target); display: grid; place-items: center; padding: 0; }
 .wish-refresh svg { width: 20px; height: 20px; }
 .wish-toolbar .active { border-color: var(--color-brand); color: var(--color-brand); }
 .wish-list-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; color: var(--muted); font-size: var(--font-small); }
@@ -933,8 +945,19 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .dashboard-statuses:empty { display: none; }
 .dashboard-statuses + button { margin-top: 14px; }
 .proposal-editor, .proposal-host { display: grid; gap: var(--space-3); margin-top: var(--space-3); }
-.proposal-editor .field, .proposal-host .field, .time-proposal h4 { margin: 0; }
-.time-proposal h4 { font-size: var(--font-section); overflow-wrap: anywhere; }
+.proposal-editor .field, .proposal-host .field { margin: 0; }
+.club-demand-heading { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
+.club-demand-heading { margin: var(--space-3) 0; }
+.club-demand-heading h2 { margin: 0; font-size: 1.25rem; }
+.vote-note { margin: var(--space-1) 0 var(--space-2); color: var(--muted); font-size: var(--font-small); }
+.club-wish-actions { margin-top: var(--space-2); }
+.club-wish-actions button { min-width: 0; padding-inline: var(--space-3); font-size: var(--font-small); }
+.time-proposal { margin-top: var(--space-2); border-top: var(--surface-border); }
+.time-proposal summary { min-height: var(--touch-target); padding-block: var(--space-3); cursor: pointer; color: var(--color-accent-ink); font-weight: 650; }
+.time-proposal summary small { margin-inline-start: var(--space-1); color: var(--muted); font-weight: 400; }
+.proposal-management { margin-top: var(--space-2); }
+.proposal-host { margin-top: 0; }
+.vote-note { text-wrap: pretty; }
 .proposal-slots { min-width: 0; margin: var(--space-3) 0 0; padding: 0; border: 0; }
 .proposal-slots label { min-height: var(--touch-target); flex-wrap: wrap; }
 .proposal-slots label small { margin-inline-start: auto; font-variant-numeric: tabular-nums; }

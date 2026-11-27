@@ -65,6 +65,13 @@ export function formatMoney(amount: number, currency: string) {
   return new Intl.NumberFormat("ru-RU", { style: "currency", currency, maximumFractionDigits: 2 }).format(amount);
 }
 
+export function timeZoneLabel(timeZone: string) {
+  try {
+    return new Intl.DateTimeFormat("ru", { timeZone, timeZoneName: "longGeneric" })
+      .formatToParts().find(part => part.type === "timeZoneName")?.value ?? timeZone;
+  } catch { return timeZone; }
+}
+
 export function plural(value: number, one: string, few: string, many: string) {
   const mod100 = value % 100; const mod10 = value % 10;
   const word = mod100 >= 11 && mod100 <= 19 ? many : mod10 === 1 ? one : mod10 >= 2 && mod10 <= 4 ? few : many;

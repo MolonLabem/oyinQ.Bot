@@ -66,29 +66,32 @@ public sealed class CampBggImportWorker(
         try
         {
             var loader = scope.ServiceProvider.GetRequiredService<CampBggImportService>();
-            var draft = await loader.LoadDraftAsync(import.BggUsername, stoppingToken,
-                async progress =>
-                {
-                    await dbContext.Entry(import).ReloadAsync(stoppingToken);
-                    if (import.LeaseId != leaseId)
-                        throw new InvalidOperationException("Задача импорта передана другому обработчику.");
-                    if (import.CancellationRequestedAt is not null)
-                        throw new OperationCanceledException("Импорт отменён пользователем.");
-                    import.Stage = progress.Stage;
-                    import.FoundGames = progress.FoundGames;
-                    import.FoundExpansions = progress.FoundExpansions;
-                    import.ProgressCurrent = progress.FoundGames + progress.FoundExpansions;
-                    import.ProgressTotal = progress.Stage == BggImportStage.Preparing ? import.ProgressCurrent : null;
-                    import.LeaseExpiresAt = timeProvider.GetUtcNow().AddMinutes(30);
-                    import.UpdatedAt = timeProvider.GetUtcNow();
-                    var changed = await dbContext.CampBggImports.Where(x => x.Id == import.Id && x.LeaseId == leaseId
-                        && x.CancellationRequestedAt == null).ExecuteUpdateAsync(s => s
-                        .SetProperty(x => x.Stage, import.Stage).SetProperty(x => x.FoundGames, import.FoundGames)
-                        .SetProperty(x => x.FoundExpansions, import.FoundExpansions).SetProperty(x => x.ProgressCurrent, import.ProgressCurrent)
-                        .SetProperty(x => x.ProgressTotal, import.ProgressTotal).SetProperty(x => x.LeaseExpiresAt, import.LeaseExpiresAt)
-                        .SetProperty(x => x.UpdatedAt, import.UpdatedAt), stoppingToken);
-                    if (changed == 0) throw new OperationCanceledException("Импорт отменён или передан другому обработчику.");
-                });
+            async Task ReportProgress(BggImportProgress progress)
+            {
+                await dbContext.Entry(import).ReloadAsync(stoppingToken);
+                if (import.LeaseId != leaseId)
+                    throw new InvalidOperationException("Задача импорта передана другому обработчику.");
+                if (import.CancellationRequestedAt is not null)
+                    throw new OperationCanceledException("Импорт отменён пользователем.");
+                import.Stage = progress.Stage;
+                import.FoundGames = progress.FoundGames;
+                import.FoundExpansions = progress.FoundExpansions;
+                import.ProgressCurrent = progress.FoundGames + progress.FoundExpansions;
+                import.ProgressTotal = progress.Stage == BggImportStage.Preparing ? import.ProgressCurrent : null;
+                import.LeaseExpiresAt = timeProvider.GetUtcNow().AddMinutes(30);
+                import.UpdatedAt = timeProvider.GetUtcNow();
+                var changed = await dbContext.CampBggImports.Where(x => x.Id == import.Id && x.LeaseId == leaseId
+                    && x.CancellationRequestedAt == null).ExecuteUpdateAsync(s => s
+                    .SetProperty(x => x.Stage, import.Stage).SetProperty(x => x.FoundGames, import.FoundGames)
+                    .SetProperty(x => x.FoundExpansions, import.FoundExpansions).SetProperty(x => x.ProgressCurrent, import.ProgressCurrent)
+                    .SetProperty(x => x.ProgressTotal, import.ProgressTotal).SetProperty(x => x.LeaseExpiresAt, import.LeaseExpiresAt)
+                    .SetProperty(x => x.UpdatedAt, import.UpdatedAt), stoppingToken);
+                if (changed == 0) throw new OperationCanceledException("Импорт отменён или передан другому обработчику.");
+            }
+            var draft = import.CampId is null
+                ? await new ProfileBggCollectionSync(dbContext, timeProvider).LoadProfileDraftAsync(
+                    import.ParticipantId, import.BggUsername, loader, ReportProgress, stoppingToken)
+                : await loader.LoadDraftAsync(import.BggUsername, stoppingToken, ReportProgress);
             if (import.CampId is not null)
             {
             var camp = await dbContext.Camps.AsNoTracking().SingleAsync(x => x.Id == import.CampId, stoppingToken);

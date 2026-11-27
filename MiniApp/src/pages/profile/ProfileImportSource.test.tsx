@@ -41,7 +41,7 @@ it("restores the account from the server without local storage and refreshes wit
 
 it("prefills account changes and keeps the saved account visible during a provider outage", async () => {
   await act(async () => root.render(<ProfileCollectionPage bggAvailable />));
-  await act(async () => button("Сменить аккаунт").click());
+  await act(async () => button("Другой аккаунт BGG").click());
   expect(host.querySelector<HTMLInputElement>('input[placeholder="Например, John90"]')?.value).toBe("saved-player");
   await act(async () => button("Отмена").click());
   await act(async () => root.render(<ProfileCollectionPage bggAvailable={false} />));
