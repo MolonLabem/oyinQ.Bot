@@ -1,5 +1,6 @@
 import { useBackButton, BackButtonScope } from "../../hooks/useBackButton";
 import { CampProfileProvider } from "./CampProfileContext";
+import type { WishPlanningActions } from "../games/ClubWishPlanning";
 import { WishlistPanel } from "../../components/Wishlist";
 import { PlayedHistoryDisclosure } from "./PlayedHistory";
 import { CampPersonalWishes } from "../games/CampWishlist";
@@ -15,11 +16,11 @@ import { ProfileCollectionPage } from "./ProfileCollectionPage";
 
 const ProfileCalendar = lazy(() => import("./ProfileCalendar").then(module => ({ default: module.ProfileCalendar })));
 
-type ProfileProps = { initialTab?: string; initialGameId?: number; back?: () => void; community?: Community; communities: Community[]; bggAvailable: boolean; editRequest?: number; onEditRequestConsumed?: () => void; openGathering: (communityKey: string, gatheringId: string) => void };
+type ProfileProps = { createGathering?: WishPlanningActions["create"]; initialTab?: string; initialGameId?: number; back?: () => void; community?: Community; communities: Community[]; bggAvailable: boolean; editRequest?: number; onEditRequestConsumed?: () => void; openGathering: (communityKey: string, gatheringId: string) => void };
 export function ProfilePage(props: ProfileProps) {
   return props.community?.mode === "Camp" ? <CampProfileProvider key={props.community.key} community={props.community}><ProfileContent {...props} /></CampProfileProvider> : <ProfileContent key={props.community?.key ?? "global"} {...props} />;
 }
-function ProfileContent({ community, communities, openGathering, bggAvailable, editRequest = 0, onEditRequestConsumed, initialTab, initialGameId, back }: ProfileProps) {
+function ProfileContent({ community, communities, openGathering, createGathering, bggAvailable, editRequest = 0, onEditRequestConsumed, initialTab, initialGameId, back }: ProfileProps) {
   const profile = useAsync(() => api<Profile>("/profile"), [community?.key]);
   const [tab, setTab] = useState(() => initialTab ?? new URLSearchParams(location.search).get("profileTab") ?? sessionStorage.getItem(`oyinq-profile-tab:${community?.key ?? "global"}`) ?? "collection");
   useBackButton(Boolean(back), () => back?.());
@@ -37,7 +38,7 @@ function ProfileContent({ community, communities, openGathering, bggAvailable, e
     <BotStartNotice required={profile.data.botStartRequired} startUrl={profile.data.startUrl} refresh={profile.reload} />
     <ProfileTabs active={tab} select={next => { setSetting(undefined); setTab(next); }} showUpdates={() => setShowChangelog(true)} />
     <div hidden={tab !== "collection"}><BackButtonScope active={tab === "collection"}><ProfileCollectionPage key={`collection-${community?.key ?? "global"}`} community={community} bggAvailable={bggAvailable} initialGameId={initialGameId} editRegistration={() => { setSetting("registration"); setTab("settings"); }} /></BackButtonScope></div>
-    {tab === "wishes" && (community ? community.mode === "Camp" ? <CampPersonalWishes key={community.key} community={community} bggAvailable={bggAvailable} openGathering={id => openGathering(community.key, id)} /> : <WishlistPanel community={community} bggAvailable={bggAvailable} /> : <Empty>Выберите сообщество, чтобы посмотреть свои хотелки. <a href="?tab=communities">Выбрать сообщество</a></Empty>)}
+    {tab === "wishes" && (community ? community.mode === "Camp" ? <CampPersonalWishes key={community.key} community={community} bggAvailable={bggAvailable} openGathering={id => openGathering(community.key, id)} /> : <WishlistPanel community={community} bggAvailable={bggAvailable} create={createGathering} open={id => openGathering(community.key, id)} /> : <Empty>Выберите сообщество, чтобы посмотреть свои хотелки. <a href="?tab=communities">Выбрать сообщество</a></Empty>)}
     {tab === "settings" && <ProfileSettings community={community} profile={profile.data} reloadProfile={profile.reload} section={setting} open={setSetting} />}
     {tab === "calendar" && <Suspense fallback={<Loading label="Загружаем календарь…" />}>
       <ProfileCalendar communities={communities} contextKey={community?.key} timeZoneId={community?.timeZoneId} open={openGathering} />

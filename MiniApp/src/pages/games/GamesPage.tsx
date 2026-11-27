@@ -101,7 +101,7 @@ function CommunityGames({ community, bggAvailable, initialGameId, onInitialConsu
     {section === "wishlist" ? community.mode === "Camp" ? <CampWishlist community={community} bggAvailable={bggAvailable} create={createGathering} openGathering={openGathering} /> : <>
       <SegmentedControl label="Чьи хотелки" active={wishScope} onChange={setWishScope}
         items={[{ id: "club", label: "Весь клуб" }, { id: "mine", label: wishlistCopy.mine }]} />
-      {wishScope === "mine" ? <WishlistPanel community={community} bggAvailable={bggAvailable} />
+      {wishScope === "mine" ? <WishlistPanel community={community} bggAvailable={bggAvailable} create={createGathering} open={openGathering} />
         : <CommunityDemand communityKey={community.key} timeZone={community.timeZoneId} create={createGathering} open={openGathering} />}
     </> : <>
       <div className="catalog-browse-toolbar">

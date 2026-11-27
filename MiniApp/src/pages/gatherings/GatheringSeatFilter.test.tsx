@@ -67,3 +67,13 @@ it("offers one create action and omits seat filters when the unfiltered upcoming
   await click("История");
   expect(host.textContent).toContain("История сборов пока пуста");
 });
+
+it("opens creation from the labelled plus beside the tabs without a standing date warning", async () => {
+  vi.mocked(api).mockImplementation(async path => path.startsWith("/gatherings?") ? { items: [fullTable] } : []);
+  await act(async () => root.render(<GatheringsPage community={community} bggAvailable={false} onInitialConsumed={() => {}} editRegistration={() => {}} openCollection={() => {}} />));
+  const add = host.querySelector<HTMLButtonElement>('.gathering-list-toolbar button[aria-label="Создать сбор"]')!;
+  expect(add.querySelector("svg")).not.toBeNull();
+  await act(async () => add.click());
+  expect(host.querySelector(".gathering-form-screen")).not.toBeNull();
+  expect(host.textContent).not.toContain("Можно выбрать только дату кэмпа");
+});

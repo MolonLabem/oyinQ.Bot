@@ -1,4 +1,4 @@
-import { plural, formatDuration, timeZoneLabel } from "../../app/format";
+import { plural, formatDuration } from "../../app/format";
 import { GameFact, GameFacts } from "../../components/GameFact";
 import { DateTimeField } from "../../components/DateTimeField";
 import { useBackButton } from "../../hooks/useBackButton";
@@ -41,11 +41,11 @@ export function GatheringsPage({ community, bggAvailable, initialGatheringId, in
   const [seedGameId, setSeedGameId] = useState(initialGameId);
   const [copy, setCopy] = useState<GatheringDetail>();
   const [selected, setSelected] = useState<string | undefined>(initialGatheringId);
-  const [initialBack] = useState<(() => void) | undefined>(() => initialGatheringId ? backFromInitial : undefined);
+  const [initialBack, setInitialBack] = useState<(() => void) | undefined>(() => initialGatheringId || initialGameId ? backFromInitial : undefined);
   const [listState, setListState] = useState<GatheringListState>(initialGatheringListState);
-  useBackButton(screen !== "list", () => { if (screen === "detail" && initialBack) initialBack(); else { setScreen("list"); setSelected(undefined); setSeedGameId(undefined); setProposalSeed(undefined); setCopy(undefined); } });
+  useBackButton(screen !== "list", () => { if (initialBack && (screen === "detail" || (seedGameId && !copy))) initialBack(); else { setScreen("list"); setSelected(undefined); setSeedGameId(undefined); setProposalSeed(undefined); setCopy(undefined); } });
   useEffect(() => { if (initialGatheringId) onInitialConsumed(); if (initialGameId) onGameConsumed?.(); }, []);
-  if (screen === "create") return <CreateGathering initialProposal={proposalSeed} copy={copy} initialGameId={seedGameId} community={community} bggAvailable={bggAvailable} onDone={() => { setScreen("list"); setSeedGameId(undefined); setProposalSeed(undefined); setCopy(undefined); }} editRegistration={editRegistration} />;
+  if (screen === "create") return <CreateGathering onBack={seedGameId && !copy ? initialBack : undefined} initialProposal={proposalSeed} copy={copy} initialGameId={seedGameId} community={community} bggAvailable={bggAvailable} onDone={() => { setInitialBack(undefined); setScreen("list"); setSeedGameId(undefined); setProposalSeed(undefined); setCopy(undefined); }} editRegistration={editRegistration} />;
   if (screen === "detail" && selected) return <GatheringDetails onCopy={value => { setCopy(value); setScreen("create"); }} key={`${community.key}-${selected}`} community={community} id={selected} onBack={() => { if (initialBack) initialBack(); else setScreen("list"); }} onCancelled={() => { setListState({ ...listState, scope: "cancelled", page: 1 }); setSelected(undefined); setScreen("list"); }} editRegistration={editRegistration} openCollection={bggId => openCollection(bggId, selected)} />;
   return <GatheringList hasDraft={Boolean(readGatheringDraft(community.key))} community={community} listState={listState} setListState={setListState} open={id => { setSelected(id); setScreen("detail"); }} create={() => { setCopy(undefined); setScreen("create"); }} />;
 }
@@ -61,7 +61,7 @@ export function GatheringList({ community, listState, setListState, open, create
   const state = useAsync(async () => ({ params, result: await api<GatheringListPage>(`${administration ? "/admin" : ""}/gatherings?${params}`, { cache: "no-store" }) }), [params, administration]);
   const result = state.data?.params === params ? state.data.result : undefined;
   const emptyUpcoming = view === "upcoming" && seats === "all" && page === 1 && result?.items.length === 0 && !state.error;
-  const createAction = create && <button className="primary" onClick={create}>{hasDraft ? "Продолжить сбор" : "Создать сбор"}</button>;
+  const createLabel = hasDraft ? "Продолжить сбор" : "Создать сбор";
   useRefresh(state.reload);
   const selectView = (next: GatheringListView) => setListState(changeGatheringView(listState, next));
   const selectHistoryFilter = (next: GatheringHistoryFilter) => setListState(changeGatheringHistoryFilter(listState, next));
@@ -69,13 +69,17 @@ export function GatheringList({ community, listState, setListState, open, create
     <div className="gathering-list-toolbar">
     <Tabs label="Раздел сборов" className={administration ? "admin-schedule-tabs" : undefined} active={view} onChange={id => id === "proposals" ? showProposals?.() : selectView(id as GatheringListView)}
       items={[{ id: "upcoming", label: "Предстоящие" }, { id: "history", label: "История" }, ...(showProposals ? [{ id: "proposals", label: "Голосования" }] : [])]} />
-    {!emptyUpcoming && createAction}
+    {!emptyUpcoming && create && <button type="button" className="primary gathering-add" aria-label={createLabel} title={createLabel} onClick={create}>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {hasDraft ? <path d="m14.5 5.5 4 4M4 20l4.5-1 12-12a2.8 2.8 0 0 0-4-4l-12 12L4 20Z" /> : <path d="M12 5v14M5 12h14" />}
+      </svg>
+    </button>}
     </div>
     {view === "upcoming" && !emptyUpcoming && <SegmentedControl label="Наличие мест" active={seats} onChange={id => setListState(changeGatheringSeats(listState, id as GatheringSeatFilter))} items={[{ id: "all", label: "Все" }, { id: "available", label: "Есть места" }, { id: "full", label: "Мест нет" }]} />}
     {view === "history" && <SegmentedControl className="history-filters" label="Фильтр истории" active={historyFilter} onChange={id => selectHistoryFilter(id as GatheringHistoryFilter)} items={[{ id: "all", label: "Все" }, { id: "completed", label: "Завершены" }, { id: "cancelled", label: "Отменены" }]} />}
     {result && state.error && <ErrorState message={state.error} retry={state.reload} />}
     {emptyUpcoming ? <section className="gathering-list-empty"><h2>Предстоящих сборов пока нет</h2>
-      {create && <p>{hasDraft ? "У вас сохранён черновик сбора." : "Выберите игру и время, чтобы собрать игроков."}</p>}{createAction}</section> :
+      {create && <p>{hasDraft ? "У вас сохранён черновик сбора." : "Выберите игру и время, чтобы собрать игроков."}</p>}{create && <button className="primary" onClick={create}>{createLabel}</button>}</section> :
       !result && state.loading ? <Loading /> : !result && state.error ? <ErrorState message={state.error} retry={state.reload} /> : !result?.items.length ? view === "upcoming" ? seats !== "all" ? <><Empty>{seats === "available" ? "Сборов со свободными местами пока нет" : "Полных сборов пока нет"}</Empty><button onClick={() => setListState(changeGatheringSeats(listState, "all"))}>Показать все</button></> : <Empty>Предстоящих сборов пока нет.</Empty> : <Empty>{historyFilter === "completed" ? "Завершённых сборов пока нет." : historyFilter === "cancelled" ? "Отменённых сборов нет." : "История сборов пока пуста."}</Empty> :
       <><div className="gathering-days">{gatheringDays(result.items, community.timeZoneId).map((day, index) => <section className="gathering-day" key={`${day.date ?? "undated"}:${index}`}>
         {day.label && <h2 className="gathering-day-heading"><time dateTime={day.date}>{day.label}</time></h2>}
@@ -84,7 +88,7 @@ export function GatheringList({ community, listState, setListState, open, create
   </Page></div>;
 }
 
-export function CreateGathering({ community, bggAvailable, onDone, editRegistration, initialGameId, initialProposal, copy }: { initialProposal?: ProposalSeed; copy?: GatheringDetail; initialGameId?: number; community: Community; bggAvailable: boolean; onDone: () => void; editRegistration: () => void }) {
+export function CreateGathering({ community, bggAvailable, onDone, onBack, editRegistration, initialGameId, initialProposal, copy }: { initialProposal?: ProposalSeed; copy?: GatheringDetail; initialGameId?: number; community: Community; bggAvailable: boolean; onDone: () => void; onBack?: () => void; editRegistration: () => void }) {
   const games = useAsync(() => api<ClubGame[]>(`/games?community=${encodeURIComponent(community.key)}`), [community.key, community.mode]);
   const [restoredDraft, setRestoredDraft] = useState(() => readGatheringDraft(community.key));
   useEffect(() => {
@@ -125,6 +129,7 @@ export function CreateGathering({ community, bggAvailable, onDone, editRegistrat
   const picker = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [dateError, setDateError] = useState<string>();
   const [attendanceRequired, setAttendanceRequired] = useState(false);
   const draft = useMemo<GatheringDraft>(() => ({ source, chosen, initialExpansionLookup, expansions, expansionOwnership,
     addToCollection, bringToCamp, starts, minimum, desired, maximum, description, teach, copySourceId, proposal }),
@@ -200,19 +205,29 @@ export function CreateGathering({ community, bggAvailable, onDone, editRegistrat
     if (!restart) { draftFinished.current = true; onDone(); return; }
     setRestoredDraft(undefined); setChosen(undefined); setInitialExpansionLookup(undefined); setExpansions([]);
     setExpansionOwnership(emptyExpansionOwnership()); setAddToCollection(false); setBringToCamp(false); setSource("catalog");
-    setStarts(initialStarts); setMinimum(2); setDesired(4); setMaximum(4); setDescription(""); setTeach(true);
+    setStarts(initialStarts); setDateError(undefined); setMinimum(2); setDesired(4); setMaximum(4); setDescription(""); setTeach(true);
     setCopySourceId(undefined); setProposal(undefined); setError(undefined); setAttendanceRequired(false); setChangingGame(false); setSeeded(false);
+  }
+  const dateSection = useRef<HTMLElement>(null);
+  function showDateError(message: string) {
+    setDateError(message);
+    dateSection.current?.querySelector<HTMLElement>("input, select")?.focus();
+  }
+  function changeStart(value: string) {
+    setStarts(value);
+    setDateError(undefined);
   }
   async function submit() {
     if (busy) return;
-    if (!chosen || !starts) { setError("Выберите игру, дату и время."); return; }
+    if (!chosen) return;
+    if (!starts) { showDateError("Выберите дату и время."); return; }
     const body = { proposalId: proposal?.id, copyFromPublicId: copySourceId, communityKey: community.key, gameSource: source, bggId: chosen.bggId, selectedExpansionIds: expansions, startsAtLocal: starts, minimumPlayers: minimum, desiredPlayers: desired, maximumPlayers: maximum, description, canTeachRules: teach, addToCollection, bringToCamp, addExpansionToCollectionIds: expansionOwnership.add, bringExpansionIds: expansionOwnership.bring };
     const retry = pendingCreationId(community.key, body);
     if (!retry && proposal && currentProposal && (currentProposal.status !== "open" || !currentProposal.canManage)) {
       setError("Это голосование уже закрыто или недоступно для создания сбора."); return;
     }
-    if (!retry && !isWithinCampDateRange(starts, community)) { setError("Дата сбора должна быть в пределах дат кэмпа."); return; }
-    if (!retry && !isFutureLocalDateTime(starts, community.timeZoneId)) { setError("Выберите дату и время в будущем."); return; }
+    if (!retry && !isWithinCampDateRange(starts, community)) { showDateError("Дата сбора должна быть в пределах дат кэмпа."); return; }
+    if (!retry && !isFutureLocalDateTime(starts, community.timeZoneId)) { showDateError("Выберите дату и время в будущем."); return; }
     if (minimum < 1 || minimum > desired || desired > maximum) { setError("Проверьте лимиты игроков: минимум ≤ желаемое число ≤ максимум."); return; }
     setBusy(true); setError(undefined); setAttendanceRequired(false);
     try {
@@ -228,7 +243,7 @@ export function CreateGathering({ community, bggAvailable, onDone, editRegistrat
     finally { setBusy(false); }
   }
   const repeating = Boolean(copySourceId || copy && !seeded && !restoredDraft);
-  return <div className="gathering-form-screen"><Page title={repeating ? "Повторить сбор" : "Новый сбор"} actions={<BackButton onClick={onDone} />}>
+  return <div className="gathering-form-screen"><Page title={repeating ? "Повторить сбор" : "Новый сбор"} actions={<BackButton onClick={onBack ?? onDone} />}>
     {restoredDraft && <div className="gathering-draft-notice"><p role="status">{initialProposal && initialProposal.id !== proposal?.id ? "У вас есть другой черновик сбора. Чтобы выбрать предложенное время, начните новый сбор." : "Черновик восстановлен."}</p>{(initialGameId || copy) && <button type="button" disabled={busy} onClick={() => void discard(true)}>Начать новый сбор</button>}</div>}
     {repeating && <Notice>Укажите дату и коробку. Игроки запишутся заново.</Notice>}
     {!bggAvailable && (!chosen || changingGame) && <Notice kind="warning">BGG недоступен. Выберите игру из каталога.</Notice>}
@@ -239,12 +254,12 @@ export function CreateGathering({ community, bggAvailable, onDone, editRegistrat
       hint="Название, ссылка или ID в BGG" />
       {changingGame && <button type="button" onClick={closePicker}>Оставить выбранную игру</button>}
     </section>}
-    <section className="content-section gathering-create-section form-grid"><h2>Когда и с кем играем</h2>
-      {proposal ? <Field label="Предложенное время" hint={timeZoneLabel(community.timeZoneId)}>
-        <select value={starts} onChange={event => setStarts(event.target.value)} disabled={busy}>
+    <section ref={dateSection} className="content-section gathering-create-section form-grid"><h2>Когда и с кем играем</h2>
+      {proposal ? <Field label="Предложенное время" error={dateError}>
+        <select value={starts} onChange={event => changeStart(event.target.value)} disabled={busy}>
           {proposal.availableTimes.map(time => <option key={time} value={time} disabled={!isFutureLocalDateTime(time, community.timeZoneId)}>{formatLocalDateTime(time, "/")}</option>)}
         </select>
-      </Field> : <DateTimeField label="Дата и время" hint={`${timeZoneLabel(community.timeZoneId)} · ${community.mode === "Camp" ? "Можно выбрать только дату кэмпа" : "Прошедшее время выбрать нельзя"}`} min={dateBounds.min} max={dateBounds.max} value={starts} onChange={setStarts} required disabled={busy} />}
+      </Field> : <DateTimeField label="Дата и время" error={dateError} min={dateBounds.min} max={dateBounds.max} value={starts} onChange={changeStart} required disabled={busy} />}
       {proposal && (liveProposal.error ? <ErrorState message={liveProposal.error} retry={liveProposal.reload} />
         : currentProposal && currentProposal.status !== "open" ? <Notice kind="warning">Голосование закрыто.</Notice>
         : votesForStart ? <p className="vote-note">Это время выбрали {votesForStart.voteCount} из {currentProposal!.minimumPlayers} необходимых игроков. После публикации они смогут записаться.</p>
@@ -260,7 +275,7 @@ export function CreateGathering({ community, bggAvailable, onDone, editRegistrat
     <section className="content-section gathering-create-section form-grid"><Field label="Описание"><textarea disabled={busy} value={description} maxLength={300} placeholder="Необязательно" onChange={e => setDescription(e.target.value)} /></Field><label className="check"><input type="checkbox" disabled={busy} checked={teach} onChange={e => setTeach(e.target.checked)} />Правила объясню</label></section>
     {error && <Notice kind="danger"><p>{error}</p>{attendanceRequired && <button onClick={editRegistration}>Изменить дни участия</button>}</Notice>}
     <button className="ghost" type="button" disabled={busy} onClick={() => void discard()}>Удалить черновик</button>
-    <div className="gathering-create-submit sticky-action"><p>{!chosen || changingGame ? "Сначала выберите игру" : !starts ? "Выберите дату и время" : `${formatLocalDateTime(starts)} · ${plural(desired, "игрок", "игрока", "игроков")}, считая вас`}</p><button className="primary" disabled={busy || !chosen || changingGame} onClick={() => void submit()}>{busy ? "Создаём…" : "Создать сбор"}</button></div>
+    <div className="gathering-create-submit sticky-action">{chosen && !changingGame && starts && <p>{formatLocalDateTime(starts)} · {plural(desired, "игрок", "игрока", "игроков")}, считая вас</p>}<button className="primary" disabled={busy || !chosen || changingGame} onClick={() => void submit()}>{busy ? "Создаём…" : "Создать сбор"}</button></div>
   </Page></div>;
 }
 
@@ -395,5 +410,5 @@ export function EditGathering({ community, id, value, done, cancel }: { communit
   const dateBounds = gatheringDateTimeBounds(community, currentLocalMinute(community.timeZoneId));
   const invalidCampDate = !isWithinCampDateRange(starts, community);
   async function save() { if (busy) return; if (invalidCampDate) { setError("Дата сбора должна быть в пределах дат кэмпа."); return; } if (!isFutureLocalDateTime(starts, community.timeZoneId)) { setError("Выберите дату и время в будущем."); return; } setBusy(true); setError(undefined); try { await gatheringMutation(`/gatherings/${id}`, json("PUT", { communityKey: community.key, startsAtLocal: starts, minimumPlayers: minimum, desiredPlayers: desired, maximumPlayers: maximum, description, canTeachRules: teach, selectedExpansionIds: selected, addExpansionToCollectionIds: expansionOwnership.add, bringExpansionIds: expansionOwnership.bring, participantNames: Object.entries(names).map(([participantId, displayNameOverride]) => ({ participantId, displayNameOverride })) })); telegram.success("Сбор обновлён"); done(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); } }
-  return <div className="gathering-form-screen"><Page title="Изменить сбор" actions={<button className="ghost" onClick={cancel}>Отмена</button>}><section className="content-section form-grid"><DateTimeField label="Дата и время" hint={`${timeZoneLabel(community.timeZoneId)} · ${community.mode === "Camp" ? "Можно выбрать только дату кэмпа" : "Прошедшее время выбрать нельзя"}`} min={dateBounds.min} max={dateBounds.max} value={starts} onChange={setStarts} required disabled={busy} />{invalidCampDate && <Notice kind="warning">Дата сбора вне дат кэмпа. Выберите другую дату.</Notice>}<GatheringPlayerLimits range={gamePlayers} value={{ minimum, desired, maximum }} onChange={changeLimits} />{(value.gamePlayerRangeDefaulted || gamePlayers.wasDefaulted) && <Notice kind="warning">В BGG не указан полный диапазон игроков, поэтому мы поставили 1–12.</Notice>}<Field label="Описание"><textarea maxLength={300} value={description} onChange={e => setDescription(e.target.value)} /></Field><label className="check"><input type="checkbox" checked={teach} onChange={e => setTeach(e.target.checked)} />Правила объясню</label>{expansionLookup.notice}<GatheringExpansionPicker expansions={expansionLookup.expansions} selected={selected} onChange={changeExpansions} ownership={expansionOwnership} onOwnership={setExpansionOwnership} camp={community.mode === "Camp"} disabled={busy} /><fieldset className="participant-name-roster form-grid"><legend>Имена в этой партии</legend><small>Имя изменится только в этом сборе.</small>{[...value.confirmedParticipants, ...value.waitlistedParticipants].filter(p => p.id).map(p => <ParticipantNameEditor key={p.id} originalName={p.originalName ?? p.name} displayNameOverride={Object.hasOwn(names, p.id!) ? names[p.id!] : p.displayNameOverride} disabled={busy || p.canRename === false} onChange={name => setNames(old => ({ ...old, [p.id!]: name }))} />)}</fieldset>{error && <Notice kind="danger">{error}</Notice>}<button className="primary" disabled={busy || invalidCampDate} onClick={save}>{busy ? "Сохраняем…" : "Сохранить"}</button></section></Page></div>;
+  return <div className="gathering-form-screen"><Page title="Изменить сбор" actions={<button className="ghost" onClick={cancel}>Отмена</button>}><section className="content-section form-grid"><DateTimeField label="Дата и время" min={dateBounds.min} max={dateBounds.max} value={starts} onChange={setStarts} required disabled={busy} />{invalidCampDate && <Notice kind="warning">Дата сбора вне дат кэмпа. Выберите другую дату.</Notice>}<GatheringPlayerLimits range={gamePlayers} value={{ minimum, desired, maximum }} onChange={changeLimits} />{(value.gamePlayerRangeDefaulted || gamePlayers.wasDefaulted) && <Notice kind="warning">В BGG не указан полный диапазон игроков, поэтому мы поставили 1–12.</Notice>}<Field label="Описание"><textarea maxLength={300} value={description} onChange={e => setDescription(e.target.value)} /></Field><label className="check"><input type="checkbox" checked={teach} onChange={e => setTeach(e.target.checked)} />Правила объясню</label>{expansionLookup.notice}<GatheringExpansionPicker expansions={expansionLookup.expansions} selected={selected} onChange={changeExpansions} ownership={expansionOwnership} onOwnership={setExpansionOwnership} camp={community.mode === "Camp"} disabled={busy} /><fieldset className="participant-name-roster form-grid"><legend>Имена в этой партии</legend><small>Имя изменится только в этом сборе.</small>{[...value.confirmedParticipants, ...value.waitlistedParticipants].filter(p => p.id).map(p => <ParticipantNameEditor key={p.id} originalName={p.originalName ?? p.name} displayNameOverride={Object.hasOwn(names, p.id!) ? names[p.id!] : p.displayNameOverride} disabled={busy || p.canRename === false} onChange={name => setNames(old => ({ ...old, [p.id!]: name }))} />)}</fieldset>{error && <Notice kind="danger">{error}</Notice>}<button className="primary" disabled={busy || invalidCampDate} onClick={save}>{busy ? "Сохраняем…" : "Сохранить"}</button></section></Page></div>;
 }

@@ -49,6 +49,16 @@ async function create(community = club, onDone = vi.fn(), initialGameId?: number
   await act(async () => root.render(<CreateGathering community={community} initialGameId={initialGameId} copy={copy} bggAvailable onDone={onDone} editRegistration={() => {}} />));
 }
 
+it("only asks for a missing date after submission and clears the warning on correction", async () => {
+  await create(club, vi.fn(), game.bggId);
+  expect(host.textContent).not.toContain("Выберите дату и время");
+  await act(async () => button("Создать сбор").click());
+  expect(host.querySelector(".datetime-field [role=alert]")?.textContent).toBe("Выберите дату и время.");
+  expect(gatheringMutation).not.toHaveBeenCalled();
+  await changeDateTime(host, "2030-09-10T18:30");
+  expect(host.querySelector(".datetime-field [role=alert]")).toBeNull();
+});
+
 it("opens the explicitly linked slot of the same draft and displays fresh votes without losing the organizer's edits", async () => {
   const times = ["2030-09-10T18:00", "2030-09-11T19:30"];
   const proposal: TimeProposal = { id: "poll", bggId: game.bggId, game, canManage: true, status: "open", minimumPlayers: 3,

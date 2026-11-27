@@ -15,7 +15,7 @@ type Actions = { communityKey: string; timeZone: string; saved: (value: TimeProp
 const pathFor = (key: string, game: number, suffix = "") =>
   `/wishlist/${game}/proposals${suffix}?community=${encodeURIComponent(key)}`;
 
-export function ProposeTimes({ communityKey, timeZone, game, saved, close }: Actions & { game: ClubGame; close: () => void }) {
+export function ProposeTimes({ communityKey, timeZone, game, saved, close }: Actions & { game: Pick<ClubGame, "bggId" | "minPlayers" | "maxPlayers">; close: () => void }) {
   const request = useScreenRequest();
   const range = normalizePlayerCountRange(game.minPlayers, game.maxPlayers);
   const [minimumPlayers, setMinimum] = useState(range.minimum);
@@ -40,10 +40,9 @@ export function ProposeTimes({ communityKey, timeZone, game, saved, close }: Act
   }
   return <form className="proposal-editor" aria-busy={busy} onSubmit={submit}>
     <h3>Голосование за время</h3>
-    <p className="muted">Время клуба · {timeZoneLabel(timeZone)}</p>
     {times.map((time, index) => <div key={index} className="proposal-time"><DateTimeField label={`Вариант ${index + 1}`} value={time}
       min={currentLocalMinute(timeZone)} required disabled={busy}
-      onChange={value => setTimes(current => current.map((old, i) => i === index ? value : old))} />
+      onChange={value => { setError(""); setTimes(current => current.map((old, i) => i === index ? value : old)); }} />
       {times.length === 3 && <button type="button" className="ghost" disabled={busy} aria-label={`Удалить вариант ${index + 1}`}
         onClick={() => setTimes(current => current.filter((_, i) => i !== index))}>Удалить</button>}</div>)}
     {times.length === 2 && <button type="button" disabled={busy} onClick={() => setTimes(current => [...current, ""])}>Добавить третий вариант</button>}
@@ -101,12 +100,11 @@ export function WishlistTimeProposal({ proposal, communityKey, timeZone, saved, 
         <Notice kind="warning">{proposal.publicationState === "Failed" ? "Не удалось опубликовать голосование. Администратор может повторить отправку."
           : "Telegram не подтвердил отправку голосования. Проверьте чат клуба."}</Notice>}
       <fieldset disabled={busy} className="proposal-slots"><legend>Когда вам удобно?</legend>
-        <small className="muted">Время клуба · {timeZoneLabel(timeZone)}</small>
         {proposal.slots.map(slot => <label className="check" key={slot.index}>
           <input type="checkbox" disabled={!future.includes(slot)} checked={future.includes(slot) ? votes.includes(slot.index) : slot.voted}
             onChange={event => { setFeedback(""); setEditedVotes({ original: editedVotes?.original ?? currentVotes,
               selected: event.target.checked ? [...votes, slot.index] : votes.filter(id => id !== slot.index) }); }} />
-          <span>{formatLocalDateTime(slot.startsAtLocal, "/")}</span><small>{future.includes(slot)
+          <time dateTime={slot.startsAtUtc} title={timeZoneLabel(timeZone)}>{formatLocalDateTime(slot.startsAtLocal, "/")}</time><small>{future.includes(slot)
             ? `${slot.voteCount} из ${proposal.minimumPlayers}${slot.voteCount >= proposal.minimumPlayers ? " · минимум набран" : ""}` : "Время прошло"}</small>
         </label>)}
       </fieldset>

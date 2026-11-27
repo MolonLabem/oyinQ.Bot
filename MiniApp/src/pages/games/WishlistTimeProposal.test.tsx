@@ -6,6 +6,7 @@ import { api } from "../../api/client";
 import { changeDateTime } from "../../components/dateTimeTestHelper";
 import { ProposeTimes, WishlistTimeProposal } from "./WishlistTimeProposal";
 import { CommunityDemand } from "./CommunityDemand";
+import { WishlistPanel } from "../../components/Wishlist";
 import type { TimeProposal } from "./timeProposal";
 
 vi.mock("../../api/client", async original => ({ ...await original<object>(), api: vi.fn() }));
@@ -98,4 +99,41 @@ it("groups polls by game and keeps a poll visible after the last wish is removed
   expect(cards[1].textContent).not.toContain("Хотят сыграть");
   await act(async () => button("Открыть сбор").click());
   expect(open).toHaveBeenCalledWith("table");
+});
+
+it("plans and votes from a personal wish using the same club poll, without listing other games", async () => {
+  const create = vi.fn();
+  const hostPoll = { ...proposal, canManage: true };
+  const other = { ...proposal, id: "other", bggId: 99, game: { ...game, bggId: 99, name: "Чужая хотелка" } };
+  let polls: TimeProposal[] = [other];
+  vi.mocked(api).mockImplementation(async (path, options) => {
+    if (path.startsWith("/catalog?")) return { items: [{ ...game, isWished: true }] };
+    if (path.startsWith("/games?")) return [game];
+    if (options?.method === "POST") { polls = [hostPoll, other]; return hostPoll; }
+    if (options?.method === "PUT") {
+      const voted = { ...hostPoll, slots: slots.map(slot => ({ ...slot, voted: true, voteCount: 1 })) };
+      polls = [voted, other]; return voted;
+    }
+    return polls;
+  });
+  await act(async () => root.render(<WishlistPanel community={{ key: "my-club", mode: "Club", name: "Клуб", timeZoneId: "UTC" }}
+    bggAvailable={false} create={create} />));
+  expect(host.querySelectorAll(".wish-card")).toHaveLength(1);
+  expect(host.textContent).not.toContain("Чужая хотелка");
+  await act(async () => button("Создать сбор").click());
+  expect(create).toHaveBeenCalledWith(game.bggId);
+  await act(async () => button("Предложить время").click());
+  await changeDateTime(host, slots[0].startsAtLocal); await changeDateTime(host, slots[1].startsAtLocal, 1);
+  await act(async () => { host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  expect(host.querySelectorAll(".time-proposal")).toHaveLength(1);
+  for (const input of host.querySelectorAll<HTMLInputElement>(".proposal-slots input")) await act(async () => input.click());
+  await act(async () => button("Сохранить ответ").click());
+  expect(api).toHaveBeenCalledWith("/wishlist/42/proposals/proposal/votes?community=my-club",
+    { method: "PUT", body: '{"slots":[0,1],"originalSlots":[]}' });
+  await act(async () => {
+    const pick = host.querySelector<HTMLSelectElement>(".proposal-management select")!;
+    pick.value = "1"; pick.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await act(async () => button("Создать сбор").click());
+  expect(create).toHaveBeenLastCalledWith(game.bggId, expect.objectContaining({ id: proposal.id, startsAtLocal: slots[1].startsAtLocal }));
 });

@@ -126,12 +126,12 @@ a { color: var(--color-accent-ink); }.app-shell { min-height: 100vh; min-height:
 .gathering-list-screen .page-header { flex-direction: row; align-items: center; gap: 12px; }
 .gathering-list-screen .page-header > button { width: auto; flex-shrink: 0; padding: 10px 13px; font-size: .85rem; box-shadow: none; }
 .gathering-list-screen .page-header h1 { font-size: 1.65rem; }
-.gathering-list-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
-.gathering-list-toolbar > .page-tabs { flex: 1 1 max-content; min-width: 0; margin: 0; }
+.gathering-list-toolbar { display: flex; align-items: center; gap: 8px; margin: 0 0 18px; }
+.gathering-list-toolbar > .page-tabs { flex: 1; min-width: 0; margin: 0; }
 .gathering-list-empty { padding: var(--space-4) 0; }
 .gathering-list-empty h2 { margin: 0; font-size: 1.25rem; }
 .gathering-list-empty p { margin: var(--space-2) 0 var(--space-4); color: var(--muted); }
-.gathering-list-toolbar > button { flex: none; margin-left: auto; font-size: var(--font-small); padding-inline: 12px; }
+.gathering-add { display: inline-grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; padding: 0; }
 .gathering-days { display: grid; gap: 28px; margin-top: 24px; }
 .gathering-day-heading { display: flex; align-items: center; gap: 14px; margin: 0 0 12px; font-size: 1rem; font-weight: 650; text-transform: capitalize; }
 .gathering-day-heading::after { content: ""; flex: 1; border-top: var(--surface-border); }
