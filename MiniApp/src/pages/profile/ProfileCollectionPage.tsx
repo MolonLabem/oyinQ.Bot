@@ -7,12 +7,12 @@ import { useListAnchor } from "../../hooks/useListAnchor";
 import { useRefresh } from "../../hooks/useRefreshOnActivity";
 import { ExpansionPicker } from "../../components/ExpansionPicker";
 import { groupCollectionItems } from "../../app/collectionGroups";
-import { BrowseSearch } from "../../components/BrowseSearch";
+import { GameBrowseSearch, GamesPerPage, useGameView } from "../../components/GameBrowseView";
 import { GameCard } from "../../components/GameCard";
 import { ModeButton } from "../../components/ModeButton";
 import { CloseIcon } from "../../components/CloseIcon";
 import { PersonalGameDetail } from "./PersonalGameDetail";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, json } from "../../api/client";
 import type { CampImport, ClubGame, Community, Contribution, PersonalCollectionItem, ImportDraftItem } from "../../api/types";
 import { Pagination, Badge, Card, Cover, Empty, ErrorState, Field, Loading, Notice, Page } from "../../components/Ui";
@@ -50,7 +50,7 @@ export function ProfileCollectionPage({ community, bggAvailable, editRegistratio
     const saved = Number(sessionStorage.getItem(pageKey));
     return Number.isSafeInteger(saved) && saved > 0 ? saved : 1;
   });
-  const pageSizeName = useId();
+  const view = useGameView();
   const [pageSize, setPageSize] = useState(() => {
     const saved = Number(sessionStorage.getItem("oyinq-collection-page-size"));
     return [10, 20, 50].includes(saved) ? saved : 10;
@@ -153,12 +153,12 @@ export function ProfileCollectionPage({ community, bggAvailable, editRegistratio
   const renderItem = (item: PersonalCollectionItem) => {
     const contribution = campState.data?.find(x => x.bggId === item.bggId && x.itemType === item.itemType);
     return <div className={`collection-item${community?.mode === "Camp" ? " has-camp" : ""}`} data-box-game={`${item.itemType}:${item.bggId}`} id={`owned-game-${item.bggId}`}>
-      <GameCard embedded game={item.snapshot} context="profile" open={() => openPersonal(item)} selection={selecting ? { checked: selected.has(collectionItemKey(item)), disabled: removing, toggle: () => toggleSelection(item) } : undefined}>
+      <GameCard view={view} embedded game={item.snapshot} context="profile" open={() => openPersonal(item)} selection={selecting ? { checked: selected.has(collectionItemKey(item)), disabled: removing, toggle: () => toggleSelection(item) } : undefined}>
         {item.itemType === "Expansion" && <span className="game-card-secondary">Дополнение</span>}
       </GameCard>
-      <div className="collection-item-actions" hidden={selecting}>
-        {community?.mode === "Camp" && <CampBoxControl communityKey={community.key} item={item} contribution={contribution} disabled={selecting || removing || !profile?.data?.canAct || !campState.data || Boolean(campState.error)} declined={item.itemType === "BaseGame" && profile?.data?.declinedGameIds.includes(item.bggId)} attendanceDates={profile?.data?.myDates} beforeChange={() => anchor.capture(`${item.itemType}:${item.bggId}`)} changed={async () => (await Promise.all([campState.reload(), profile?.reload()])).every(Boolean)} />}
-        {!selecting && <button type="button" className="danger collection-delete" aria-label={`Удалить «${item.snapshot.name}» из коллекции`} title="Удалить из коллекции" disabled={removing || adding} onClick={() => void remove([item])}><CloseIcon /></button>}
+      <div className="collection-item-actions" hidden={selecting || (view !== "cards" && community?.mode !== "Camp")}>
+        {community?.mode === "Camp" && <CampBoxControl compact communityKey={community.key} item={item} contribution={contribution} disabled={selecting || removing || !profile?.data?.canAct || !campState.data || Boolean(campState.error)} declined={item.itemType === "BaseGame" && profile?.data?.declinedGameIds.includes(item.bggId)} attendanceDates={profile?.data?.myDates} beforeChange={() => anchor.capture(`${item.itemType}:${item.bggId}`)} changed={async () => (await Promise.all([campState.reload(), profile?.reload()])).every(Boolean)} />}
+        {!selecting && view === "cards" && <button type="button" className="danger collection-delete" aria-label={`Удалить «${item.snapshot.name}» из коллекции`} title="Удалить из коллекции" disabled={removing || adding} onClick={() => void remove([item])}><CloseIcon /></button>}
       </div>
     </div>;
   };
@@ -168,9 +168,9 @@ export function ProfileCollectionPage({ community, bggAvailable, editRegistratio
       localStorage.removeItem(storageKey); setImportId(undefined); setLegacyImport(false); state.reload(); importSource.reload();
     }} /></div>}
     {detail && community && <CampWishlist community={community} bggAvailable={bggAvailable} initialGameId={detail.game} initialPersonId={detail.person} back={() => { restoreDetailScroll.current = true; setDetail(undefined); }} />}
-    {personalItem && <PersonalGameDetail item={personalItem} expansions={groupCollectionItems(state.data ?? []).find(group => collectionItemKey(group.item) === personalDetail)?.expansions ?? []} open={openPersonal} back={closePersonal} />}
+    {personalItem && <PersonalGameDetail item={personalItem} expansions={groupCollectionItems(state.data ?? []).find(group => collectionItemKey(group.item) === personalDetail)?.expansions ?? []} open={openPersonal} back={closePersonal} removing={removing} error={error} remove={() => void remove([personalItem])} />}
     <section ref={anchor.list} className="profile-collection stack" aria-label="Личная коллекция во всех сообществах" hidden={Boolean(importId && importOpen) || Boolean(detail) || Boolean(personalItem)}>
-      <div className="row collection-heading"><h2>{plural(state.data?.length ?? 0, "игра", "игры", "игр")}</h2><div className="row">
+      <div className="row collection-heading"><h2>Коллекция</h2><div className="row">
         {selecting ? <ModeButton active disabled={removing} onClick={closeSelection}>Отмена</ModeButton> : <>
           {!addOpen && (state.data?.length ?? 0) > 1 && <ModeButton disabled={removing || adding} onClick={() => { setSelected(new Set()); setMode("select"); }}>Выбрать</ModeButton>}
           <ModeButton active={addOpen} className="primary" disabled={removing || adding} aria-expanded={addOpen} aria-controls="collection-add" onClick={() => setMode(addOpen ? "browse" : "add")}>{addOpen ? "Закрыть" : "Добавить"}</ModeButton>
@@ -188,18 +188,22 @@ export function ProfileCollectionPage({ community, bggAvailable, editRegistratio
         <details className="import-options"><summary>Импорт из BGG</summary>{importSource.error && <ErrorState message={importSource.error} retry={importSource.reload} />}<BggImportButton available={bggAvailable} username={importSource.data?.source?.bggUsername} lastImportedAt={importSource.data?.source?.lastImportedAt} start={startImport} /></details>
       </div>
       <div hidden={addOpen} className="stack">
+      <div className="collection-search browse-toolbar">
+        <GameBrowseSearch view={view} label="Найти игру" disabled={removing} value={listQuery} onChange={value => { setListQuery(value); setPage(1); }} />
+        {community?.mode === "Camp" && <label className="collection-status" title="Статус коробки">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m3 7 9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4m-9 4v10"/></svg>
+          <select aria-label="Статус коробки" disabled={removing} value={filter} onChange={e => changeFilter(e.target.value)}>
+            <option value="all">Все коробки</option><option value="Bringing">Точно привезу</option><option value="Available">Могу привезти</option>
+            {(filter === "demand" || Boolean(profile?.data?.suggestedGameIds.length)) && <option value="demand">Хотят сыграть в мои игры · {profile?.data?.suggestedGameIds.length ?? 0}</option>}
+          </select></label>}
+      </div>
       {community?.mode === "Camp" && <>
         <details className="collection-attendance"><summary>Дни кэмпа{profile?.data?.myDates.length ? ` · ${attendanceLabel(profile.data.myDates)}` : " и доступность игр"}</summary>
           <p>Коробки доступны во все дни участия, если для игры не выбраны отдельные даты.</p>
           {editRegistration && <button type="button" disabled={removing} onClick={editRegistration}>Изменить регистрацию</button>}
         </details>
         <Incoming allowDecline communityKey={community.key} open={id => { setFocusGame(id); setFilter("all"); setListQuery(""); if (!state.data?.some(x => x.bggId === id && x.itemType === "BaseGame")) openDetail({ game: id }); }} openProfile={person => openDetail({ person })} />
-        {!!profile?.data?.suggestedGameIds.length && <button className="ghost" disabled={removing} onClick={() => changeFilter(filter === "demand" ? "all" : "demand")}>Хотят сыграть в ваши игры: {profile.data.suggestedGameIds.length}{filter === "demand" ? " · Показать все" : ""}</button>}
       </>}
-      <div className="collection-search">
-        <BrowseSearch label="Найти игру" placeholder="Найти игру" disabled={removing} value={listQuery} onChange={value => { setListQuery(value); setPage(1); }} />
-      </div>
-      {community?.mode === "Camp" && <div className="wish-filters">{[["all", "Все"], ["Bringing", "Точно привезу"], ["Available", "Могу привезти"]].map(([value, label]) => <button key={value} disabled={removing} className={filter === value ? "filter-chip active" : "filter-chip"} aria-pressed={filter === value} onClick={() => changeFilter(value)}>{label}</button>)}</div>}
       {selecting && <div className="collection-selection" aria-busy={removing}>
         <div className="row"><span role="status">Выбрано: {selectedItems.length}</span>
         <button className="ghost" disabled={removing || !listedItems.length} onClick={selectAll}>{allSelected ? "Снять выбор" : "Выбрать всё"}</button></div>
@@ -207,20 +211,19 @@ export function ProfileCollectionPage({ community, bggAvailable, editRegistratio
         <button className="danger" disabled={removing || !selectedItems.length} onClick={() => void remove(selectedItems)}>{removing ? "Удаляем…" : `Удалить (${selectedItems.length})`}</button>
       </div>}
       {state.loading && !state.data && <Loading />}{state.error && <ErrorState message={state.error} retry={state.reload} />}
-      <div ref={resultsStart} className="collection-results">
-      {state.data && (!state.data.length ? <Empty>В коллекции пока нет игр. <button onClick={() => setMode("add")}>Добавить игры</button></Empty> : !collectionGroups.length ? <Empty>Ничего не найдено. Измените поиск или фильтр.</Empty> : <div className="stack">{pageGroups.map(group => <Card className="collection-group" key={`${group.item.itemType}-${group.item.bggId}`}>
+      <div ref={resultsStart} className="collection-results" tabIndex={-1}>
+      {state.data && <div className="catalog-paging-options">
+        <span role="status">{plural(collectionGroups.length, "игра", "игры", "игр")}{community?.mode === "Camp" && filter !== "all" && ` · ${filter === "Bringing" ? "Точно привезу" : filter === "Available" ? "Могу привезти" : "Хотят сыграть"}`}</span>
+        {collectionGroups.length > 10 && <GamesPerPage size={pageSize} disabled={removing} change={size => { setPageSize(size); changePage(1); }} />}
+      </div>}
+      {state.data && (!state.data.length ? <Empty>В коллекции пока нет игр. <button onClick={() => setMode("add")}>Добавить игры</button></Empty> : !collectionGroups.length ? <Empty>Ничего не найдено. Измените поиск или фильтр.</Empty> : <div className="stack" data-game-view={view} data-page-size={pageSize}>{pageGroups.map(group => <Card className="collection-group" key={`${group.item.itemType}-${group.item.bggId}`}>
         {renderItem(group.item)}
         {group.expansions.length > 0 && <details className="collection-expansions" open={selecting || listQuery.trim() || filter !== "all" ? true : undefined}><summary>Дополнения ({group.expansions.length})</summary>{group.expansions.map(item => <div className="collection-expansion" key={item.bggId}>{renderItem(item)}</div>)}</details>}
       </Card>)}</div>)}
       {pageCount > 1 && <Pagination page={currentPage} hasPrevious={currentPage > 1} hasNext={currentPage < pageCount} disabled={removing} onChange={changePage} label="Страницы коллекции">
         <span>Страница {currentPage} из {pageCount}</span><small>{(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, collectionGroups.length)} из {collectionGroups.length}</small>
       </Pagination>}
-      {collectionGroups.length > 10 && <fieldset className="collection-page-size" disabled={removing}>
-        <legend className="visually-hidden">Игр на странице</legend><span aria-hidden="true">На странице</span>
-        <div className="page-size-options">{[10, 20, 50].map(size => <label key={size}>
-          <input type="radio" name={pageSizeName} value={size} aria-label={`${size} игр на странице`} checked={pageSize === size} onChange={() => { setPageSize(size); setPage(1); }} /><span>{size}</span>
-        </label>)}</div>
-      </fieldset>}
+
       </div>
       {anchor.notice && <p role="status">{anchor.notice}</p>}
       </div>

@@ -32,6 +32,35 @@ async function searchWishes(value: string) {
   });
 }
 
+it.each(["community", "personal"])("applies demand filters and sorting to every %s wish", async scope => {
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
+  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  const rows = Array.from({ length: 30 }, (_, i) => ({
+    game: { ...game, bggId: i + 1, name: `Игра ${i + 1}` },
+    interestedParticipants: i + 1, scheduledGatherings: i === 27 ? 1 : 0
+  }));
+  vi.mocked(api).mockImplementation(async path => path.startsWith("/catalog/demand") ? rows : path.startsWith("/catalog?")
+    ? { items: rows.map(({ game, interestedParticipants, scheduledGatherings }) => ({ ...game, interestedParticipants, scheduledGatherings, isWished: true })) }
+    : []);
+  await act(async () => root.render(scope === "community" ? <CommunityDemand communityKey="club" timeZone="UTC" /> :
+    <WishlistPanel community={{ key: "club", name: "Клуб", mode: "Club", timeZoneId: "UTC" }} bggAvailable={false} />));
+  const names = () => [...host.querySelectorAll(".game-card-title")].map(node => node.textContent);
+  expect(names()[0]).toBe("Игра 30");
+  await act(async () => button("Фильтры").click());
+  for (const [label, value] of [["Сортировка", "least"], ["Минимум желающих", "6"]]) {
+    const field = host.querySelector<HTMLSelectElement>(`dialog [aria-label="${label}"]`)!;
+    await act(async () => { field.value = value; field.dispatchEvent(new Event("change", { bubbles: true })); });
+  }
+  await act(async () => host.querySelector<HTMLInputElement>('dialog input[type="checkbox"]')!.click());
+  expect(names()).toHaveLength(30);
+  await act(async () => button("Применить").click());
+  expect(names()).toHaveLength(24);
+  expect(names()[0]).toBe("Игра 6");
+  expect(names().at(-1)).toBe("Игра 30");
+  expect(names()).not.toContain("Игра 28");
+});
+
 it("searches the complete club list including poll-only games and keeps the query on layout changes", async () => {
   const orphanGame = { ...game, bggId: 91, name: "Энергосеть", originalName: "Power Grid" };
   vi.mocked(api).mockImplementation(async path => path.startsWith("/catalog/demand")
@@ -98,6 +127,17 @@ it("saves multiple availability votes explicitly and keeps host controls private
   await act(async () => button("Сохранить ответ").click());
   expect(api).toHaveBeenCalledWith("/wishlist/42/proposals/proposal/votes?community=my-club", { method: "PUT", body: '{"slots":[0,1],"originalSlots":[]}' });
   expect(create).not.toHaveBeenCalled();
+});
+
+it("explains automatic enrollment and submits the terms shown to the voter", async () => {
+  const poll = { ...proposal, autoEnrollVoters: true };
+  vi.mocked(api).mockResolvedValue(poll);
+  await act(async () => root.render(<WishlistTimeProposal {...props} proposal={poll} />));
+  expect(host.textContent).toContain("Организатор увидит ваш выбор");
+  expect(host.textContent).toContain("автоматически займёте место за столом или в очереди");
+  await act(async () => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+  await act(async () => button("Сохранить ответ").click());
+  expect(JSON.parse(vi.mocked(api).mock.calls.at(-1)![1]!.body as string)).toEqual({ slots: [0], originalSlots: [], acceptsEnrollment: true });
 });
 
 it("opens the host’s selected time without publishing or reserving seats", async () => {

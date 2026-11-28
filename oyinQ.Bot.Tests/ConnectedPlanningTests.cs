@@ -94,6 +94,14 @@ public sealed class ConnectedPlanningTests
         Assert.Empty(created.Participants); Assert.Empty(f.Db.ParticipantCollectionItems); Assert.Empty(f.Db.CampGameContributions);
         Assert.Equal(2, await f.Db.GameWishes.CountAsync());
         Assert.Equal(1, (await catalog.DemandAsync("club", BotMode.Club, f.Me.TelegramUserId, default)).Single().ScheduledGatherings);
+        var query = new CatalogQuery(null, null, [], [], "name", Ownership: "wishes");
+        Assert.Empty((await catalog.ListAsync("club", BotMode.Club, f.Me.TelegramUserId, query, default)).Items);
+        f.Db.GameWishes.Add(new() { CommunityKey = "club", Participant = f.Me, BggId = 42, SnapshotJson = json });
+        f.Db.GameWishes.Add(new() { CommunityKey = "other", Participant = f.Other, BggId = 42, SnapshotJson = json });
+        await f.Db.SaveChangesAsync();
+        var ownWish = Assert.Single((await catalog.ListAsync("club", BotMode.Club, f.Me.TelegramUserId, query, default)).Items);
+        Assert.Equal(42L, ownWish.BggId);
+        Assert.Equal(2, ownWish.InterestedParticipants);
     }
 
     [Fact]

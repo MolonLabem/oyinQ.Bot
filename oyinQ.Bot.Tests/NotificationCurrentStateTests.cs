@@ -85,7 +85,6 @@ public sealed class NotificationCurrentStateTests
         // Deliberately failing factories exercise all planner failures before delivery in the same iteration.
         services.AddScoped<GatheringReminderService>(_ => throw new InvalidOperationException("planner unavailable"));
         services.AddScoped<ProviderAttentionService>(_ => throw new InvalidOperationException("planner unavailable"));
-        services.AddScoped<PlayConfirmationReminderService>(_ => throw new InvalidOperationException("planner unavailable"));
         await using var provider = services.BuildServiceProvider();
         var worker = new NotificationWorker(provider.GetRequiredService<IServiceScopeFactory>(), f.Clock, NullLogger<NotificationWorker>.Instance);
         await worker.RunIterationAsync(default);

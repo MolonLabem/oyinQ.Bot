@@ -11,6 +11,10 @@ public sealed class OyinQCommunity
     public string TimeZoneId { get; set; } = string.Empty;
     public bool IsActive { get; set; } = true;
     public int RecruitmentCooldownHours { get; set; } = 4;
+    public DayOfWeek WeeklyDigestDay { get; set; } = DayOfWeek.Friday;
+    public int WeeklyDigestMinute { get; set; } = 18 * 60;
+    // Null disables the schedule. Otherwise this is the next planner wake-up, including cooldown deferrals.
+    public DateTimeOffset? NextWeeklyDigestAt { get; set; }
     public bool AutoRecruitmentEnabled { get; set; } = true;
     public int AutoRecruitmentLeadHours { get; set; } = 12;
     // null follows gathering publications, zero selects General, positive values identify a forum topic.

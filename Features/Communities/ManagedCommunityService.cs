@@ -199,10 +199,12 @@ public sealed class ManagedCommunityService(AppDbContext dbContext, IManagedChat
             throw new InvalidOperationException("Новый диапазон не включает один или несколько сборов кэмпа.");
         camp.Name = camp.BotChat.Name = command.Name.Trim();
         camp.ConfigurationJson = CampConfigurationRules.Serialize(configuration);
+        var previousZone = camp.BotChat.TimeZoneId;
         camp.BotChat.TimeZoneId = command.TimeZoneId;
         camp.StartsAtUtc = command.StartsAtUtc.ToUniversalTime();
         camp.EndsAtUtc = command.EndsAtUtc.ToUniversalTime();
         camp.UpdatedAt = camp.BotChat.UpdatedAt = timeProvider.GetUtcNow();
+        RecruitmentDigestService.RefreshTimeZone(camp.BotChat, previousZone, camp.UpdatedAt);
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }

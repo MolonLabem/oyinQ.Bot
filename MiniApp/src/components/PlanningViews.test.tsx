@@ -15,11 +15,11 @@ describe("экраны планирования", () => {
     const markup = renderToStaticMarkup(<GatheringDashboard communityKey="camp" open={() => {}} />);
     expect(markup).toContain("Требуют внимания"); expect(markup).toContain("Лист ожидания: 1"); expect(markup).toContain("Я привезу"); expect(markup).toContain("Никто пока не подтвердил коробку");
   });
-  it("выделяет завершённый сбор без подтверждения партии", () => {
+  it("не добавляет завершённый сбор в очередь подтверждения", () => {
     mock.data = { items: [{ publicId: "g", communityKey: "club", community: "Клуб", gameName: "Игра", localDateTime: "4 сентября, 18:00", needsPlayConfirmation: true, provider: { summary: "Коробка", canBring: false, isConfirmed: true } }] };
     const markup = renderToStaticMarkup(<GatheringDashboard communityKey="club" open={() => {}} />);
-    expect(markup).toContain("Подтвердите, состоялась ли игра");
-    expect(markup).toContain("Игра");
+    expect(markup).not.toContain("Подтвердите, состоялась ли игра");
+    expect(markup).not.toContain(">Игра<");
   });
   it("показывает коробку клуба без цветного предупреждения", () => {
     mock.data = { isConfirmed: false, summary: "Нет в коллекции клуба", isOwned: false };
@@ -28,11 +28,11 @@ describe("экраны планирования", () => {
     expect(markup).toContain("gathering-box-status");
     expect(markup).not.toContain("notice");
   });
-  it("не представляет Completed как подтверждённую партию", () => {
-    mock.data = { revision: 0, canEdit: true, canShare: false, references: [], players: [], expansions: [] };
+  it("показывает экспорт завершённой партии до ручного редактирования", () => {
+    mock.data = { revision: 0, canEdit: true, canExport: true, wasPlayed: true, canShare: false, references: [], players: [], expansions: [] };
     const markup = renderToStaticMarkup(<PlayPanel community={{ key: "club", name: "Клуб", mode: "Club", timeZoneId: "Asia/Almaty" }} id="g" />);
-    expect(markup).toContain("Игра состоялась?"); expect(markup).toContain("Да, сыграли");
-    expect(markup).not.toContain("Добавить в BG Stats"); expect(markup).not.toContain("Скачать JSON");
+    expect(markup).not.toContain("Игра состоялась?"); expect(markup).toContain("Изменить результат партии");
+    expect(markup).toContain("Добавить в BG Stats"); expect(markup).not.toContain("Скачать JSON");
   });
   it("публикация обновления начинается с выбора и предпросмотра", () => {
     mock.data = { releaseId: "2026-09-16-content-revision", releaseDate: "2026-09-16", text: "Что нового", targets: [{ key: "club", name: "Клуб", canPost: true }] };
@@ -46,7 +46,7 @@ describe("экраны планирования", () => {
     expect(markup).toContain("в мою коллекцию"); expect(markup).toContain("на этот кэмп"); expect(markup).not.toContain("checked");
   });
   it("не даёт обычному игроку редактировать исход или скачивать файлы", () => {
-    mock.data = { revision: 1, canEdit: false, canShare: true, wasPlayed: true, references: [{ id: 1, url: "https://app.bgstatsapp.com/play", author: "Виктор", canRemove: false }], players: [], expansions: [] };
+    mock.data = { revision: 1, canEdit: false, canExport: true, canShare: true, wasPlayed: true, references: [{ id: 1, url: "https://app.bgstatsapp.com/play", author: "Виктор", canRemove: false }], players: [], expansions: [] };
     const markup = renderToStaticMarkup(<PlayPanel community={{ key: "club", name: "Клуб", mode: "Club", timeZoneId: "UTC" }} id="g" />);
     expect(markup).toContain("Виктор"); expect(markup).toContain("Поделиться ссылкой из BG Stats"); expect(markup).not.toContain("Удалить ссылку"); expect(markup).not.toContain("Сохранить запись"); expect(markup).not.toContain("Скачать");
     expect(markup.indexOf("Создать ссылку для BG Stats")).toBeLessThan(markup.indexOf("Поделиться ссылкой из BG Stats"));

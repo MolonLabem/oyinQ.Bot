@@ -16,7 +16,8 @@ internal static class GatheringCreationIdentity
             Description = GatheringRules.NormalizeDescription(command.Description),
             SelectedExpansionIds = command.SelectedExpansionIds.Distinct().Order().ToArray(),
             AddExpansionToCollectionIds = command.AddExpansionToCollectionIds?.Distinct().Order().ToArray(),
-            BringExpansionIds = command.BringExpansionIds?.Distinct().Order().ToArray()
+            BringExpansionIds = command.BringExpansionIds?.Distinct().Order().ToArray(),
+            PreferredVoterIds = command.PreferredVoterIds?.Order().ToArray()
         };
         return Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(normalized)));
     }

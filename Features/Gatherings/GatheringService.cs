@@ -40,27 +40,7 @@ public sealed class GatheringService(AppDbContext dbContext, CampParticipationPo
         }
 
         await (conflicts ?? new GatheringScheduleConflictService(dbContext)).WarnAsync(participant.Id, gathering.StartsAtUtc, gathering.PublicId, confirmScheduleConflict, now, cancellationToken, GatheringGameSnapshotSerializer.Deserialize(gathering.GameSnapshotJson));
-        var status = GatheringCapacity.HasAvailableSeat(gathering)
-            ? GatheringParticipationStatus.Confirmed
-            : GatheringParticipationStatus.Waitlisted;
-        if (existing is null)
-        {
-            existing = new GameGatheringParticipant
-            {
-                ParticipantId = participant.Id,
-                Status = status,
-                AttendanceOutcome = AttendanceOutcome.Unknown,
-                JoinedAt = now.ToUniversalTime()
-            };
-            gathering.Participants.Add(existing);
-        }
-        else
-        {
-            existing.Status = status;
-            existing.JoinedAt = now.ToUniversalTime();
-            existing.WithdrawnAt = null;
-            existing.AttendanceOutcome = AttendanceOutcome.Unknown;
-        }
+        GatheringRules.Join(gathering, participant.Id, now);
 
         UpdateStatus(gathering, now);
         await dbContext.SaveChangesAsync(cancellationToken);

@@ -21,6 +21,8 @@ async function size(value: string) {
 beforeEach(() => {
   vi.clearAllMocks(); vi.useFakeTimers(); sessionStorage.clear();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
   window.scrollTo = vi.fn(); HTMLElement.prototype.scrollIntoView = vi.fn();
   items = Array.from({ length: 22 }, (_, i) => game(i + 1));
   items[9].expansions = [{ bggId: 101, name: "Дополнение" }];
@@ -60,6 +62,8 @@ it("changes page size, resets to the first page and remembers the chosen size", 
   expect(cards()).toHaveLength(20); expect(cards()[0]).toBe("Игра 1");
   expect(pageNumber()).toBe("1"); expect(pager()?.textContent).toContain("из 2");
   await size("50"); expect(cards()).toHaveLength(23); expect(pager()).toBeNull();
+  expect(host.querySelector(".catalog-grid")?.getAttribute("data-page-size")).toBe("50");
+  expect(host.querySelector(".catalog-grid")?.getAttribute("data-game-view")).toBe("cards");
   await act(async () => root.render(<GamesPage community={{ ...community, key: "other" }} bggAvailable={false} />));
   expect(cards()).toHaveLength(23); expect(sessionStorage.getItem("oyinq-catalog-page-size")).toBe("50");
 });
@@ -72,7 +76,9 @@ it("searches the full collection and resets pagination when the search or sort c
   await click("Очистить поиск"); await act(async () => { await vi.advanceTimersByTimeAsync(410); });
   expect(cards()[0]).toBe("Игра 1");
   await click("Следующая страница");
+  await act(async () => host.querySelector<HTMLButtonElement>(".browse-filter")!.click());
   await act(async () => { const select = host.querySelector<HTMLSelectElement>(".catalog-sort select")!; select.value = "popular"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+  await act(async () => host.querySelector<HTMLButtonElement>("dialog footer .primary")!.click());
   expect(cards()[0]).toBe("Игра 1"); expect(pageNumber()).toBe("1"); expect(pager()?.textContent).toContain("из 3");
 });
 

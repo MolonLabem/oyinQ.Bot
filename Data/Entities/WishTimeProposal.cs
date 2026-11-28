@@ -13,6 +13,7 @@ public sealed class WishTimeProposal : IGroupPublication
     // Existing proposals derive the minimum from their saved game.
     public int? MinimumPlayers { get; set; }
     public string? Comment { get; set; }
+    public bool AutoEnrollVoters { get; set; }
     public bool Cancelled { get; set; }
     public Guid? GatheringId { get; set; }
     public List<WishTimeVote> Votes { get; } = [];
@@ -29,6 +30,8 @@ public sealed class WishTimeVote
 {
     public Guid ProposalId { get; set; }
     public long ParticipantId { get; set; }
+    public Participant Participant { get; set; } = null!;
+    public DateTimeOffset? VotedAt { get; set; }
     public int Slot { get; set; }
 }
 

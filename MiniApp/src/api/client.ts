@@ -4,7 +4,7 @@ import { telegram } from "../telegram/webApp";
 import { profileGeneration, profileWasDeleted } from "../app/profileLifecycle";
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number, public code?: string, public currentRevision?: number, public affectedGatherings?: ApiErrorBody["affectedGatherings"], public requiredDate?: string, public conflicts?: ApiErrorBody["conflicts"]) { super(message); }
+  constructor(message: string, public status: number, public code?: string, public currentRevision?: number, public affectedGatherings?: ApiErrorBody["affectedGatherings"], public requiredDate?: string, public conflicts?: ApiErrorBody["conflicts"], public unavailableVoterIds?: string[]) { super(message); }
 }
 
 export function fallbackApiError(status: number) {
@@ -26,7 +26,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   if (!response.ok) {
     const body = await response.json().catch(() => ({} as ApiErrorBody)) as ApiErrorBody;
     if (body.code === "profile_deleted" && generation === profileGeneration()) profileWasDeleted();
-    throw new ApiError(body.message?.trim() || fallbackApiError(response.status), response.status, body.code, body.currentRevision, body.affectedGatherings, body.requiredDate, body.conflicts);
+    throw new ApiError(body.message?.trim() || fallbackApiError(response.status), response.status, body.code, body.currentRevision, body.affectedGatherings, body.requiredDate, body.conflicts, body.unavailableVoterIds);
   }
   return response.status === 204 ? undefined as T : response.json() as Promise<T>;
 }

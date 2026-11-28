@@ -24,6 +24,7 @@ internal static class RecruitmentEndpoints
     {
         group.MapGet("/admin/communities/{key}/recruitment", GetSettingsAsync);
         group.MapPut("/admin/communities/{key}/recruitment", SetSettingsAsync);
+        group.MapPut("/admin/communities/{key}/recruitment/schedule", SetScheduleAsync);
         group.MapPost("/admin/communities/{key}/recruitment", RequestAsAdminAsync);
         var announcements = group.MapGroup("/admin/communities/{key}/recruitment/announcements");
         announcements.AddEndpointFilter(async (context, next) =>
@@ -102,7 +103,18 @@ internal static class RecruitmentEndpoints
     {
         var identity = MiniAppEndpointSupport.Authenticate(request, auth);
         if (identity is null || !await authorization.CanAdministerCommunityAsync(identity.TelegramUserId, key, ct)) return Results.StatusCode(StatusCodes.Status403Forbidden);
-        return Results.Ok(new CooldownSettings(await db.OyinQCommunities.Where(x => x.Key == key).Select(x => x.RecruitmentCooldownHours).SingleAsync(ct)));
+        return Results.Ok(await db.OyinQCommunities.Where(x => x.Key == key && x.DeletedAt == null)
+            .Select(x => new { Hours = x.RecruitmentCooldownHours, x.TimeZoneId,
+                Schedule = new WeeklyDigestSettings(x.NextWeeklyDigestAt != null, x.WeeklyDigestDay, x.WeeklyDigestMinute) }).SingleAsync(ct));
+    }
+
+    private static async Task<IResult> SetScheduleAsync(HttpRequest request, string key, WeeklyDigestSettings body,
+        TelegramMiniAppAuthenticator auth, IAdminAuthorizationService authorization, RecruitmentDigestService service, CancellationToken ct)
+    {
+        if (await MiniAppEndpointSupport.AuthenticateCommunityAdminAsync(request, key, auth, authorization, ct) is null)
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        try { await service.SetWeeklyAsync(key, body, ct); return Results.Ok(body); }
+        catch (Exception e) { return MiniAppEndpointSupport.FromException(e); }
     }
 
     private static async Task<IResult> SetSettingsAsync(HttpRequest request, string key, CooldownSettings body,

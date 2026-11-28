@@ -10,13 +10,15 @@ namespace oyinQ.Bot.Integrations.Telegram;
 internal sealed record WishTimeTelegramMessage(string HtmlText, InlineKeyboardMarkup? Keyboard)
 {
     private const string CallbackPrefix = "wishvote:";
+    private const string EnrollmentPrefix = "wishjoin:";
 
-    internal static bool Parse(string? data, out Guid id, out int slot)
+    internal static bool Parse(string? data, out Guid id, out int slot, out bool acceptsEnrollment)
     {
         id = default;
         slot = -1;
-        if (data is null || !data.StartsWith(CallbackPrefix, StringComparison.Ordinal)) return false;
-        var payload = data.AsSpan(CallbackPrefix.Length);
+        acceptsEnrollment = data?.StartsWith(EnrollmentPrefix, StringComparison.Ordinal) == true;
+        if (data is null || !acceptsEnrollment && !data.StartsWith(CallbackPrefix, StringComparison.Ordinal)) return false;
+        var payload = data.AsSpan(acceptsEnrollment ? EnrollmentPrefix.Length : CallbackPrefix.Length);
         if (payload.Length != 34 || payload[32] != ':' || payload[33] is < '0' or > '2'
             || !Guid.TryParseExact(payload[..32], "N", out id)) return false;
         slot = payload[33] - '0';
@@ -50,7 +52,8 @@ internal sealed record WishTimeTelegramMessage(string HtmlText, InlineKeyboardMa
             if (p.Slots[i] <= now) continue;
             var count = p.Votes.Count(v => v.Slot == i);
             minimumReached |= count >= minimum;
-            buttons.Add([InlineKeyboardButton.WithCallbackData($"{Local(p.Slots[i])} · {count}/{minimum}", $"{CallbackPrefix}{p.Id:N}:{i}")]);
+            var prefix = p.AutoEnrollVoters ? EnrollmentPrefix : CallbackPrefix;
+            buttons.Add([InlineKeyboardButton.WithCallbackData($"{Local(p.Slots[i])} · {count}/{minimum}", $"{prefix}{p.Id:N}:{i}")]);
         }
         var details = TelegramBotDeepLinks.BuildMainMiniApp(username, MiniAppStartParameter.ForProposal(p.CommunityKey, p.Id));
         buttons.Add([InlineKeyboardButton.WithUrl("Открыть голосование", details)]);
@@ -59,7 +62,9 @@ internal sealed record WishTimeTelegramMessage(string HtmlText, InlineKeyboardMa
         var text = $"{title}\n{prompt}\n\nМинимум голосов на вариант:\u00a0{minimum}"
             + (duration is null ? "" : $"\nДлительность: {duration}")
             + (string.IsNullOrWhiteSpace(p.Comment) ? "" : $"\n\n{WebUtility.HtmlEncode(p.Comment)}")
-            + "\n\nОтметьте все удобные варианты. Повторное нажатие снимает голос.\nЗапись откроется после создания сбора.";
+            + "\n\nОтметьте все удобные варианты. Повторное нажатие снимает голос.\n"
+            + (p.AutoEnrollVoters ? "Организатор увидит ваш выбор. Если он назначит это время, вы автоматически займёте место за столом или в очереди."
+                : "Запись откроется после создания сбора.");
         return new(text, new(buttons));
     }
 }

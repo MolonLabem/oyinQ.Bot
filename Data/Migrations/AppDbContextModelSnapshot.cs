@@ -1358,6 +1358,9 @@ namespace oyinQ.Bot.Data.Migrations
                         .HasMaxLength(160)
                         .HasColumnType("character varying(160)");
 
+                    b.Property<DateTimeOffset?>("NextWeeklyDigestAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int?>("PostingMessageThreadId")
                         .HasColumnType("integer");
 
@@ -1383,7 +1386,20 @@ namespace oyinQ.Bot.Data.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("WeeklyDigestDay")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(5);
+
+                    b.Property<int>("WeeklyDigestMinute")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1080);
+
                     b.HasKey("Key");
+
+                    b.HasIndex("NextWeeklyDigestAt")
+                        .HasFilter("\"NextWeeklyDigestAt\" IS NOT NULL");
 
                     b.HasIndex("TelegramChatId")
                         .IsUnique()
@@ -1394,6 +1410,8 @@ namespace oyinQ.Bot.Data.Migrations
                             t.HasCheckConstraint("CK_Community_AutoRecruitmentLead", "\"AutoRecruitmentLeadHours\" BETWEEN 1 AND 168");
 
                             t.HasCheckConstraint("CK_Community_RecruitmentCooldown", "\"RecruitmentCooldownHours\" BETWEEN 1 AND 24");
+
+                            t.HasCheckConstraint("CK_Community_WeeklyDigestSchedule", "\"WeeklyDigestDay\" BETWEEN 0 AND 6 AND \"WeeklyDigestMinute\" BETWEEN 0 AND 1439");
                         });
                 });
 
@@ -1618,6 +1636,9 @@ namespace oyinQ.Bot.Data.Migrations
                     b.Property<int?>("TelegramMessageId")
                         .HasColumnType("integer");
 
+                    b.Property<DateOnly?>("WeekendStart")
+                        .HasColumnType("date");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CommunityKey")
@@ -1627,6 +1648,10 @@ namespace oyinQ.Bot.Data.Migrations
                     b.HasIndex("GatheringId")
                         .IsUnique()
                         .HasFilter("\"GatheringId\" IS NOT NULL AND NOT \"ExplicitAnnouncement\"");
+
+                    b.HasIndex("CommunityKey", "WeekendStart")
+                        .IsUnique()
+                        .HasFilter("\"WeekendStart\" IS NOT NULL");
 
                     b.HasIndex("State", "RequestedAt");
 
@@ -1782,6 +1807,9 @@ namespace oyinQ.Bot.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("AutoEnrollVoters")
+                        .HasColumnType("boolean");
+
                     b.Property<long>("BggId")
                         .HasColumnType("bigint");
 
@@ -1865,6 +1893,9 @@ namespace oyinQ.Bot.Data.Migrations
 
                     b.Property<int>("Slot")
                         .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("VotedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.HasKey("ProposalId", "ParticipantId", "Slot");
 
@@ -2223,7 +2254,7 @@ namespace oyinQ.Bot.Data.Migrations
             modelBuilder.Entity("oyinQ.Bot.Data.Entities.GatheringPlayRecord", b =>
                 {
                     b.HasOne("oyinQ.Bot.Data.Entities.GameGathering", "Gathering")
-                        .WithOne()
+                        .WithOne("PlayRecord")
                         .HasForeignKey("oyinQ.Bot.Data.Entities.GatheringPlayRecord", "GatheringId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
@@ -2365,7 +2396,7 @@ namespace oyinQ.Bot.Data.Migrations
 
             modelBuilder.Entity("oyinQ.Bot.Data.Entities.WishTimeVote", b =>
                 {
-                    b.HasOne("oyinQ.Bot.Data.Entities.Participant", null)
+                    b.HasOne("oyinQ.Bot.Data.Entities.Participant", "Participant")
                         .WithMany()
                         .HasForeignKey("ParticipantId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -2376,6 +2407,8 @@ namespace oyinQ.Bot.Data.Migrations
                         .HasForeignKey("ProposalId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("Participant");
                 });
 
             modelBuilder.Entity("oyinQ.Bot.Data.Entities.Camp", b =>
@@ -2409,6 +2442,8 @@ namespace oyinQ.Bot.Data.Migrations
                     b.Navigation("Guests");
 
                     b.Navigation("Participants");
+
+                    b.Navigation("PlayRecord");
                 });
 
             modelBuilder.Entity("oyinQ.Bot.Data.Entities.GatheringPlayRecord", b =>

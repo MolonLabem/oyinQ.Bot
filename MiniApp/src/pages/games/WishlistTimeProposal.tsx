@@ -84,7 +84,8 @@ export function WishlistTimeProposal({ proposal, communityKey, timeZone, saved, 
       if (cancel && !await telegram.confirm("Закрыть предложение времени для этой игры?")) return;
       const suffix = `/${proposal.id}${cancel ? "" : "/votes"}`;
       const options = cancel ? json("DELETE") : json("PUT", { slots: future.filter(slot => votes.includes(slot.index)).map(s => s.index),
-        originalSlots: editedVotes?.original.filter(index => future.some(slot => slot.index === index)) });
+        originalSlots: editedVotes?.original.filter(index => future.some(slot => slot.index === index)),
+        acceptsEnrollment: proposal.autoEnrollVoters || undefined });
       saved(await request<TimeProposal>(pathFor(communityKey, proposal.bggId, suffix), options));
       setEditedVotes(undefined); setFeedback(cancel ? "" : "Ответ сохранён.");
     } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
@@ -99,6 +100,9 @@ export function WishlistTimeProposal({ proposal, communityKey, timeZone, saved, 
       {proposal.canManage && (proposal.publicationState === "Failed" || proposal.publicationState === "DeliveryUnknown") &&
         <Notice kind="warning">{proposal.publicationState === "Failed" ? "Не удалось опубликовать голосование. Администратор может повторить отправку."
           : "Telegram не подтвердил отправку голосования. Проверьте чат клуба."}</Notice>}
+      <p className="vote-note">{proposal.autoEnrollVoters
+        ? "Организатор увидит ваш выбор. Если он назначит это время, вы автоматически займёте место за столом или в очереди."
+        : "Отметьте всё подходящее время. После создания сбора на игру нужно записаться отдельно."}</p>
       <fieldset disabled={busy} className="proposal-slots"><legend>Когда вам удобно?</legend>
         {proposal.slots.map(slot => <label className="check" key={slot.index}>
           <input type="checkbox" disabled={!future.includes(slot)} checked={future.includes(slot) ? votes.includes(slot.index) : slot.voted}
@@ -108,7 +112,6 @@ export function WishlistTimeProposal({ proposal, communityKey, timeZone, saved, 
             ? `${slot.voteCount} из ${proposal.minimumPlayers}${slot.voteCount >= proposal.minimumPlayers ? " · минимум набран" : ""}` : "Время прошло"}</small>
         </label>)}
       </fieldset>
-      <p className="vote-note">Отметьте всё подходящее время. После создания сбора на игру нужно записаться отдельно.</p>
       <button type="button" disabled={busy || !editedVotes} onClick={() => void save()}>Сохранить ответ</button>
       {feedback && <p role="status">{feedback}</p>}
     </details>
@@ -117,6 +120,7 @@ export function WishlistTimeProposal({ proposal, communityKey, timeZone, saved, 
           <option value="" disabled>Выберите время</option>
           {future.map(slot => <option key={slot.index} value={slot.index}>{formatLocalDateTime(slot.startsAtLocal, "/")} · могут {slot.voteCount}</option>)}
         </select></Field>
+        {chosen?.voters && <p>{chosen.voters.length ? `Голосовали: ${chosen.voters.map(v => v.name).join(", ")}.` : "Пока никто не выбрал это время."}</p>}
         <div className="row"><button className="primary" disabled={busy || !chosen} onClick={() => chosen && create(proposal.bggId, proposalSeed(proposal, chosen))}>Создать сбор</button>
           <button disabled={busy} onClick={() => void save(true)}>Закрыть предложение</button></div>
         {createSeparate && <button className="ghost" disabled={busy} onClick={createSeparate}>Создать отдельный сбор</button>}

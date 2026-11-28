@@ -15,6 +15,7 @@ import { GameProviderNotice } from "../../components/GameProviderNotice";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { profileGeneration } from "../../app/profileLifecycle";
 import type { ProposalSeed, TimeProposal } from "../games/timeProposal";
+import { ProposalRoster, rankVoters } from "./ProposalRoster";
 import { readGatheringDraft, saveGatheringDraft, clearGatheringDraft, type GatheringDraft } from "./gatheringDraft";
 import { ApiError, api, gatheringMutation, json } from "../../api/client";
 import type { ClubGame, Community, GatheringDetail, GatheringListPage } from "../../api/types";
@@ -118,12 +119,26 @@ export function CreateGathering({ community, bggAvailable, onDone, onBack, editR
   const [maximum, setMaximum] = useState(restoredDraft?.maximum ?? 4);
   const [description, setDescription] = useState(restoredDraft?.description ?? "");
   const [teach, setTeach] = useState(restoredDraft?.teach ?? true);
-  const [proposal, setProposal] = useState(restoredDraft?.proposal);
+  const [proposal, setProposal] = useState(() => {
+    const saved = restoredDraft?.proposal;
+    return saved && initialProposal?.id === saved.id && initialProposal.startsAtLocal !== restoredDraft?.starts
+      ? { ...saved, preferredVoterIds: undefined } : saved;
+  });
   const liveProposal = useAsync(() => proposal
     ? api<TimeProposal>(`/wishlist/proposals/${encodeURIComponent(proposal.id)}?community=${encodeURIComponent(community.key)}`, { cache: "no-store" })
     : Promise.resolve(undefined), [community.key, proposal?.id]);
   const currentProposal = proposal && liveProposal.data?.id === proposal.id ? liveProposal.data : undefined;
   const votesForStart = currentProposal?.slots.find(slot => slot.startsAtLocal === starts);
+  const [unavailableVoters, setUnavailableVoters] = useState<string[]>([]);
+  const eligibleVoters = votesForStart?.voters?.filter(v => !unavailableVoters.includes(v.id));
+  const preferredVoterIds = proposal?.preferredVoterIds;
+  useEffect(() => {
+    if (proposal && !liveProposal.loading && !liveProposal.error && currentProposal?.autoEnrollVoters && currentProposal.canManage && votesForStart?.voters
+      && preferredVoterIds === undefined) {
+      const candidates = votesForStart.voters.filter(v => !unavailableVoters.includes(v.id));
+      setProposal({ ...proposal, autoEnrollVoters: true, preferredVoterIds: rankVoters(candidates, []).slice(0, Math.max(0, maximum - 1)).map(v => v.id) });
+    }
+  }, [proposal, liveProposal.loading, liveProposal.error, currentProposal, votesForStart, preferredVoterIds, unavailableVoters, maximum]);
   const [copySourceId, setCopySourceId] = useState(restoredDraft?.copySourceId);
   const [seeded, setSeeded] = useState(Boolean(restoredDraft));
   const [changingGame, setChangingGame] = useState(false);
@@ -147,7 +162,13 @@ export function CreateGathering({ community, bggAvailable, onDone, onBack, editR
   useEffect(() => { if (changingGame) picker.current?.querySelector("input")?.focus(); }, [changingGame]);
   const expansionLookup = useGatheringExpansions(chosen?.bggId, chosen?.expansions ?? [], initialExpansionLookup);
   const chosenPlayers = resolvePlayerCountRange(chosen?.minPlayers, chosen?.maxPlayers, expansionLookup.expansions, expansions);
-  function changeLimits(value: PlayerLimits) { setMinimum(value.minimum); setDesired(value.desired); setMaximum(value.maximum); }
+  function changeLimits(value: PlayerLimits) {
+    if (proposal && preferredVoterIds && eligibleVoters && value.maximum !== maximum) {
+      const seated = rankVoters(eligibleVoters, preferredVoterIds).slice(0, Math.max(0, value.maximum - 1));
+      setProposal({ ...proposal, preferredVoterIds: seated.map(v => v.id) });
+    }
+    setMinimum(value.minimum); setDesired(value.desired); setMaximum(value.maximum);
+  }
   function changeExpansions(ids: number[]) {
     changeLimits(fitPlayerLimits({ minimum, desired, maximum }, chosenPlayers,
       resolvePlayerCountRange(chosen?.minPlayers, chosen?.maxPlayers, expansionLookup.expansions, ids)));
@@ -176,7 +197,7 @@ export function CreateGathering({ community, bggAvailable, onDone, onBack, editR
         const minimum = initialProposal.minimumPlayers;
         setMinimum(minimum); setDesired(previous => Math.max(previous, minimum));
       }
-      setProposal({ id: initialProposal.id, availableTimes: initialProposal.availableTimes });
+      setProposal({ id: initialProposal.id, availableTimes: initialProposal.availableTimes, autoEnrollVoters: initialProposal.autoEnrollVoters });
       setStarts(initialProposal.startsAtLocal); setSeeded(true); return;
     }
     if (copy?.gathering.bggId) {
@@ -217,16 +238,20 @@ export function CreateGathering({ community, bggAvailable, onDone, onBack, editR
   }
   function changeStart(value: string) {
     setStarts(value);
+    if (proposal && value !== starts) setProposal({ ...proposal, preferredVoterIds: undefined });
     setDateError(undefined);
   }
   async function submit() {
     if (busy) return;
     if (!chosen) return;
     if (!starts) { showDateError("Выберите дату и время."); return; }
-    const body = { proposalId: proposal?.id, copyFromPublicId: copySourceId, communityKey: community.key, gameSource: source, bggId: chosen.bggId, selectedExpansionIds: expansions, startsAtLocal: starts, minimumPlayers: minimum, desiredPlayers: desired, maximumPlayers: maximum, description, canTeachRules: teach, addToCollection, bringToCamp, addExpansionToCollectionIds: expansionOwnership.add, bringExpansionIds: expansionOwnership.bring };
+    const body = { proposalId: proposal?.id, preferredVoterIds: preferredVoterIds?.slice(0, Math.max(0, maximum - 1)), copyFromPublicId: copySourceId, communityKey: community.key, gameSource: source, bggId: chosen.bggId, selectedExpansionIds: expansions, startsAtLocal: starts, minimumPlayers: minimum, desiredPlayers: desired, maximumPlayers: maximum, description, canTeachRules: teach, addToCollection, bringToCamp, addExpansionToCollectionIds: expansionOwnership.add, bringExpansionIds: expansionOwnership.bring };
     const retry = pendingCreationId(community.key, body);
     if (!retry && proposal && currentProposal && (currentProposal.status !== "open" || !currentProposal.canManage)) {
       setError("Это голосование уже закрыто или недоступно для создания сбора."); return;
+    }
+    if (!retry && proposal?.autoEnrollVoters && (preferredVoterIds === undefined || !eligibleVoters || liveProposal.loading || liveProposal.error)) {
+      setError("Дождитесь проверки состава перед созданием сбора."); return;
     }
     if (!retry && !isWithinCampDateRange(starts, community)) { showDateError("Дата сбора должна быть в пределах дат кэмпа."); return; }
     if (!retry && !isFutureLocalDateTime(starts, community.timeZoneId)) { showDateError("Выберите дату и время в будущем."); return; }
@@ -241,7 +266,19 @@ export function CreateGathering({ community, bggAvailable, onDone, onBack, editR
       // identity when this instance has gone away so resubmission stays safe.
       if (mounted.current) completeCreation(community.key, operationId);
       telegram.success("Сбор создан"); if (mounted.current) onDone();
-    } catch (e) { setAttendanceRequired(e instanceof ApiError && e.code === "camp_attendance_date_required"); setError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) {
+      if (proposal && e instanceof ApiError && e.code === "proposal_roster_changed") {
+        const excluded = e.unavailableVoterIds ?? [];
+        setUnavailableVoters(previous => [...new Set([...previous, ...excluded])]);
+        const remaining = eligibleVoters?.filter(v => !excluded.includes(v.id));
+        const revised = excluded.length && remaining
+          ? rankVoters(remaining, preferredVoterIds ?? []).slice(0, Math.max(0, maximum - 1)).map(v => v.id) : undefined;
+        setProposal({ ...proposal, preferredVoterIds: revised });
+        await liveProposal.reload();
+      }
+      setAttendanceRequired(e instanceof ApiError && e.code === "camp_attendance_date_required");
+      setError(e instanceof Error ? e.message : String(e));
+    }
     finally { setBusy(false); }
   }
   const repeating = Boolean(copySourceId || copy && !seeded && !restoredDraft);
@@ -264,9 +301,12 @@ export function CreateGathering({ community, bggAvailable, onDone, onBack, editR
       </Field> : <DateTimeField label="Дата и время" error={dateError} min={dateBounds.min} max={dateBounds.max} value={starts} onChange={changeStart} required disabled={busy} />}
       {proposal && (liveProposal.error ? <ErrorState message={liveProposal.error} retry={liveProposal.reload} />
         : currentProposal && currentProposal.status !== "open" ? <Notice kind="warning">Голосование закрыто.</Notice>
-        : votesForStart ? <p className="vote-note">Это время выбрали {votesForStart.voteCount} из {currentProposal!.minimumPlayers} необходимых игроков. После публикации они смогут записаться.</p>
+        : votesForStart ? <p className="vote-note">Это время выбрали {votesForStart.voteCount} из {currentProposal!.minimumPlayers} необходимых игроков.{!currentProposal!.autoEnrollVoters && " После публикации они смогут записаться."}</p>
         : liveProposal.loading && <p role="status" className="vote-note">Проверяем голоса…</p>)}
       {chosen && <GatheringPlayerLimits range={chosenPlayers} value={{ minimum, desired, maximum }} onChange={changeLimits} disabled={busy} />}
+      {proposal && currentProposal?.autoEnrollVoters && currentProposal.canManage && eligibleVoters && <ProposalRoster
+        voters={eligibleVoters} maximum={maximum} preferred={preferredVoterIds?.slice(0, Math.max(0, maximum - 1)) ?? []} disabled={busy}
+        select={ids => setProposal({ ...proposal, preferredVoterIds: ids })} />}
       {(chosen?.playerRangeDefaulted || chosen && chosenPlayers.wasDefaulted) && <Notice kind="warning">В BGG нет полного диапазона игроков. Проверьте значения 1–12.</Notice>}
     </section>
     {chosen && <details className="content-section gathering-game-options"><summary>Дополнения и коробка{expansions.length ? ` · выбрано дополнений: ${expansions.length}` : ""}</summary>
@@ -370,7 +410,7 @@ export function GatheringDetails({ community, id, onBack, onCancelled, editRegis
         {value.confirmedParticipants.map((participant, index) => <li key={participant.id ?? `${participant.name}-${index}`}><span className={`participant-marker ${participant.isOrganizer ? "organizer" : "confirmed"}`} aria-hidden>{participant.isOrganizer ? "★" : index + 1}</span><span><ContactLink url={participant.contactUrl}>{participant.name}</ContactLink>{participant.isOrganizer && <small>Организатор</small>}</span></li>)}
         {value.guestParticipants.map(guest => <GuestRow key={guest.id} name={guest.displayName} editable={!readOnly && value.canManageGuests} busy={working} rename={name => guestAction("PUT", guest.id, name)} remove={() => guestAction("DELETE", guest.id)} />)}
       </ul>
-      {!readOnly && value.canManageGuests && <div className="inline-form guest-form"><input value={guestName} maxLength={80} placeholder="Имя или описание гостя" onChange={event => setGuestName(event.target.value)} /><button disabled={working || !guestName.trim()} onClick={() => guestAction("POST", undefined, guestName)}>Добавить гостя</button></div>}
+      {!readOnly && value.canManageGuests && <div className="inline-form guest-form"><input value={guestName} maxLength={80} name="guestName" autoComplete="off" aria-label="Имя гостя" placeholder="Имя гостя" onChange={event => setGuestName(event.target.value)} /><button disabled={working || !guestName.trim()} onClick={() => guestAction("POST", undefined, guestName)}>Добавить гостя</button></div>}
       {value.waitlistedParticipants.length > 0 && <section className="gathering-waitlist"><h3>Лист ожидания <span>{value.waitlistedParticipants.length}</span></h3><ol>{value.waitlistedParticipants.map(participant => <li key={participant.id ?? `${participant.position}-${participant.name}`}><span>{participant.position}</span><ContactLink url={participant.contactUrl}>{participant.name}</ContactLink></li>)}</ol></section>}
     </section>
     {community.mode === "Camp" && value.provider && (value.provider.providers.length > 0 || !readOnly && value.provider.canBring && !value.hasStarted) && <section className="content-section gathering-provider"><h2>Коробка</h2><Notice kind={value.provider.isConfirmed ? "success" : "warning"}>{value.provider.providers.length ? value.provider.providers.map(p => <div key={p.participantId}>{p.displayName} — <span className={`provider-status${p.commitment === "Bringing" ? " success" : ""}`}>{p.commitment === "Bringing" ? "привезёт" : "может привезти"}</span></div>) : value.provider.summary}</Notice>{!readOnly && value.provider.canBring && !value.hasStarted && <button className="primary" disabled={working} onClick={() => action("bring")}>Я привезу</button>}</section>}

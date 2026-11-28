@@ -9,7 +9,6 @@ using Telegram.Bot.Types.Enums;
 
 namespace oyinQ.Bot.Features.Gatherings;
 
-// Digests are always explicit. Individual announcements may be scheduled or requested.
 public sealed class RecruitmentDigestWorker(IServiceScopeFactory scopes, TimeProvider clock,
     ILogger<RecruitmentDigestWorker> logger) : BackgroundService
 {
@@ -21,6 +20,7 @@ public sealed class RecruitmentDigestWorker(IServiceScopeFactory scopes, TimePro
             try
             {
                 await using var planning = scopes.CreateAsyncScope();
+                await planning.ServiceProvider.GetRequiredService<RecruitmentDigestService>().PlanWeeklyAsync(stoppingToken);
                 await planning.ServiceProvider.GetRequiredService<RecruitmentAnnouncementService>().PlanDueAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
@@ -88,7 +88,7 @@ public sealed class RecruitmentDigestDispatcher(AppDbContext db, TimeProvider cl
                     await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM \"GameGatherings\" WHERE \"Id\" = {gatheringId} FOR UPDATE", ct);
                 var freshMessage = await MessageAsync(locked, current, username, ct);
                 if (!await service.IsActiveAsync(current, ct) || freshMessage == null ||
-                    (locked.GatheringId == null && row.RequestedAt.AddHours(36) <= clock.GetUtcNow()))
+                    (locked.GatheringId == null && locked.WeekendStart == null && row.RequestedAt.AddHours(36) <= clock.GetUtcNow()))
                 { locked.State = RecruitmentDigestState.Expired; }
                 else if (freshMessage.Text != message.Text || !Links(freshMessage).SequenceEqual(Links(message))
                     || current.PostingMessageThreadId != community.PostingMessageThreadId
@@ -155,8 +155,15 @@ public sealed class RecruitmentDigestDispatcher(AppDbContext db, TimeProvider cl
         if (row.GatheringId != null)
             return await new RecruitmentAnnouncementService(db, clock).MessageAsync(row, community, username, ct);
         var now = clock.GetUtcNow();
-        var games = await GatheringRecruitment.LoadCandidatesAsync(db, community.Key, now, row.IncludeAllUpcoming, ct);
-        var message = RecruitmentDigestFormatter.Build(games, community.Key, community.TimeZoneId, now, username, row.IncludeAllUpcoming);
+        RecruitmentWeekend? weekend = null;
+        if (row.WeekendStart is { } saturday)
+        {
+            if (community.NextWeeklyDigestAt == null) return null;
+            weekend = RecruitmentWeekend.For(saturday, TimeZoneInfo.FindSystemTimeZoneById(community.TimeZoneId));
+            if (now >= weekend.Value.End) return null;
+        }
+        var games = await GatheringRecruitment.LoadCandidatesAsync(db, community.Key, now, row.IncludeAllUpcoming, ct, weekend);
+        var message = RecruitmentDigestFormatter.Build(games, community.Key, community.TimeZoneId, now, username, row.IncludeAllUpcoming, weekend);
         return message.Total > 0 ? message : null;
     }
 

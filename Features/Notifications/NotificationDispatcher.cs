@@ -15,7 +15,8 @@ public interface INotificationTransport
 }
 
 public sealed class NotificationDispatcher(AppDbContext db, TimeProvider time, INotificationTransport transport,
-    Features.Catalog.GameProviderService? providers = null, ICommunityMembershipVerifier? membership = null)
+    Features.Catalog.GameProviderService? providers = null, ICommunityMembershipVerifier? membership = null,
+    GatheringScheduleConflictService? conflicts = null)
 {
     public async Task<bool> ProcessOneAsync(CancellationToken ct)
     {
@@ -57,7 +58,8 @@ public sealed class NotificationDispatcher(AppDbContext db, TimeProvider time, I
             if (row is null) { await transaction.CommitAsync(ct); return false; }
             var prefs = await db.NotificationPreferences.AsNoTracking().SingleOrDefaultAsync(x => x.ParticipantId == row.ParticipantId, ct)
                 ?? new NotificationPreferences();
-            if (!NotificationPolicy.Allows(row.Kind, prefs)) row.State = NotificationState.SuppressedByPreference;
+            if (row.Kind == NotificationKind.PlayConfirmationReminder) row.State = NotificationState.Expired;
+            else if (!NotificationPolicy.Allows(row.Kind, prefs)) row.State = NotificationState.SuppressedByPreference;
             else if (row.Kind is NotificationKind.WishTimeThreshold or NotificationKind.WishTimeGathering
                 && row.Participant.PrivateChatStartedAt.HasValue && row.Participant.TelegramDeliveryBlockedAt is null
                 && !await CheckWishTimeMembershipAsync(row, ct)) { }
@@ -68,7 +70,6 @@ public sealed class NotificationDispatcher(AppDbContext db, TimeProvider time, I
             else if (row.Kind == NotificationKind.WishTimeThreshold && !await PrepareThresholdAsync(row, time.GetUtcNow(), ct)) row.State = NotificationState.Expired;
             else if (row.Kind == NotificationKind.WaitlistPromotion && !await PreparePromotionAsync(row, now, ct)) row.State = NotificationState.Expired;
             else if (row.Kind == NotificationKind.Reminder && !await PrepareReminderAsync(row, prefs, now, ct)) { }
-            else if (row.Kind == NotificationKind.PlayConfirmationReminder && !await PreparePlayConfirmationAsync(row, now, ct)) { }
             else if (row.Kind == NotificationKind.OrganizerMissingProvider && !await PrepareProviderAsync(row, now, ct)) row.State = NotificationState.Expired;
             else if (IsCurrentGatheringNotice(row.Kind) && !await PrepareCurrentGatheringAsync(row, now, ct)) row.State = NotificationState.Expired;
             else if (row.Participant.PrivateChatStartedAt is null || row.Participant.TelegramDeliveryBlockedAt is not null)
@@ -144,48 +145,41 @@ public sealed class NotificationDispatcher(AppDbContext db, TimeProvider time, I
         return true;
     }
 
-    private async Task<bool> PreparePlayConfirmationAsync(Notification row, DateTimeOffset now, CancellationToken ct)
-    {
-        var gathering = await db.GameGatherings.AsNoTracking().Include(g => g.Community)
-            .SingleOrDefaultAsync(g => g.PublicId == row.GatheringPublicId && g.CommunityKey == row.CommunityKey, ct);
-        if (gathering is null || !PlayConfirmationReminderService.NeedsConfirmation(gathering)
-            || gathering.OrganizerParticipantId != row.ParticipantId
-            || await db.GatheringPlayRecords.AnyAsync(p => p.GatheringId == gathering.Id, ct))
-        { row.State = NotificationState.Expired; return false; }
-        var due = GatheringPlayTiming.ConfirmationDueAt(gathering);
-        if (now >= due.AddDays(1)) { row.State = NotificationState.Expired; return false; }
-        if (due > now) { row.State = NotificationState.Pending; row.NextAttemptAt = due; return false; }
-        row.Text = $"Партия состоялась?\n{GatheringGameSnapshotSerializer.Deserialize(gathering.GameSnapshotJson).Name}\n\n"
-            + "Если сыграли, проверьте состав и результаты. Если партия отменилась, отметьте это в сборе. Можно ответить позже.";
-        return true;
-    }
-
     private async Task<bool> PrepareWishlistAsync(Notification row, DateTimeOffset now, CancellationToken ct)
     {
         var g = await db.GameGatherings.AsNoTracking().Include(x => x.Participants).Include(x => x.Guests)
             .Include(x => x.Community).SingleOrDefaultAsync(x => x.PublicId == row.GatheringPublicId
                 && x.CommunityKey == row.CommunityKey, ct);
         if (g is null || !g.Community.IsActive || g.Community.DeletedAt is not null
-            || !GatheringLifecycle.IsUpcoming(g, now) || g.OrganizerParticipantId == row.ParticipantId
-            || g.Participants.Any(x => x.ParticipantId == row.ParticipantId
-                && x.Status is GatheringParticipationStatus.Confirmed or GatheringParticipationStatus.Waitlisted)) return false;
+            || !GatheringLifecycle.IsUpcoming(g, now) || g.OrganizerParticipantId == row.ParticipantId) return false;
+        var signupStatus = g.Participants.SingleOrDefault(x => x.ParticipantId == row.ParticipantId)?.Status;
+        var enrolled = signupStatus is GatheringParticipationStatus.Confirmed or GatheringParticipationStatus.Waitlisted;
         var game = GatheringGameSnapshotSerializer.Deserialize(g.GameSnapshotJson);
         var current = GatheringPresentationService.FormatLocalDateTime(g.StartsAtUtc, g.Community.TimeZoneId);
         var hasSeat = GatheringCapacity.HasAvailableSeat(g);
         if (row.Kind == NotificationKind.WishTimeGathering)
         {
-            if (!GatheringLifecycle.IsJoinOpen(g, now) || row.ProposalSlot is not { } slot) return false;
-            var slots = await db.WishTimeProposals.Where(p => p.Id == row.ProposalId && p.CommunityKey == g.CommunityKey
+            if (row.ProposalSlot is not { } slot) return false;
+            var poll = await db.WishTimeProposals.Where(p => p.Id == row.ProposalId && p.CommunityKey == g.CommunityKey
                 && p.GatheringId == g.PublicId && p.Votes.Any(v => v.Slot == slot && v.ParticipantId == row.ParticipantId))
-                .Select(p => p.Slots).SingleOrDefaultAsync(ct);
-            if (slots is null || slot < 0 || slot >= slots.Length) return false;
-            var when = g.StartsAtUtc == slots[slot] ? $"Вы выбрали это время: {current}."
-                : $"Сбор перенесли на {current}.\nВы голосовали за {GatheringPresentationService.FormatLocalDateTime(slots[slot], g.Community.TimeZoneId)}.";
-            var action = hasSeat ? "Чтобы занять место, запишитесь на игру." : "Сейчас все места заняты. Можно встать в очередь.";
+                .Select(p => new { p.Slots, p.AutoEnrollVoters }).SingleOrDefaultAsync(ct);
+            if (poll is null || slot < 0 || slot >= poll.Slots.Length || enrolled != poll.AutoEnrollVoters
+                || !enrolled && !GatheringLifecycle.IsJoinOpen(g, now)) return false;
+            var when = g.StartsAtUtc == poll.Slots[slot] ? $"Вы выбрали это время: {current}."
+                : $"Сбор перенесли на {current}.\nВы голосовали за {GatheringPresentationService.FormatLocalDateTime(poll.Slots[slot], g.Community.TimeZoneId)}.";
+            var action = signupStatus switch
+            {
+                GatheringParticipationStatus.Confirmed => "Вы записаны за стол. Если планы изменились, откажитесь от места в сборе.",
+                GatheringParticipationStatus.Waitlisted => "Вы в листе ожидания. В сборе можно посмотреть очередь или выйти из неё.",
+                _ => hasSeat ? "Чтобы занять место, запишитесь на игру." : "Сейчас все места заняты. Можно встать в очередь."
+            };
+            if (signupStatus == GatheringParticipationStatus.Confirmed && await (conflicts ?? new GatheringScheduleConflictService(db))
+                .HasPersonalOverlapAsync(row.ParticipantId, g, game, now, ct))
+                action = "Вы записаны за стол. У вас на это время есть другой сбор. Проверьте календарь и при необходимости освободите место.";
             row.Text = $"Создан сбор по итогам голосования\n{game.Name}\n\n{when}\n{action}";
             return true;
         }
-        if (!await db.GameWishes.AnyAsync(x => x.CommunityKey == g.CommunityKey && x.ParticipantId == row.ParticipantId
+        if (enrolled || !await db.GameWishes.AnyAsync(x => x.CommunityKey == g.CommunityKey && x.ParticipantId == row.ParticipantId
             && x.BggId == game.BggId, ct)) return false;
         var signup = !GatheringLifecycle.IsJoinOpen(g, now) ? "Запись закрыта."
             : hasSeat ? "Запись открыта." : "Мест нет. Можно встать в очередь.";

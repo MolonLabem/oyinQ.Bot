@@ -11,13 +11,15 @@ using oyinQ.Bot.Integrations.Telegram;
 
 namespace oyinQ.Bot.Features.Gatherings;
 
-public sealed record WishTimeSlot(int Index, string StartsAtLocal, DateTimeOffset StartsAtUtc, int VoteCount, bool Voted);
+public sealed record WishTimeVoter(Guid Id, string Name, bool IsOrganizer);
+public sealed record WishTimeSlot(int Index, string StartsAtLocal, DateTimeOffset StartsAtUtc, int VoteCount, bool Voted,
+    WishTimeVoter[]? Voters = null);
 public sealed record WishTimeView(Guid Id, long BggId, string Title, ClubCollectionGame Game, string Status,
     bool CanManage, Guid? GatheringId, WishTimeSlot[] Slots, int MinimumPlayers, string? Comment,
-    string PublicationState, bool CanRetryPublication);
+    string PublicationState, bool CanRetryPublication, bool AutoEnrollVoters);
 public sealed record WishTimePage(WishTimeView[] Items, int Total, int Page);
 
-public sealed class WishTimeProposalService(AppDbContext db, TimeProvider clock)
+public sealed class WishTimeProposalService(AppDbContext db, TimeProvider clock, WishTimePublicationSignal? publication = null)
 {
     public async Task<WishTimeView> GetAsync(BotCommunity community, long actor, Guid id, CancellationToken ct)
     {
@@ -29,7 +31,7 @@ public sealed class WishTimeProposalService(AppDbContext db, TimeProvider clock)
     public async Task<WishTimeView[]> ListAsync(BotCommunity community, long actor, long? bggId, CancellationToken ct)
     {
         RequireClub(community);
-        var query = db.WishTimeProposals.AsNoTracking().Include(x => x.Votes)
+        var query = db.WishTimeProposals.AsNoTracking().Include(x => x.Votes).ThenInclude(v => v.Participant)
             .Where(x => x.CommunityKey == community.Key);
         if (bggId.HasValue) query = query.Where(x => x.BggId == bggId);
         else
@@ -72,14 +74,14 @@ public sealed class WishTimeProposalService(AppDbContext db, TimeProvider clock)
             GatheringRules.ValidateGamePlayerLimits(GatheringGameSnapshot.FromClubGame(game, [], "demand"), minimum, minimum);
             var proposal = new WishTimeProposal { CommunityKey = current.Key, HostId = actor, BggId = bggId,
                 ExpiresAt = slots.Max(), CreatedAt = now, Slots = slots, SnapshotJson = snapshot, MinimumPlayers = minimum,
-                Comment = comment, PublicationStatus = GatheringPublicationStatus.Pending };
+                Comment = comment, AutoEnrollVoters = true, PublicationStatus = GatheringPublicationStatus.Pending };
             WishTimePublication.Request(proposal);
             db.Add(proposal);
             return proposal;
         }, ct);
 
     public Task<WishTimeView> UpdateAsync(BotCommunity community, long actor, long bggId, Guid id, bool cancel, int[]? slots,
-        CancellationToken ct, int[]? originalSlots = null) =>
+        CancellationToken ct, int[]? originalSlots = null, bool acceptsEnrollment = false) =>
         MutateAsync(community, actor, async current =>
         {
             var proposal = await LoadAsync(current.Key, id, bggId, ct);
@@ -88,12 +90,12 @@ public sealed class WishTimeProposalService(AppDbContext db, TimeProvider clock)
             if (cancel && proposal.Cancelled) return proposal;
             if (Status(proposal, now) != "open") throw new InvalidOperationException("Предложение уже закрыто.");
             if (cancel) Close(proposal);
-            else await SetVotesAsync(proposal, actor, slots, now, ct, originalSlots);
+            else await SetVotesAsync(proposal, actor, slots, now, ct, acceptsEnrollment, originalSlots);
             return proposal;
         }, ct);
 
     public Task<WishTimeView> ToggleAsync(BotCommunity community, long actor, Guid proposalId, int slot,
-        string callbackId, CancellationToken ct) => MutateAsync(community, actor, async current =>
+        string callbackId, CancellationToken ct, bool acceptsEnrollment) => MutateAsync(community, actor, async current =>
     {
         var proposal = await LoadAsync(current.Key, proposalId, null, ct);
         var now = clock.GetUtcNow();
@@ -106,13 +108,13 @@ public sealed class WishTimeProposalService(AppDbContext db, TimeProvider clock)
         var selected = proposal.Votes.Where(v => v.ParticipantId == actor && proposal.Slots[v.Slot] > now)
             .Select(v => v.Slot).ToHashSet();
         if (!selected.Remove(slot)) selected.Add(slot);
+        await SetVotesAsync(proposal, actor, selected.ToArray(), now, ct, acceptsEnrollment);
         db.WishTimeCallbacks.Add(new() { CallbackId = callbackId, ProposalId = proposalId, ParticipantId = actor });
-        await SetVotesAsync(proposal, actor, selected.ToArray(), now, ct);
         return proposal;
     }, ct);
 
     private async Task SetVotesAsync(WishTimeProposal p, long actor, int[]? slots, DateTimeOffset now, CancellationToken ct,
-        int[]? originalSlots = null)
+        bool acceptsEnrollment, int[]? originalSlots = null)
     {
         if (slots == null || slots.Length > p.Slots.Length || slots.Distinct().Count() != slots.Length
             || slots.Any(i => i < 0 || i >= p.Slots.Length || p.Slots[i] <= now))
@@ -125,8 +127,10 @@ public sealed class WishTimeProposalService(AppDbContext db, TimeProvider clock)
         var added = slots.Except(previous.Select(v => v.Slot)).Except(originalSlots ?? []).ToArray();
         var removed = previous.Where(v => !slots.Contains(v.Slot) && (originalSlots == null || originalSlots.Contains(v.Slot))).ToArray();
         if (added.Length == 0 && removed.Length == 0) return;
+        if (added.Length > 0 && p.AutoEnrollVoters && !acceptsEnrollment)
+            throw new ArgumentException("Обновите Mini App и ознакомьтесь с условиями записи перед голосованием.");
         foreach (var vote in removed) p.Votes.Remove(vote);
-        foreach (var slot in added) p.Votes.Add(new() { ProposalId = p.Id, ParticipantId = actor, Slot = slot });
+        foreach (var slot in added) p.Votes.Add(new() { ProposalId = p.Id, ParticipantId = actor, Slot = slot, VotedAt = now });
         WishTimePublication.Request(p);
         var minimum = MinimumFor(p);
         var crossed = added.Where(slot => p.Votes.Count(v => v.Slot == slot) == minimum).ToArray();
@@ -143,7 +147,7 @@ public sealed class WishTimeProposalService(AppDbContext db, TimeProvider clock)
     private async Task<WishTimeProposal> LoadAsync(string key, Guid id, long? bggId, CancellationToken ct, bool tracking = true)
     {
         var query = tracking ? db.WishTimeProposals.AsTracking() : db.WishTimeProposals.AsNoTracking();
-        return await query.Include(x => x.Votes).SingleOrDefaultAsync(x =>
+        return await query.Include(x => x.Votes).ThenInclude(v => v.Participant).SingleOrDefaultAsync(x =>
             x.Id == id && x.CommunityKey == key && (bggId == null || x.BggId == bggId), ct)
             ?? throw new KeyNotFoundException("Предложение не найдено.");
     }
@@ -190,6 +194,7 @@ public sealed class WishTimeProposalService(AppDbContext db, TimeProvider clock)
         }
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        publication?.Notify(proposal);
         return View(proposal, community, null, admin: true);
     }
 
@@ -210,6 +215,9 @@ public sealed class WishTimeProposalService(AppDbContext db, TimeProvider clock)
         var proposal = await mutate(current);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        publication?.Notify(proposal);
+        if (proposal.AutoEnrollVoters && proposal.HostId == actor)
+            return await GetAsync(current, actor, proposal.Id, ct);
         return View(proposal, current, actor);
     }
 
@@ -231,21 +239,24 @@ public sealed class WishTimeProposalService(AppDbContext db, TimeProvider clock)
         var status = Status(p, clock.GetUtcNow());
         return new(p.Id, p.BggId, game.Name, game, status, (admin || p.HostId == actor) && status == "open", p.GatheringId,
             p.Slots.Select((s, i) => new WishTimeSlot(i, TimeZoneInfo.ConvertTime(s, zone).ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture),
-                s, p.Votes.Count(v => v.Slot == i), p.Votes.Any(v => v.Slot == i && v.ParticipantId == actor))).ToArray(),
+                s, p.Votes.Count(v => v.Slot == i), p.Votes.Any(v => v.Slot == i && v.ParticipantId == actor),
+                p.AutoEnrollVoters && p.HostId == actor && status == "open" ? WishTimeRoster.VotesFor(p, i)
+                    .Select(v => RosterName(v.Participant, v.ParticipantId == actor)).ToArray() : null)).ToArray(),
             p.MinimumPlayers ?? PlayerCountRange.Normalize(game.MinPlayers, game.MaxPlayers).Minimum, p.Comment,
-            p.PublicationStatus.ToString(), admin && p.PublicationStatus == GatheringPublicationStatus.Failed);
+            p.PublicationStatus.ToString(), admin && p.PublicationStatus == GatheringPublicationStatus.Failed, p.AutoEnrollVoters);
+    }
+
+    private static WishTimeVoter RosterName(Participant participant, bool isOrganizer)
+    {
+        var name = ParticipantPresentation.GetDisplayName(participant);
+        // This projection shares a display name and an opaque selection ID, never a Telegram contact.
+        if (name == participant.TelegramUserId.ToString(CultureInfo.InvariantCulture)) name = "Участник";
+        return new(participant.PublicId, name, isOrganizer);
     }
 
     private static void RequireClub(BotCommunity community)
     {
         if (community.Mode != BotMode.Club) throw new InvalidOperationException("Предложения времени доступны только в клубе.");
-    }
-
-    internal static async Task<ClubCollectionGame> ReadGameAsync(AppDbContext db, BotCommunity community, long actor, Guid id,
-        CreateGatheringCommand command, CancellationToken ct)
-    {
-        var proposal = await RequireHostProposalAsync(db, id, community, actor, command, ct, tracking: false);
-        return ClubCollectionSerializer.Deserialize(proposal.SnapshotJson).Games.Single();
     }
 
     internal static async Task<WishTimeProposal> RequireHostProposalAsync(AppDbContext db, Guid id, BotCommunity community,

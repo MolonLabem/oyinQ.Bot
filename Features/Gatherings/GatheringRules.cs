@@ -10,6 +10,23 @@ public sealed record GatheringParticipantWithdrawal(
 
 public static class GatheringRules
 {
+    internal static void Join(GameGathering gathering, long participantId, DateTimeOffset requestedAt)
+    {
+        if (gathering.OrganizerParticipantId == participantId) return;
+        var row = gathering.Participants.SingleOrDefault(p => p.ParticipantId == participantId);
+        if (row is { Status: GatheringParticipationStatus.Confirmed or GatheringParticipationStatus.Waitlisted }) return;
+        var status = GatheringCapacity.HasAvailableSeat(gathering) ? GatheringParticipationStatus.Confirmed : GatheringParticipationStatus.Waitlisted;
+        if (row is null)
+        {
+            row = new GameGatheringParticipant { ParticipantId = participantId };
+            gathering.Participants.Add(row);
+        }
+        row.Status = status;
+        row.JoinedAt = requestedAt.ToUniversalTime();
+        row.WithdrawnAt = null;
+        row.AttendanceOutcome = AttendanceOutcome.Unknown;
+    }
+
     public const int DescriptionMaxLength = 300;
     public const int CancellationReasonMaxLength = 500;
     public const int GuestDisplayNameMaxLength = 80;

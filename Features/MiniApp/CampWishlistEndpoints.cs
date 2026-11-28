@@ -28,7 +28,7 @@ internal static class CampWishlistEndpoints
 
     private static async Task<IResult> ReadAsync(HttpRequest request, string community, string? view, long? game,
         Guid? person, string? search, string? mode, string? sort, bool? needsBox, bool? withoutGathering, bool? owned,
-        bool? showDeclined, int? page, TelegramMiniAppAuthenticator auth, CommunityContextResolver resolver,
+        bool? showDeclined, int? minInterested, int? page, TelegramMiniAppAuthenticator auth, CommunityContextResolver resolver,
         AppDbContext db, CampWishlistService service, CancellationToken ct)
     {
         var actor = await Authorize(request, community, auth, resolver, db, ct);
@@ -36,13 +36,18 @@ internal static class CampWishlistEndpoints
         try
         {
             if (view == "settings") return Results.Ok(await service.SettingsAsync(community, actor.Value, ct));
-            if (view == "profile") return Results.Ok(await service.ProfileAsync(community, actor.Value, person, search, mode, page ?? 1, ct));
+            if (view == "profile")
+            {
+                var filters = mode == "wishes" ? new CampWishQuery(NeedsBox: needsBox == true, WithoutGathering: withoutGathering == true,
+                    Owned: owned == true, Sort: sort ?? "name", MinInterested: minInterested ?? 0) : null;
+                return Results.Ok(await service.ProfileAsync(community, actor.Value, person, search, mode, page ?? 1, ct, filters));
+            }
             if (view == "participants") return Results.Ok(await service.ParticipantsAsync(community, actor.Value, search, page ?? 1, ct));
             if (view == "incoming") return Results.Ok(await service.IncomingAsync(community, actor.Value, ct));
             if (view == "outgoing") return Results.Ok(await service.OutgoingAsync(community, actor.Value, ct));
             if (game is { } id) return Results.Ok(await service.DetailsAsync(community, actor.Value, id, ct));
             return Results.Ok(await service.ListAsync(community, actor.Value, new(mode ?? "all", search, needsBox == true,
-                withoutGathering == true, owned == true, sort ?? "demand", page ?? 1, showDeclined == true), ct));
+                withoutGathering == true, owned == true, sort ?? "demand", page ?? 1, showDeclined == true, minInterested ?? 0), ct));
         }
         catch (Exception e) { return MiniAppEndpointSupport.FromException(e); }
     }

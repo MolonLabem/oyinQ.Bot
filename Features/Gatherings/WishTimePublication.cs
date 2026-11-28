@@ -11,7 +11,7 @@ using Telegram.Bot.Types.Enums;
 namespace oyinQ.Bot.Features.Gatherings;
 
 public sealed class WishTimePublication(AppDbContext db, ITelegramGroupMessageSender groups, ITelegramBotClient bot,
-    TimeProvider clock, ILogger<WishTimePublication> logger)
+    TimeProvider clock, ILogger<WishTimePublication> logger, WishTimePublicationSignal? signal = null)
 {
     public static void Request(WishTimeProposal row)
     {
@@ -107,6 +107,7 @@ public sealed class WishTimePublication(AppDbContext db, ITelegramGroupMessageSe
                     GroupPublicationAttempt.Reset(row, GatheringPublicationStatus.Pending);
                     await db.SaveChangesAsync(ct);
                     await tx.CommitAsync(ct);
+                    signal?.Notify(row);
                     return;
                 }
                 GroupPublicationAttempt.Deliver(row, boundary);
@@ -148,6 +149,7 @@ public sealed class WishTimePublication(AppDbContext db, ITelegramGroupMessageSe
         if (row is null || !GroupPublicationAttempt.Finish(row, attempt, snapshot.PublicationRevision, receipt, failed, unknown)) return;
         await db.SaveChangesAsync();
         await tx.CommitAsync();
+        signal?.Notify(row);
     }
 
     private async Task<WishTimeProposal?> ReadCurrentAsync(string key, Guid id, CancellationToken ct)

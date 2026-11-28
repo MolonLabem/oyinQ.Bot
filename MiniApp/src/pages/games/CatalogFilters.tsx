@@ -9,6 +9,7 @@ import { Field } from "../../components/Ui";
 import { BrowseSearch } from "../../components/BrowseSearch";
 import { ComplexityBadge } from "../../components/ComplexityBadge";
 import { CloseIcon } from "../../components/CloseIcon";
+import { ClubCatalogQuickFilters } from "./ClubCatalogQuickFilters";
 import { useMobileDialog } from "../../hooks/useMobileDialog";
 
 export function FilterSection({ title, summary, children }: { title: string; summary?: string; children: ReactNode }) {
@@ -25,7 +26,8 @@ export function FilterChoices<T extends string | number>({ title, values, select
     {!matching.length && <p className="muted" role="status">Ничего не найдено</p>}
   </FilterSection>;
 }
-export function CatalogFilters({ community, applied, options, search, sort, onApply, onClose }: { community: Community; applied: Filters; options: FilterOptions; search: string; sort: string; onApply: (f: Filters) => void; onClose: () => void }) {
+export function CatalogFilters({ community, applied, options, search, sort, onApply, onClose }: { community: Community; applied: Filters; options: FilterOptions; search: string; sort: string; onApply: (f: Filters, sort: string) => void; onClose: () => void }) {
+  const [order, setOrder] = useState(sort);
   const [draft, setDraft] = useState(() => normalizeFilters(applied, community.mode, options));
   const [preview, setPreview] = useState<{ request: { params: string; retry: number }; total?: number; error?: boolean }>();
   const [retry, setRetry] = useState(0);
@@ -45,7 +47,7 @@ export function CatalogFilters({ community, applied, options, search, sort, onAp
     }
     setDraft({ ...draft, ...bounds });
   }
-  const params = catalogParams(community.key, community.mode, normalized, search, sort);
+  const params = catalogParams(community.key, community.mode, normalized, search, order);
   const request = useMemo(() => ({ params, retry, filterError }), [params, retry, filterError]);
   useEffect(() => {
     if (filterError) return;
@@ -63,6 +65,8 @@ export function CatalogFilters({ community, applied, options, search, sort, onAp
     <div className="catalog-dialog-layout">
       <header><h2 id="catalog-filter-title">Фильтры</h2><button className="catalog-filter-close" type="button" aria-label="Закрыть без применения" onClick={onClose}><CloseIcon /></button></header>
       <div className="catalog-dialog-scroll">
+        <label className="field catalog-sort">Сортировка<select value={order} onChange={event => setOrder(event.target.value)}><option value="rating">Рейтинг BGG</option><option value="popular">Популярность</option><option value="name">По алфавиту</option></select></label>
+        {community.mode === "Club" && <ClubCatalogQuickFilters filters={draft} options={options} change={setDraft} />}
         {community.mode === "Camp" && <FilterSection title="День кэмпа" summary={normalized.attendanceDate ? formatDate(normalized.attendanceDate) : undefined}><Field label="День кэмпа"><DateInput min={community.startDate} max={community.endDate} value={normalized.attendanceDate ?? ""} onChange={value => setDraft({ ...draft, attendanceDate: value })} /></Field></FilterSection>}
         <FilterSection title="Игроки" summary={normalized.fromPlayers !== undefined || normalized.toPlayers !== undefined ? `${normalized.playerCountMode === "best" ? "Лучше всего" : "Подходит"}: ${playerFilterLabel(normalized)}` : undefined}>
           <label className="field catalog-player-mode"><span className="visually-hidden">Подбор по числу игроков</span><select aria-label="Подбор по числу игроков" value={normalized.playerCountMode} onChange={e => setDraft({ ...draft, playerCountMode: e.target.value === "best" ? "best" : "supported" })}>
@@ -101,7 +105,7 @@ export function CatalogFilters({ community, applied, options, search, sort, onAp
         {community.mode === "Camp" && normalized.ownership === "participants" && <FilterChoices title="Кто может привезти" values={(options.providers ?? []).map(x => ({ key: x.participantId, value: x.displayName }))} selected={normalized.providers} change={x => setDraft({ ...draft, providers: toggleValue(normalized.providers, x) })} />}
         <FilterSection title="Сборы" summary={planningLabels[normalized.planning]}>{select("planning", planningLabels, "Все игры")}</FilterSection>
       </div>
-      <footer>{filterError ? <div id="catalog-filter-error" role="alert">{filterError}</div> : <div className={current?.error ? "catalog-preview-error" : "visually-hidden"} role="status" aria-live="polite">{current?.error ? <>Не удалось посчитать игры. <button className="ghost" onClick={() => { setPreview(undefined); setRetry(x => x + 1); }}>Повторить</button></> : current?.total === undefined ? "Считаем подходящие игры…" : `Подходят: ${current.total}`}</div>}<div className="catalog-filter-actions"><button type="button" onClick={() => setDraft(emptyFilters())}>Сбросить</button><button className="primary" type="button" aria-busy={!filterError && !current} disabled={Boolean(filterError)} onClick={() => { if (!filterError) onApply(normalized); }}>{!filterError && current?.total !== undefined ? showGames(current.total) : "Показать игры"}</button></div></footer>
+      <footer>{filterError ? <div id="catalog-filter-error" role="alert">{filterError}</div> : <div className={current?.error ? "catalog-preview-error" : "visually-hidden"} role="status" aria-live="polite">{current?.error ? <>Не удалось посчитать игры. <button className="ghost" onClick={() => { setPreview(undefined); setRetry(x => x + 1); }}>Повторить</button></> : current?.total === undefined ? "Считаем подходящие игры…" : `Подходят: ${current.total}`}</div>}<div className="catalog-filter-actions"><button type="button" onClick={() => { setDraft(emptyFilters()); setOrder("rating"); }}>Сбросить</button><button className="primary" type="button" aria-busy={!filterError && !current} disabled={Boolean(filterError)} onClick={() => { if (!filterError) onApply(normalized, order); }}>{!filterError && current?.total !== undefined ? showGames(current.total) : "Показать игры"}</button></div></footer>
     </div>
   </dialog>;
 }

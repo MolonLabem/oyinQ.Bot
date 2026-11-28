@@ -30,6 +30,15 @@ it("opens a shared snapshot without community discovery, private profile or cata
   await act(async () => root.render(<App />));
   expect(host.querySelector("h1")?.textContent).toBe("Алия");
   expect(host.textContent).toContain("Дополнение");
+  const view = host.querySelector<HTMLSelectElement>('[aria-label="Вид списка игр"]')!;
+  await act(async () => { view.value = "grid"; view.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(host.querySelector('[data-game-view="grid"] .game-card-grid')).not.toBeNull();
+  const search = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "остров");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(host.querySelectorAll(".game-card")).toHaveLength(1);
   await act(async () => host.querySelector<HTMLButtonElement>(".game-card")!.click());
   expect(host.querySelector("dialog")?.textContent).toContain("Новые острова");
   await act(async () => host.querySelector<HTMLButtonElement>('dialog button[aria-label="Закрыть"]')!.click());

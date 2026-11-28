@@ -62,9 +62,9 @@ public sealed class TelegramUpdateHandler(
         var command = await TelegramUpdateRouting.GetCommandAsync(update.Message?.Text, botClient, cancellationToken);
         if (command is null && update.Message?.Text?.StartsWith('/') == true) return;
         await using var profileOperation = await ParticipantOperationLock.AcquireAsync(dbContext, user.Id, cancellationToken);
-        if (callback is not null && WishTimeTelegramMessage.Parse(callback.Data, out var proposalId, out var slot))
+        if (callback is not null && WishTimeTelegramMessage.Parse(callback.Data, out var proposalId, out var slot, out var acceptsEnrollment))
         {
-            await VoteAsync(callback, proposalId, slot, cancellationToken);
+            await VoteAsync(callback, proposalId, slot, acceptsEnrollment, cancellationToken);
             return;
         }
         if (update.Message is { Chat.Type: ChatType.Private }
@@ -181,7 +181,7 @@ public sealed class TelegramUpdateHandler(
             cancellationToken);
     }
 
-    private async Task VoteAsync(CallbackQuery callback, Guid id, int slot, CancellationToken ct)
+    private async Task VoteAsync(CallbackQuery callback, Guid id, int slot, bool acceptsEnrollment, CancellationToken ct)
     {
         var answer = "Это голосование недоступно.";
         var alert = true;
@@ -197,7 +197,7 @@ public sealed class TelegramUpdateHandler(
                 {
                     var actor = await new ParticipantIdentityService(dbContext, TimeProvider.System).GetOrCreateAsync(
                         callback.From.Id, callback.From.Username, BuildDisplayName(callback.From), null, ct);
-                    var view = await proposals.ToggleAsync(community, actor.Id, id, slot, callback.Id, ct);
+                    var view = await proposals.ToggleAsync(community, actor.Id, id, slot, callback.Id, ct, acceptsEnrollment);
                     answer = view.Slots[slot].Voted ? "Время отмечено." : "Голос снят.";
                     alert = false;
                 }

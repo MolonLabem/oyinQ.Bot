@@ -22,7 +22,7 @@ beforeEach(() => {
     gathering("Новая Зеландия", "2026-10-31", "2026-10-30T13:00:00Z", { communityKey: "nz", communityName: "Клуб NZ", localTime: "02:00" }),
     gathering("Бункер", "2026-10-31", "2026-10-31T07:00:00Z", { isOrganizer: true, progress: "started" }),
     gathering("Нью-Йорк", "2026-10-31", "2026-11-01T01:00:00Z", { communityKey: "ny", communityName: "Клуб NY", localTime: "21:00", waitlistPosition: 2 }),
-    gathering("Ноябрьская игра", "2026-11-01", "2026-11-01T07:00:00Z", { progress: "awaitingOutcome" })
+    gathering("Ноябрьская игра", "2026-11-01", "2026-11-01T07:00:00Z", { progress: "upcoming" })
   ];
   vi.mocked(api).mockImplementation(async path => path === "/profile/gatherings" ? [...items] : { items: [], hasMore: false });
   vi.mocked(download).mockResolvedValue(undefined);
@@ -57,7 +57,7 @@ it("marks community-local dates and shows just the selected day's chronological 
 
 it("navigates months, empty days, Today and the nearest gathering without writing data", async () => {
   await mount(); await click(action("Следующий месяц")); expect(selected()).toBe("2026-11-01");
-  expect(host.textContent).toContain("Партия ещё не подтверждена");
+  expect(host.textContent).toContain("Ноябрьская игра");
   await click(day("2026-11-02")); expect(host.textContent).toContain("На этот день сборов нет");
   await click([...host.querySelectorAll<HTMLButtonElement>("button")].find(x => x.textContent === "К ближайшему сбору")!);
   expect(selected()).toBe("2026-10-31");

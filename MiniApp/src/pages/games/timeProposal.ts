@@ -6,6 +6,7 @@ export type ProposalSlot = {
   startsAtUtc: string;
   voteCount: number;
   voted: boolean;
+  voters?: { id: string; name: string; isOrganizer: boolean }[] | null;
 };
 
 export type TimeProposal = {
@@ -15,6 +16,7 @@ export type TimeProposal = {
   status: "open" | "expired" | "cancelled" | "published";
   canManage: boolean;
   minimumPlayers: number;
+  autoEnrollVoters?: boolean;
   comment?: string | null;
   publicationState?: string;
   canRetryPublication?: boolean;
@@ -27,12 +29,14 @@ export type ProposalSeed = {
   game: ClubGame;
   startsAtLocal: string;
   availableTimes: string[];
+  autoEnrollVoters?: boolean;
   minimumPlayers?: number;
 };
 
 export function proposalSeed(proposal: TimeProposal, slot: ProposalSlot): ProposalSeed {
   return { id: proposal.id, game: proposal.game, startsAtLocal: slot.startsAtLocal,
-    availableTimes: futureProposalSlots(proposal).map(item => item.startsAtLocal), minimumPlayers: proposal.minimumPlayers };
+    availableTimes: futureProposalSlots(proposal).map(item => item.startsAtLocal), minimumPlayers: proposal.minimumPlayers,
+    autoEnrollVoters: proposal.autoEnrollVoters };
 }
 
 export function futureProposalSlots(proposal: TimeProposal) {

@@ -8,7 +8,7 @@ import { useCampWishlistAction } from "../../hooks/useCampWishlistAction";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { ClubGame, Community, Contribution } from "../../api/types";
-import { Pagination, BackButton, Card, Empty, ErrorState, Field, Loading, Notice, Tabs } from "../../components/Ui";
+import { Pagination, BackButton, Card, Empty, ErrorState, Loading, Notice, Tabs } from "../../components/Ui";
 import { WishButton } from "../../components/Wishlist";
 import { GamePicker } from "../../components/GamePicker";
 import { useAsync, useDebouncedValue } from "../../hooks/useAsync";
@@ -18,7 +18,8 @@ import { GameGatherings } from "./GameGatherings";
 import { CampBoxControl } from "../../components/CampBoxControl";
 import { useListAnchor } from "../../hooks/useListAnchor";
 import { BrowseSearch } from "../../components/BrowseSearch";
-import { GameBrowseSearch, useGameView, type GameView } from "../../components/GameBrowseView";
+import { WishDemandFields, wishSortLabels } from "./WishBrowseFilters";
+import { BrowseFilterButton, GameBrowseSearch, useGameView, type GameView } from "../../components/GameBrowseView";
 
 type Person = { id: string; name: string; dates: string[] };
 type Owner = { person: Person; status: string; dates: string[]; requestState: string; isMe: boolean };
@@ -28,10 +29,10 @@ type Outgoing = { bggId: number; name: string; owner: Person; dates: string[]; s
 type Detail = { item: WishGame; interested: Person[]; anonymousCount: number; owners: Owner[]; canAct: boolean; myDates: string[]; requests: Outgoing[]; askedMe?: Person[] };
 type Frame = { type: "game" | "profile" | "participants"; id?: string; scroll: number; section?: string };
 type Props = { personal?: boolean; community: Community; bggAvailable: boolean; initialGameId?: number; initialPersonId?: string; back?: () => void; create?: (id: number) => void; openGathering?: (id: string) => void };
-type Selection = { mode: string; search: string; needsBox: boolean; withoutGathering: boolean; owned: boolean; sort: string; page: number; showDeclined: boolean };
-const defaults: Selection = { mode: "all", search: "", needsBox: false, withoutGathering: false, owned: false, sort: "demand", page: 1, showDeclined: false };
+type Selection = { mode: string; search: string; needsBox: boolean; withoutGathering: boolean; owned: boolean; sort: string; minInterested: number; page: number; showDeclined: boolean };
+const defaults: Selection = { mode: "all", search: "", needsBox: false, withoutGathering: false, owned: false, sort: "demand", minInterested: 0, page: 1, showDeclined: false };
 function restore(key: string): Selection { try { return normalizeSelection({ ...defaults, ...JSON.parse(sessionStorage.getItem(key) ?? "{}") }); } catch { return defaults; } }
-function normalizeSelection(value: Selection): Selection { return { ...value, owned: value.mode === "bring" ? false : value.owned, showDeclined: value.mode === "bring" && value.showDeclined }; }
+function normalizeSelection(value: Selection): Selection { return { ...value, sort: value.sort === "most" && value.mode !== "bring" ? "demand" : value.sort, owned: value.mode === "bring" ? false : value.owned, showDeclined: value.mode === "bring" && value.showDeclined }; }
 const filterLabels = { needsBox: "Нужна коробка", withoutGathering: "Без сбора", owned: "Есть у меня", showDeclined: "Включая те, что не беру" } as const;
 const days = (dates: string[]) => dates.map(d => formatCalendarDate(d, { day: "numeric", month: "short" })).join(", ");
 const endpoint = (key: string, params = "") => `/camp-wishlist?community=${encodeURIComponent(key)}${params}`;
@@ -56,15 +57,21 @@ function CampWishBrowser(props: Props) {
   function back() { if (frames.length === 1 && (props.initialGameId || props.initialPersonId !== undefined) && props.back) { props.back(); return; } restoreScroll.current = frames.length > 1 ? frames[frames.length - 2].scroll : rootScroll.current; setFrames(frames.slice(0, -1)); state.reload(); window.dispatchEvent(new Event(successEventName)); }
   useBackButton(frames.length > 0, back);
   const change = (patch: Partial<Selection>) => setSelection(s => normalizeSelection({ ...s, ...patch, page: patch.page ?? 1 }));
+  const hasFilters = Object.keys(filterLabels).some(key => selection[key as keyof typeof filterLabels]) || selection.sort !== "demand" || selection.minInterested > 0;
   const openGame = (id: number, section?: string) => push("game", String(id), section);
   return <section className="camp-wishlist">
     <div hidden={frames.length > 0}>
       {!props.personal && <Tabs label="Хотелки кэмпа" active={selection.mode} onChange={mode => change({ mode })} items={[{ id: "all", label: "Все" }, { id: "mine", label: "Мои" }, { id: "bring", label: `Что взять${result?.suggestions ? ` · ${result.suggestions}` : ""}` }]} />}
-      <GameBrowseSearch wishes view={view} value={selection.search} onChange={search => change({ search })} />
-<div className="wish-toolbar"><button className="primary" disabled={!result?.canAct} onClick={() => setAdding(true)}>Добавить</button><button aria-haspopup="dialog" className={Object.keys(filterLabels).some(key => selection[key as keyof typeof filterLabels]) || selection.sort !== "demand" ? "active" : ""} onClick={() => setFiltersOpen(true)}>Фильтры{Object.keys(filterLabels).some(key => selection[key as keyof typeof filterLabels]) || selection.sort !== "demand" ? " •" : ""}</button><RefreshButton busy={state.loading} title={result ? `Обновлено ${formatTime(result.updatedAt)}` : "Обновить список"} onClick={state.reload} /></div>
-      <div className="wish-list-meta"><span role="status" aria-live="polite">{state.loading ? "Обновляем…" : result ? `Игры: ${result.total}` : ""}</span>{!props.personal && <button className="person-link" onClick={() => push("participants")}>Участники</button>}
+      <div className="browse-toolbar"><GameBrowseSearch wishes view={view} value={selection.search} onChange={search => change({ search })} />
+        <BrowseFilterButton open={() => setFiltersOpen(true)} expanded={filtersOpen} active={hasFilters} text={hasFilters ? "Фильтры •" : "Фильтры"} />
       </div>
-      {(Object.keys(filterLabels).some(key => selection[key as keyof typeof filterLabels]) || selection.sort !== "demand") && <div className="wish-filters">{Object.entries(filterLabels).filter(([key]) => selection[key as keyof typeof filterLabels]).map(([key, label]) => <button className="filter-chip active" key={key} aria-label={`Убрать: ${label}`} onClick={() => change({ [key]: false })}>{label} ×</button>)}{selection.sort !== "demand" && <button className="filter-chip active" aria-label="Убрать сортировку по названию" onClick={() => change({ sort: "demand" })}>По названию ×</button>}</div>}
+      <div className="wish-list-meta"><span role="status" aria-live="polite">{state.loading ? "Обновляем…" : result ? `Игры: ${result.total}` : ""}</span>
+        <div className="wish-meta-actions">{!props.personal && <button className="person-link" onClick={() => push("participants")}>Участники</button>}
+        <button disabled={!result?.canAct} onClick={() => setAdding(true)}>Добавить</button><RefreshButton busy={state.loading} title={result ? `Обновлено ${formatTime(result.updatedAt)}` : "Обновить список"} onClick={state.reload} /></div>
+      </div>
+      {hasFilters && <div className="wish-filters">{Object.entries(filterLabels).filter(([key]) => selection[key as keyof typeof filterLabels]).map(([key, label]) => <button className="filter-chip active" key={key} aria-label={`Убрать: ${label}`} onClick={() => change({ [key]: false })}>{label} ×</button>)}
+        {selection.minInterested > 0 && <button className="filter-chip active" onClick={() => change({ minInterested: 0 })}>От {selection.minInterested} желающих ×</button>}
+        {selection.sort !== "demand" && <button className="filter-chip active" aria-label={selection.sort === "name" ? "Убрать сортировку по названию" : "Сбросить сортировку"} onClick={() => change({ sort: "demand" })}>{wishSortLabels[selection.sort]} ×</button>}</div>}
       <Incoming communityKey={props.community.key} open={openGame} openProfile={id => push("profile", id)} />
       {selection.mode === "mine" && <OutgoingRequests communityKey={props.community.key} open={openGame} openProfile={id => push("profile", id)} canAct={result?.canAct ?? false} />}
       {!result && state.loading && <Loading />}
@@ -84,9 +91,9 @@ function CampWishBrowser(props: Props) {
 
 function WishCard({ item, open, view, ...box }: { view: GameView; item: WishGame; open: (section?: string) => void; communityKey: string; canAct: boolean; changed: () => Promise<boolean>; beforeChange?: () => (() => void) | undefined }) {
   return <div data-box-game={item.game.bggId}><Card className="wish-card"><GameCard embedded view={view} game={item.game} context="wishlist" open={() => open()}
-    secondary={view !== "cards" ? <span>Хотят сыграть: {item.interestedParticipants}{item.isWished && " · Вы тоже"}</span> : undefined}>{item.isOwned && <span className="game-card-secondary">Есть у вас</span>}</GameCard>
-    {view === "cards" && <div className="wish-card-activity"><button className="person-link" onClick={() => open("interested")}>Хотят сыграть: {item.interestedParticipants}{item.isWished ? " · Вы тоже" : ""}</button><span>Сборов: {item.scheduledGatherings}</span></div>}<p>{item.boxSummary}</p>
-    {item.isOwned ? <WishBoxControl item={item} compact={view === "grid"} {...box} /> : <button onClick={() => open(item.scheduledGatherings ? "gatherings" : item.confirmed ? "create" : "owners")}>{item.scheduledGatherings ? "Посмотреть сборы" : item.confirmed ? "Организовать сбор" : "Попросить привезти"}</button>}
+    secondary={view !== "cards" ? <span>Хотят сыграть: {item.interestedParticipants}{item.isWished && " · Вы тоже"}</span> : undefined}>{item.isOwned && <span className="game-card-secondary">Есть у вас</span>}{view !== "cards" && <span className="wish-box-summary">{item.boxSummary}</span>}</GameCard>
+    {view === "cards" && <div className="wish-card-activity"><button className="person-link" onClick={() => open("interested")}>Хотят сыграть: {item.interestedParticipants}{item.isWished ? " · Вы тоже" : ""}</button><span>Сборов: {item.scheduledGatherings}</span></div>}{view === "cards" && <p>{item.boxSummary}</p>}
+    {item.isOwned ? <WishBoxControl item={item} compact={view !== "cards"} {...box} /> : <button onClick={() => open(item.scheduledGatherings ? "gatherings" : item.confirmed ? "create" : "owners")}>{item.scheduledGatherings ? "Посмотреть сборы" : item.confirmed ? "Организовать сбор" : "Попросить привезти"}</button>}
   </Card></div>;
 }
 
@@ -169,7 +176,10 @@ function OutgoingRequests({ communityKey, open, openProfile, canAct }: { communi
 function CampPerson({ communityKey, person, open }: { communityKey: string; person: string; open: (id: number, section?: string) => void }) {
   const view = useGameView();
   const [tab, setTab] = useState("games"); const [search, setSearch] = useState(""); const [page, setPage] = useState(1); const query = useDebouncedValue(search, 300);
-  const params = `&view=profile${person ? `&person=${encodeURIComponent(person)}` : ""}&mode=${tab}&search=${encodeURIComponent(query)}&page=${page}`;
+  const [filters, setFilters] = useState<Selection>({ ...defaults, sort: "name" });
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const wishParams = tab === "wishes" ? `&sort=${filters.sort}&minInterested=${filters.minInterested}&withoutGathering=${filters.withoutGathering}&needsBox=${filters.needsBox}&owned=${filters.owned}` : "";
+  const params = `&view=profile${person ? `&person=${encodeURIComponent(person)}` : ""}&mode=${tab}&search=${encodeURIComponent(query)}&page=${page}${wishParams}`;
   const state = useAsync(async () => ({ params, data: await api<{ person: Person; isMe: boolean; canAct: boolean; wishesVisible: boolean; items: WishGame[]; total: number; hasMore: boolean }>(endpoint(communityKey, params)) }), [communityKey, params]); useRefresh(state.reload); const data = state.data?.params === params ? state.data.data : undefined;
   const anchor = useListAnchor(data);
   return <div className="stack" ref={anchor.list}>
@@ -178,7 +188,11 @@ function CampPerson({ communityKey, person, open }: { communityKey: string; pers
     {data && <p>Дни участия: {days(data.person.dates)}</p>}
     <Tabs label="Профиль участника" active={tab} onChange={v => { setTab(v); setPage(1); }}
       items={[{ id: "games", label: "Игры" }, { id: "wishes", label: "Хотелки" }]} />
-    <GameBrowseSearch view={view} wishes={tab === "wishes"} value={search} onChange={value => { setSearch(value); setPage(1); }} />
+    <div className="browse-toolbar"><GameBrowseSearch view={view} wishes={tab === "wishes"} value={search} onChange={value => { setSearch(value); setPage(1); }} />
+      {tab === "wishes" && data?.wishesVisible && <BrowseFilterButton open={() => setFiltersOpen(true)} expanded={filtersOpen}
+        active={filters.needsBox || filters.owned || filters.withoutGathering || filters.minInterested > 0 || filters.sort !== "name"} />}
+    </div>
+    {filtersOpen && <WishFilters value={filters} defaultSort="name" close={() => setFiltersOpen(false)} apply={value => { setFilters(value); setPage(1); setFiltersOpen(false); }} />}
     {state.error && <ErrorState message={state.error} retry={state.reload} />}{!data && state.loading && <Loading />}
     {data && <>
       {tab === "wishes" && !data.wishesVisible && <Notice>Участник скрыл свои хотелки.</Notice>}
@@ -204,12 +218,12 @@ function DeclineRequest({ communityKey, id, changed }: { communityKey: string; i
   return <><button disabled={action.busy} onClick={async () => { if (await action.act({ action: "decline", bggId: id })) changed(); }}>Не смогу</button>{action.error && <Notice kind="danger">{action.error}</Notice>}</>;
 }
 
-function WishFilters({ value, apply, close }: { value: Selection; apply: (value: Selection) => void; close: () => void }) {
+function WishFilters({ value, apply, close, defaultSort = "demand" }: { defaultSort?: string; value: Selection; apply: (value: Selection) => void; close: () => void }) {
   const [draft, setDraft] = useState(value); const dialog = useMobileDialog(close);
   return <dialog ref={dialog} className="catalog-dialog" aria-labelledby="wish-filter-title" onCancel={e => { e.preventDefault(); close(); }} onClick={e => { if (e.target === e.currentTarget) close(); }}><div className="catalog-dialog-layout">
     <header><h2 id="wish-filter-title">Фильтры</h2><button aria-label="Закрыть без применения" onClick={close}>×</button></header>
     <div className="catalog-dialog-scroll">{Object.entries(filterLabels).filter(([key]) => key !== "owned" || value.mode !== "bring").filter(([key]) => key !== "showDeclined" || value.mode === "bring").map(([key, label]) => <label className="check" key={key}><input type="checkbox" checked={draft[key as keyof typeof filterLabels]} onChange={e => setDraft({ ...draft, [key]: e.target.checked })} />{label}</label>)}
-      <Field label="Сортировка"><select aria-label="Сортировка" value={draft.sort} onChange={e => setDraft({ ...draft, sort: e.target.value })}><option value="demand">{value.mode === "bring" ? "Сначала нужные коробки" : "По числу желающих"}</option><option value="name">По названию</option></select></Field>
-    </div><footer><button onClick={() => setDraft({ ...draft, needsBox: false, withoutGathering: false, owned: false, showDeclined: false, sort: "demand" })}>Сбросить</button><button className="primary" onClick={() => apply(normalizeSelection(draft))}>Применить</button></footer>
+      <WishDemandFields value={draft} change={patch => setDraft({ ...draft, ...patch })} bringing={value.mode === "bring"} />
+    </div><footer><button onClick={() => setDraft({ ...draft, needsBox: false, withoutGathering: false, owned: false, showDeclined: false, minInterested: 0, sort: defaultSort })}>Сбросить</button><button className="primary" onClick={() => apply(normalizeSelection(draft))}>Применить</button></footer>
   </div></dialog>;
 }

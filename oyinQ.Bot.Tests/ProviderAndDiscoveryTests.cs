@@ -166,8 +166,8 @@ public sealed class ProviderAndDiscoveryTests
         Assert.Equal(mine.PublicId, Assert.Single(organizer.Items).PublicId);
         Assert.True(organizer.Items[0].BelowMinimum); Assert.True(organizer.Items[0].StartingSoon);
         var admin = await dashboards.OrganizerAsync(f.Me.Id, "club", true, default);
-        Assert.Equal(3, admin.Items.Count);
-        Assert.True(admin.Items.Single(x => x.PublicId == unconfirmed.PublicId).NeedsPlayConfirmation);
+        Assert.Equal(2, admin.Items.Count);
+        Assert.DoesNotContain(admin.Items, x => x.PublicId == unconfirmed.PublicId);
         unconfirmed.ConfirmedWasPlayed = false;
         await f.Db.SaveChangesAsync();
         Assert.DoesNotContain((await dashboards.OrganizerAsync(f.Me.Id, "club", true, default)).Items,

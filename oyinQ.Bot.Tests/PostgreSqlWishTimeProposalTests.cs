@@ -109,6 +109,8 @@ public sealed partial class PostgreSqlStabilizationTests
         var service = new WishTimeProposalService(db, Time);
         var p = await service.GetAsync(club, host, proposalId, default);
         Assert.Equal("Сохранённая игра", p.Title);
+        Assert.False(p.AutoEnrollVoters);
+        Assert.All(p.Slots, slot => Assert.Null(slot.Voters));
         Assert.Equal(3, p.MinimumPlayers);
         Assert.Null(p.Comment);
         Assert.Equal(slots, p.Slots.Select(s => s.StartsAtUtc));
@@ -118,6 +120,57 @@ public sealed partial class PostgreSqlStabilizationTests
         var updated = await service.UpdateAsync(club, host, 42, proposalId, false, [0, 1], default);
         Assert.Equal("NotRequired", updated.PublicationState);
         Assert.Equal([1, 1], updated.Slots.Select(s => s.VoteCount));
+    }
+
+    [PostgreSqlFact]
+    public async Task VoteCommittedDuringMembershipLookupIsRecheckedAndEnrolledOnRetry()
+    {
+        await using var database = await Database.CreateAsync();
+        var host = await SeedAsync(database);
+        await using var seed = database.Open();
+        var club = (await seed.OyinQCommunities.SingleAsync()).ToBotCommunity();
+        var identity = new ParticipantIdentityService(seed, Time);
+        var first = await identity.GetOrCreateAsync(557701, null, "Первый игрок", club.Key, default);
+        var later = await identity.GetOrCreateAsync(557702, null, "Второй игрок", club.Key, default);
+        var catalog = new GameCatalogService(seed, new(seed, new(seed, new(seed, Time), Time)), Time);
+        await new GameWishService(seed, catalog, new Bgg(), Time).SetAsync(club.Key, first.Id, 42, true, default);
+        var polls = new WishTimeProposalService(seed, Time);
+        var poll = await polls.CreateAsync(club, host.Id, 42, ["2026-09-05T12:00", "2026-09-05T15:00"], default);
+        await polls.UpdateAsync(club, first.Id, 42, poll.Id, false, [0], default, acceptsEnrollment: true);
+        var command = Command() with { GameSource = "demand", StartsAt = poll.Slots[0].StartsAtUtc, ProposalId = poll.Id,
+            MaximumPlayers = 2, PreferredVoterIds = [first.PublicId], OperationId = Guid.NewGuid() };
+        var entered = Signal();
+        var resume = Signal();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        async Task<GameGathering> Create()
+        {
+            await using var db = database.Open();
+            var service = new GatheringManagementService(db, new(db, new Bgg()), new(db, Time), new(db, new(db, Time)), Time,
+                membership: new PausedMembership(entered, resume));
+            return await service.CreateAsync(club, new(host.TelegramUserId), command, timeout.Token);
+        }
+        var creation = Create();
+        await entered.Task.WaitAsync(timeout.Token);
+        try { await polls.UpdateAsync(club, later.Id, 42, poll.Id, false, [0], timeout.Token, acceptsEnrollment: true); }
+        finally { resume.TrySetResult(); }
+        await Assert.ThrowsAsync<WishTimeRosterChangedException>(() => creation);
+        Assert.Empty(await seed.GameGatherings.AsNoTracking().ToArrayAsync());
+        var saved = await Create();
+        Assert.Equal(saved.PublicId, (await Create()).PublicId);
+        var roster = await seed.GameGatheringParticipants.AsNoTracking().ToDictionaryAsync(p => p.ParticipantId, p => p.Status);
+        Assert.Equal(2, roster.Count);
+        Assert.Equal(GatheringParticipationStatus.Confirmed, roster[first.Id]);
+        Assert.Equal(GatheringParticipationStatus.Waitlisted, roster[later.Id]);
+    }
+
+    private sealed class PausedMembership(TaskCompletionSource entered, TaskCompletionSource resume) : ICommunityMembershipVerifier
+    {
+        public async Task<bool> IsMemberAsync(long group, long actor, CancellationToken ct)
+        {
+            entered.TrySetResult();
+            await resume.Task.WaitAsync(ct);
+            return true;
+        }
     }
 
     [PostgreSqlFact]
@@ -139,7 +192,7 @@ public sealed partial class PostgreSqlStabilizationTests
         await Task.WhenAll(Enumerable.Range(0, 3).Select(async _ =>
         {
             await using var db = database.Open();
-            var vote = await new WishTimeProposalService(db, Time).ToggleAsync(club, host.Id, id, 0, "same-callback", default);
+            var vote = await new WishTimeProposalService(db, Time).ToggleAsync(club, host.Id, id, 0, "same-callback", default, acceptsEnrollment: true);
             Assert.True(vote.Slots[0].Voted);
         }));
         Assert.Single(await seed.WishTimeVotes.ToArrayAsync());

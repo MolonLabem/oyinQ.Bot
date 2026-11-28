@@ -27,11 +27,11 @@ export function useGameView() {
   return useSyncExternalStore(subscribe, savedView, () => undefined) ?? "cards";
 }
 
-export function GameBrowseSearch({ view, value, onChange, wishes = false, placeholder = "Найти игру" }: {
-  view: GameView; value: string; onChange: (value: string) => void; wishes?: boolean; placeholder?: string;
+export function GameBrowseSearch({ view, value, onChange, wishes = false, placeholder = "Найти игру", label, disabled }: {
+  view: GameView; value: string; onChange: (value: string) => void; wishes?: boolean; placeholder?: string; label?: string; disabled?: boolean;
 }) {
   return <div className="game-browse-search">
-    <BrowseSearch label={wishes ? "Поиск в хотелках" : "Поиск игры"} placeholder={placeholder} value={value} onChange={onChange} />
+    <BrowseSearch label={label ?? (wishes ? "Поиск в хотелках" : "Поиск игры")} disabled={disabled} placeholder={placeholder} value={value} onChange={onChange} />
     <label className="game-view-control" title={`Вид списка: ${labels[view]}`}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         {view === "grid" ? <path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z" />
@@ -42,4 +42,18 @@ export function GameBrowseSearch({ view, value, onChange, wishes = false, placeh
       </select>
     </label>
   </div>;
+}
+
+export function BrowseFilterButton({ open, active, expanded, disabled, controls, text = "Фильтры" }: {
+  open: () => void; active?: boolean; expanded?: boolean; disabled?: boolean; controls?: string; text?: string;
+}) {
+  return <button type="button" className={`filter-button browse-filter${active ? " active" : ""}`} disabled={disabled}
+    aria-label={text} aria-haspopup="dialog" aria-expanded={expanded} aria-controls={controls} onClick={open} title={text}>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M3 7h8m4 0h6M3 17h3m4 0h11"/><circle cx="13" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span>{text}</span>
+  </button>;
+}
+
+export function GamesPerPage({ size, change, disabled }: { size: number; change: (size: number) => void; disabled?: boolean }) {
+  return <label className="games-per-page">На странице<select aria-label="Игр на странице" disabled={disabled} value={size}
+    onChange={event => change(Number(event.target.value))}>{[10, 20, 50].map(n => <option key={n} value={n}>{n}</option>)}</select></label>;
 }

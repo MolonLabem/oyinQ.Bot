@@ -251,7 +251,7 @@ public sealed class GatheringPresentationService
             gathering.OrganizerParticipantId == participantId, GatheringPlayTiming.EstimatedEnd(gathering),
             BuildParticipation(gathering, participantId).WaitlistPosition,
             now is null || gathering.StartsAtUtc > now ? "upcoming"
-                : GatheringPlayTiming.EstimatedEnd(gathering) > now ? "started" : "awaitingOutcome");
+                : "started");
     }
 
     private static GatheringGameSnapshot ResolveSnapshot(GameGathering gathering)

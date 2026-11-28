@@ -15,7 +15,7 @@ public sealed record CampWishGame(ClubCollectionGame Game, int InterestedPartici
     bool IsWished, bool IsOwned, bool Confirmed, string BoxSummary, int ScheduledGatherings, string? MyStatus,
     bool MyAllAttendanceDays = true, DateOnly[]? MyAvailableDates = null);
 public sealed record CampWishQuery(string Mode = "all", string? Search = null, bool NeedsBox = false,
-    bool WithoutGathering = false, bool Owned = false, string Sort = "demand", int Page = 1, bool ShowDeclined = false);
+    bool WithoutGathering = false, bool Owned = false, string Sort = "demand", int Page = 1, bool ShowDeclined = false, int MinInterested = 0);
 public sealed record CampWishPage(IReadOnlyList<CampWishGame> Items, int Total, int Suggestions, bool HasMore,
     bool CanAct, bool ShareCollection, bool ShareWishes, DateOnly[] MyDates, DateTimeOffset UpdatedAt);
 public sealed record CampWishDetails(CampWishGame Item, IReadOnlyList<CampWishPerson> Interested,
@@ -135,8 +135,15 @@ public sealed class CampWishlistService(AppDbContext db, CampContributionSelecti
         if (q.NeedsBox) items = items.Where(x => !x.Confirmed);
         if (q.WithoutGathering) items = items.Where(x => x.ScheduledGatherings == 0);
         if (q.Owned) items = items.Where(x => x.IsOwned);
-        return q.Sort == "name" ? items.OrderBy(x => x.Game.Name, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Game.BggId)
-            : items.OrderBy(x => q.Mode == "bring" && x.Confirmed).ThenByDescending(x => x.InterestedParticipants).ThenBy(x => x.Game.Name).ThenBy(x => x.Game.BggId);
+        if (q.MinInterested > 0) items = items.Where(x => x.InterestedParticipants >= q.MinInterested);
+        if (q.Sort == "name") return items.OrderBy(x => x.Game.Name, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Game.BggId);
+        var ordered = q.Sort switch
+        {
+            "least" => items.OrderBy(x => x.InterestedParticipants),
+            "most" => items.OrderByDescending(x => x.InterestedParticipants),
+            _ => items.OrderBy(x => q.Mode == "bring" && x.Confirmed).ThenByDescending(x => x.InterestedParticipants)
+        };
+        return ordered.ThenBy(x => x.Game.Name, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Game.BggId);
     }
 
     public async Task<CampWishDetails> DetailsAsync(string key, long actor, long id, CancellationToken ct)
@@ -181,7 +188,7 @@ public sealed class CampWishlistService(AppDbContext db, CampContributionSelecti
         c.Contributions.Any(x => x.BggId == id && x.Commitment == CampBringCommitment.Bringing
             && EffectiveDates(x, c.Registrations.Single(r => r.ParticipantId == x.ParticipantId)).Contains(date)));
 
-    public async Task<object> ProfileAsync(string key, long actor, Guid? person, string? search, string? tab, int page, CancellationToken ct)
+    public async Task<object> ProfileAsync(string key, long actor, Guid? person, string? search, string? tab, int page, CancellationToken ct, CampWishQuery? filters = null)
     {
         var c = await LoadAsync(key, actor, ct);
         var target = person == null ? c.Me : c.Registrations.SingleOrDefault(x => x.Participant.PublicId == person)
@@ -196,7 +203,7 @@ public sealed class CampWishlistService(AppDbContext db, CampContributionSelecti
             var contribution = c.Contributions.SingleOrDefault(x => x.ParticipantId == target.ParticipantId && x.BggId == id);
             var summary = contribution == null ? "Есть в коллекции — можно попросить" : contribution.Commitment == CampBringCommitment.Bringing ? "Точно привезёт" : "Может привезти — пока без подтверждения";
             return item with { BoxSummary = summary + (contribution == null ? "" : " · " + string.Join(", ", EffectiveDates(contribution, target).Select(d => d.ToString("dd.MM")))) };
-        }), new(Search: search, Sort: "name")).ToArray();
+        }), (filters ?? new(Sort: "name")) with { Search = search }).ToArray();
         return new { Person = c.Person(target), IsMe = self, WishesVisible = self || c.ShareWishes(target.ParticipantId), CanAct = c.CanAct(clock.GetUtcNow()),
             Items = games.Skip((Math.Max(1, page) - 1) * 20).Take(20), Total = games.Length, HasMore = Math.Max(1, page) * 20 < games.Length };
     }

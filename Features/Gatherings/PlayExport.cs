@@ -12,9 +12,25 @@ public sealed record PortablePlay(Guid PublicId, string GameName, long? BggId, D
 
 public static class PlayExport
 {
+    public static PortablePlay? ForGathering(GameGathering gathering, DateTimeOffset now)
+    {
+        if (gathering.Status != GatheringStatus.Completed || gathering.ConfirmedWasPlayed == false || gathering.StartsAtUtc > now)
+            return null;
+        if (gathering.PlayRecord is { } saved) return saved.WasPlayed ? From(saved) : null;
+        var game = GatheringGameSnapshotSerializer.Deserialize(gathering.GameSnapshotJson);
+        var duration = GatheringPlayTiming.EstimateMinutes(game);
+        var expectedEnd = gathering.StartsAtUtc.AddMinutes(duration);
+        var stillPlaying = expectedEnd > now;
+        var roster = GatheringPlayService.SuggestedPlayers(gathering)
+            .OrderBy(x => x.Id).Select(x => new PortablePlayPlayer(x.Id, x.Name, null, false)).ToArray();
+        return new(gathering.PublicId, game.Name, game.BggId, stillPlaying ? gathering.StartsAtUtc : expectedEnd,
+            gathering.Community.Name, stillPlaying ? null : duration, roster, game.SelectedExpansions,
+            TimeZoneId: gathering.Community.TimeZoneId);
+    }
+
     public static PortablePlay From(GatheringPlayRecord record)
     {
-        if (!record.WasPlayed || record.EndedAtUtc is null) throw new InvalidOperationException("Сначала подтвердите состоявшуюся партию.");
+        if (!record.WasPlayed || record.EndedAtUtc is null) throw new InvalidOperationException("Эту партию нельзя экспортировать.");
         var game = GatheringGameSnapshotSerializer.Deserialize(record.GameSnapshotJson);
         return new(record.PublicId, game.Name, game.BggId, record.EndedAtUtc.Value.ToUniversalTime(),
             string.IsNullOrWhiteSpace(record.Location) ? record.Gathering.Community.Name : record.Location, record.DurationMinutes,

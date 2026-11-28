@@ -6,7 +6,9 @@ Admin requests do not require an organizer-owned trigger gathering. They require
 
 `RecruitmentDigest.IncludeAllUpcoming` persists the Camp administrator scope through queueing, preparation, ranking, formatting and send-boundary revalidation. The additive `CampAdminRecruitmentScope` migration defaults existing rows to false. The 36-hour expiration of a queued request remains a delivery freshness limit, independent of the gathering horizon.
 
-Both digest routes reserve the same community cooldown and outbox under `CommunityMutationLock`. Digests require an explicit request.
+Both digest routes reserve the same community cooldown and outbox under `CommunityMutationLock`. Manual requests retain their existing scope. Administrators may also enable a weekly weekend digest. Configure its weekday and local time in «Уведомления → Дайджест на выходные». Friday at 18:00 is the initial choice. New communities start with the schedule disabled.
+
+The scheduled selection covers open gatherings with seats on the local Saturday and Sunday of the scheduled week. Each midnight is converted separately. A skipped wall time moves to the first valid minute, a repeated time uses its first occurrence. Empty weekends produce no group message. The persisted due instant and unique community/weekend key prevent duplicate reservations. The worker revalidates before sending. Manual requests and scheduled digests share the existing cooldown.
 
 ## Индивидуальные объявления
 

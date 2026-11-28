@@ -13,6 +13,30 @@ namespace oyinQ.Bot.Tests;
 public sealed partial class PostgreSqlStabilizationTests
 {
     [PostgreSqlFact]
+    public async Task PlayedHistoryReadsCompletedGamesBeforeAnyManualResult()
+    {
+        await using var database = await Database.CreateAsync();
+        var actor = await SeedAsync(database);
+        await using var db = database.Open();
+        var gathering = new GameGathering
+        {
+            CommunityKey = "club", OrganizerParticipantId = actor.Id, PublicId = Guid.NewGuid(),
+            StartsAtUtc = Now.AddDays(-1), Status = GatheringStatus.Completed,
+            MinimumPlayers = 1, DesiredPlayers = 2, MaximumPlayers = 3,
+            GameSnapshotJson = GatheringGameSnapshotSerializer.Serialize(Snapshot())
+        };
+        db.GameGatherings.Add(gathering);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var service = new GatheringPlayService(db, Time);
+        var read = Assert.Single(await service.PlayedHistory(actor.Id, ["club"]).Take(31).ToListAsync());
+        var exported = PlayExport.ForGathering(read, Now);
+        Assert.Equal(gathering.PublicId, exported!.PublicId);
+        Assert.Single(exported.Players);
+        Assert.Empty(await db.GatheringPlayRecords.ToListAsync());
+    }
+
+    [PostgreSqlFact]
     public async Task UnderfilledLifecycleRetainsHistoryAndRosterAndNotifiesOnceDespitePublicationFailure()
     {
         await using var database = await Database.CreateAsync();

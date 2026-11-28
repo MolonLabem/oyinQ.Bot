@@ -100,7 +100,7 @@ public sealed class PlanningFeatureTests
     }
 
     [Fact]
-    public async Task Play_RequiresExplicitConfirmation_CorrectedRosterAndRevision_PreservesAttendance()
+    public async Task RecordedResults_CorrectedRosterAndRevision_PreserveAttendance()
     {
         await using var f = new PlanningFixture();
         var g = f.Gathering("club", f.Clock.Now.AddHours(-3)); g.Status = GatheringStatus.Completed;

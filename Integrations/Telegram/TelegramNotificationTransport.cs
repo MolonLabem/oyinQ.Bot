@@ -20,9 +20,7 @@ public sealed class TelegramNotificationTransport(ITelegramBotClient bot, MiniAp
         {
             var action = notification.Kind switch
             {
-                NotificationKind.WishTimeGathering => "Перейти к записи",
                 NotificationKind.OrganizerReplacement or NotificationKind.OrganizerParticipantLeft or NotificationKind.GatheringFull => "Посмотреть состав",
-                NotificationKind.PlayConfirmationReminder => "Отметить результат",
                 _ => "Открыть сбор"
             };
             keyboard = new([[InlineKeyboardButton.WithWebApp(action, new WebAppInfo { Url = links.Gathering(key, id) })]]);

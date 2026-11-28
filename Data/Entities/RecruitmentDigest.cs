@@ -9,6 +9,7 @@ public sealed class RecruitmentDigest
     public OyinQCommunity Community { get; set; } = null!;
     public DateTimeOffset RequestedAt { get; set; }
     public bool IncludeAllUpcoming { get; set; }
+    public DateOnly? WeekendStart { get; set; }
     public long? GatheringId { get; set; }
     public GameGathering? Gathering { get; set; }
     public bool ExplicitAnnouncement { get; set; }

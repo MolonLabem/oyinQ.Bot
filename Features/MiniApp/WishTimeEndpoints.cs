@@ -10,7 +10,7 @@ namespace oyinQ.Bot.Features.MiniApp;
 internal static class WishTimeEndpoints
 {
     internal sealed record Times(string[]? StartsAtLocal, int? MinimumPlayers = null, string? Comment = null);
-    internal sealed record Votes(int[]? Slots, int[]? OriginalSlots = null);
+    internal sealed record Votes(int[]? Slots, int[]? OriginalSlots = null, bool AcceptsEnrollment = false);
     public static void MapWishTimeEndpoints(this RouteGroupBuilder group)
     {
         group.MapGet("/wishlist/proposals/{id:guid}", (Guid id, string community,
@@ -33,7 +33,8 @@ internal static class WishTimeEndpoints
         group.MapPut("/wishlist/{bggId:long}/proposals/{id:guid}/votes", (long bggId, Guid id, Votes body, string community,
             HttpRequest request, TelegramMiniAppAuthenticator auth, CommunityContextResolver resolver,
             AppDbContext db, WishTimeProposalService s, CancellationToken ct) =>
-            RunAsync(request, community, auth, resolver, db, ct, (c, a) => s.UpdateAsync(c, a, bggId, id, false, body.Slots, ct, body.OriginalSlots)));
+            RunAsync(request, community, auth, resolver, db, ct, (c, a) => s.UpdateAsync(c, a, bggId, id, false, body.Slots, ct,
+                body.OriginalSlots, body.AcceptsEnrollment)));
         group.MapDelete("/wishlist/{bggId:long}/proposals/{id:guid}", (long bggId, Guid id, string community,
             HttpRequest request, TelegramMiniAppAuthenticator auth, CommunityContextResolver resolver,
             AppDbContext db, WishTimeProposalService s, CancellationToken ct) =>

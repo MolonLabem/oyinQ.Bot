@@ -8,7 +8,7 @@ import { changeDateTime, readDateTime } from "../../components/dateTimeTestHelpe
 vi.mock("../../api/client", async original => ({ ...await original<object>(), api: vi.fn(), gatheringMutation: vi.fn() }));
 vi.mock("../../telegram/webApp", () => ({ telegram: { back: vi.fn(), success: vi.fn(), confirm: vi.fn(async () => true) }, successEventName: "success" }));
 vi.mock("../../components/GamePicker", () => ({ GameMeta: () => null, GamePicker: () => <p>Выберите игру</p> }));
-import { api, gatheringMutation } from "../../api/client";
+import { ApiError, api, gatheringMutation } from "../../api/client";
 import { telegram } from "../../telegram/webApp";
 import { profileWasDeleted } from "../../app/profileLifecycle";
 import { CreateGathering, GatheringsPage } from "./GatheringsPage";
@@ -97,6 +97,46 @@ it("replays a lost creation receipt after the proposal has already converted", a
   const replay = JSON.parse(vi.mocked(gatheringMutation).mock.calls[1][1]!.body as string);
   expect(replay).toEqual(sent);
   expect(readGatheringDraft(club.key)).toBeUndefined();
+});
+
+it("assigns the organizer's remaining seats to chosen-slot voters and replays the same selection after a lost response", async () => {
+  const voters = ["Ведущий", "Первый", "Второй", "Третий", "Четвёртый"].map((name, i) =>
+    ({ id: `player-${i}`, name, isOrganizer: i === 0 }));
+  const slot = { startsAtLocal: "2030-09-10T18:00", startsAtUtc: "2030-09-10T18:00:00Z", index: 0, voteCount: voters.length, voted: true, voters };
+  const poll: TimeProposal = { id: "with-roster", bggId: game.bggId, game, canManage: true, autoEnrollVoters: true, status: "open", minimumPlayers: 2,
+    slots: [slot, { ...slot, index: 1, startsAtLocal: "2030-09-11T18:00", startsAtUtc: "2030-09-11T18:00:00Z", voters: [{ id: "other", name: "Другой день", isOrganizer: false }] }] };
+  const base = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, options) => path.startsWith("/wishlist/proposals/") ? { ...poll } : base(path, options));
+  await act(async () => root.render(<CreateGathering community={club} initialProposal={proposalSeed(poll, slot)}
+    bggAvailable onDone={vi.fn()} editRegistration={vi.fn()} />));
+  const roster = [...host.querySelectorAll("fieldset")].find(field => field.querySelector("legend")?.textContent === "Состав по голосованию")!;
+  expect(roster.textContent).toContain("Лист ожидания: Четвёртый.");
+  expect(roster.textContent).not.toContain("Другой день");
+  const seats = roster.querySelectorAll("select");
+  expect(seats).toHaveLength(3);
+  await act(async () => { seats[0].value = "player-4"; seats[0].dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(roster.textContent).toContain("Лист ожидания: Первый.");
+  vi.mocked(gatheringMutation).mockRejectedValueOnce(new ApiError("Участник вышел из клуба", 409, "proposal_roster_changed",
+    undefined, undefined, undefined, undefined, ["player-4"]));
+  await act(async () => button("Создать сбор").click());
+  expect(roster.textContent).not.toContain("Четвёртый");
+  expect(roster.textContent).toContain("За столом с вами: Первый, Второй, Третий.");
+  expect(JSON.parse(vi.mocked(gatheringMutation).mock.calls[0][1]!.body as string).preferredVoterIds).toEqual(["player-4", "player-2", "player-3"]);
+  for (const label of ["Оптимально", "Максимум"]) {
+    const limit = host.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
+    await act(async () => { limit.value = "2"; limit.dispatchEvent(new Event("change", { bubbles: true })); });
+  }
+  expect(roster.textContent).toContain("Лист ожидания: Второй, Третий.");
+  vi.mocked(gatheringMutation).mockRejectedValueOnce(new Error("Ответ потерян"));
+  await act(async () => button("Создать сбор").click());
+  const sent = JSON.parse(vi.mocked(gatheringMutation).mock.calls[1][1]!.body as string);
+  expect(sent.preferredVoterIds).toEqual(["player-1"]);
+  expect(sent.maximumPlayers).toBe(2);
+  await leave();
+  poll.status = "published"; poll.canManage = false; poll.gatheringId = "saved";
+  await create(club);
+  await act(async () => button("Создать сбор").click());
+  expect(JSON.parse(vi.mocked(gatheringMutation).mock.calls[2][1]!.body as string)).toEqual(sent);
 });
 
 it.each([club, camp])("resumes all edited fields after leaving $mode creation and isolates communities", async community => {

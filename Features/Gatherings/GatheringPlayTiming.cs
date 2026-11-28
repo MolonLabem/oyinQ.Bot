@@ -5,10 +5,7 @@ namespace oyinQ.Bot.Features.Gatherings;
 public static class GatheringPlayTiming
 {
     public const int FallbackMinutes = 120;
-    public const int ConfirmationGraceMinutes = 30;
     public const int MaximumEstimateMinutes = 7 * 24 * 60;
-    public static DateTimeOffset ConfirmationDueAt(GameGathering gathering)
-        => EstimatedEnd(gathering).AddMinutes(ConfirmationGraceMinutes);
 
     public static int EstimateMinutes(GatheringGameSnapshot game) =>
         game.MaxPlayTimeMinutes is > 0 and <= MaximumEstimateMinutes ? game.MaxPlayTimeMinutes.Value

@@ -7,7 +7,7 @@ public static class ProfileGatheringQuery
     public static IQueryable<GameGathering> AgendaCandidates(IQueryable<GameGathering> source, long participantId,
         IReadOnlyCollection<string> authorizedCommunityKeys, DateTimeOffset now)
     {
-        var earliest = now.AddMinutes(-GatheringPlayTiming.MaximumEstimateMinutes - GatheringPlayTiming.ConfirmationGraceMinutes).AddDays(-1);
+        var earliest = now.AddMinutes(-GatheringPlayTiming.MaximumEstimateMinutes);
         return source.Where(x => authorizedCommunityKeys.Contains(x.CommunityKey) && x.Community.DeletedAt == null
             && x.Community.IsActive && x.StartsAtUtc >= earliest
             && (GatheringLifecycle.ScheduledStatuses.Contains(x.Status)
@@ -20,7 +20,7 @@ public static class ProfileGatheringQuery
     public static bool IsInAgenda(GameGathering gathering, DateTimeOffset now) =>
         GatheringLifecycle.IsUpcoming(gathering, now)
         || gathering.StartsAtUtc <= now && gathering.Status != GatheringStatus.Cancelled && gathering.ConfirmedWasPlayed == null
-            && GatheringPlayTiming.ConfirmationDueAt(gathering).AddDays(1) > now;
+            && GatheringPlayTiming.EstimatedEnd(gathering) > now;
 
     public static IQueryable<GameGathering> Apply(IQueryable<GameGathering> source, long participantId,
         IReadOnlyCollection<string> authorizedCommunityKeys, DateTimeOffset now) =>

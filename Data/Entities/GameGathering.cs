@@ -37,6 +37,7 @@ public sealed class GameGathering : IGroupPublication
     public DateTimeOffset? CompletedAt { get; set; }
     public DateTimeOffset? CancelledAt { get; set; }
 
+    public GatheringPlayRecord? PlayRecord { get; set; }
     public OyinQCommunity Community { get; set; } = null!;
     public Participant OrganizerParticipant { get; set; } = null!;
     public ICollection<GameGatheringExpansion> Expansions { get; set; } = [];

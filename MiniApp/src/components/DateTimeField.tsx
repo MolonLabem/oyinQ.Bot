@@ -1,6 +1,30 @@
 import { useId, useState } from "react";
 import { DateInput } from "./DateInput";
 
+const times = Array.from({ length: 60 }, (_, index) => String(index).padStart(2, "0"));
+
+export function TimeControls({ label, value, onChange, valid }: {
+  label: string; value: string; onChange: (time: string) => void; valid?: (time: string) => boolean;
+}) {
+  const [hour = "", minute = ""] = value.split(":");
+  const isValid = (time: string) => !valid || valid(time);
+  return <div className="time-controls" role="group" aria-label={`${label}: время (24 часа)`}>
+    <select aria-label={`${label}: часы`} disabled={!value} value={hour}
+      ref={input => input?.setCustomValidity(value && !isValid(value) ? "Время вне допустимого диапазона." : "")} onChange={event => {
+        const next = event.target.value;
+        const minutes = times.filter(part => isValid(`${next}:${part}`));
+        onChange(`${next}:${minutes.includes(minute) ? minute : minutes[0]}`);
+      }}>
+      {!value && <option value="">—</option>}
+      {times.slice(0, 24).map(part => <option key={part} value={part} disabled={Boolean(value && valid) && !times.some(m => isValid(`${part}:${m}`))}>{part}</option>)}
+    </select><span aria-hidden>:</span>
+    <select aria-label={`${label}: минуты`} disabled={!value} value={minute} onChange={event => onChange(`${hour}:${event.target.value}`)}>
+      {!value && <option value="">—</option>}
+      {times.map(part => <option key={part} value={part} disabled={Boolean(value && valid) && !isValid(`${hour}:${part}`)}>{part}</option>)}
+    </select>
+  </div>;
+}
+
 export function DateTimeField({ label, value, onChange, min, max, hint, error, required = false, disabled = false }: {
   label: string; value: string; onChange: (value: string) => void; min?: string; max?: string;
   hint?: string; error?: string; required?: boolean; disabled?: boolean;
@@ -8,9 +32,8 @@ export function DateTimeField({ label, value, onChange, min, max, hint, error, r
   const id = useId();
   const [selectedTime, setSelectedTime] = useState(() => value.slice(11) || "12:00");
   if (value && selectedTime !== value.slice(11)) setSelectedTime(value.slice(11));
-  const date = value.slice(0, 10), hour = value.slice(11, 13), minute = value.slice(14, 16);
+  const date = value.slice(0, 10);
   const valid = (candidate: string) => (!min || candidate >= min) && (!max || candidate <= max);
-  const times = Array.from({ length: 60 }, (_, index) => String(index).padStart(2, "0"));
   function changeDate(next: string) {
     if (!next) { onChange(""); return; }
     let time = selectedTime;
@@ -23,21 +46,8 @@ export function DateTimeField({ label, value, onChange, min, max, hint, error, r
     <div className="datetime-controls">
       <DateInput calendar aria-label={`${label}: дата`} min={min?.slice(0, 10)} max={max?.slice(0, 10)}
         required={required} aria-invalid={Boolean(error)} value={date} onChange={changeDate} />
-      <div className="time-controls" role="group" aria-label={`${label}: время (24 часа)`}>
-        <select aria-label={`${label}: часы`} disabled={!date} value={hour}
-          ref={input => input?.setCustomValidity(date && !valid(value) ? "Время вне допустимого диапазона." : "")} onChange={event => {
-          const next = event.target.value;
-          const minutes = times.filter(part => valid(`${date}T${next}:${part}`));
-          onChange(`${date}T${next}:${minutes.includes(minute) ? minute : minutes[0]}`);
-        }}>
-          {!date && <option value="">—</option>}
-          {times.slice(0, 24).map(part => <option key={part} value={part} disabled={Boolean(date) && !times.some(m => valid(`${date}T${part}:${m}`))}>{part}</option>)}
-        </select><span aria-hidden>:</span>
-        <select aria-label={`${label}: минуты`} disabled={!date} value={minute} onChange={event => onChange(`${date}T${hour}:${event.target.value}`)}>
-          {!date && <option value="">—</option>}
-          {times.map(part => <option key={part} value={part} disabled={Boolean(date) && !valid(`${date}T${hour}:${part}`)}>{part}</option>)}
-        </select>
-      </div>
+      <TimeControls label={label} value={value.slice(11)} onChange={time => onChange(`${date}T${time}`)}
+        valid={time => valid(`${date}T${time}`)} />
     </div>
     {(hint || error) && <div id={`${id}-help`}>{hint && <small>{hint}</small>}{error && <small className="field-error" role="alert">{error}</small>}</div>}
   </fieldset>;

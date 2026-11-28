@@ -45,26 +45,28 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.useRealTimers(); vi.restoreAllMocks(); });
 describe("catalog panel", () => {
-  it("applies member and exact player count from the Club toolbar and keeps them for advanced counts", async () => {
+  it("applies member and exact player count in the Club filter dialog and keeps them for advanced counts", async () => {
     const profileId = "f12c3200-964c-4e86-957e-3f20c3282001";
     vi.mocked(api).mockImplementation(async path => path.includes("countOnly") ? { total: 1 }
       : { ...result(), filters: { ...options, importMembers: [{ profileId, displayName: "Мария" }] } });
     await mount({ ...community, mode: "Club", key: "club" });
+    await click("Фильтры");
     expect(host.querySelector('select[name="partySize"]')!.textContent).not.toContain("12+");
     const select = async (index: number, value: string) => act(async () => {
       const field = host.querySelectorAll<HTMLSelectElement>(".catalog-quick-filters select")[index];
       field.value = value;
       field.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    await select(0, profileId); await select(1, "4");
+    await select(0, profileId); await select(1, "4"); await tick(); await click("Показать 1 игру", true);
     const params = new URLSearchParams(listCalls().at(-1)![0].split("?")[1]);
     expect(Object.fromEntries(params)).toMatchObject({ importedBy: profileId, fromPlayers: "4", toPlayers: "4" });
     expect(host.textContent).toContain("Из профиля: Мария");
     await click("Фильтры · 2"); await tick();
     expect(vi.mocked(api).mock.calls.at(-1)![0]).toContain(`importedBy=${profileId}&countOnly=true`);
     await selectPlayers("2", "5"); await tick(); await click("Показать 1 игру", true);
+    await click("Фильтры · 2");
     expect(host.querySelectorAll<HTMLSelectElement>(".catalog-quick-filters select")[1].selectedOptions[0].textContent).toBe("2–5");
-    await select(0, "");
+    await select(0, ""); await tick(); await click("Показать 1 игру", true);
     expect(listCalls().at(-1)![0]).not.toContain("importedBy");
     expect(listCalls().at(-1)![0]).toContain("fromPlayers=2&toPlayers=5");
   });
@@ -73,7 +75,7 @@ describe("catalog panel", () => {
     const playerCounts = Array.from({ length: 100 }, (_, index) => index + 1);
     vi.mocked(api).mockResolvedValue({ ...result(), filters: { ...options, playerCounts } });
     sessionStorage.setItem(filterStorageKey(club.key, club.mode), JSON.stringify({ players: 92 }));
-    await mount(club);
+    await mount(club); await click("Фильтры · 1");
     const size = () => host.querySelector<HTMLSelectElement>('select[name="partySize"]')!;
     const query = () => new URLSearchParams(listCalls().at(-1)![0].split("?")[1]);
     expect(size().selectedOptions[0].textContent).toBe("92");
@@ -81,14 +83,18 @@ describe("catalog panel", () => {
     const choices = [...size().options].filter(option => !option.disabled);
     expect(choices.map(option => option.text)).toEqual(["Любое число", ...playerCounts.slice(0, 12).map(String), "12+"]);
     await act(async () => { size().value = choices.at(-1)!.value; size().dispatchEvent(new Event("change", { bubbles: true })); });
+    await click("Показать игры", true);
     expect(query().get("fromPlayers")).toBe("13");
     expect(query().has("toPlayers")).toBe(false);
     expect(host.querySelector(".catalog-applied")!.textContent).toContain("Игроков: 12+");
-    await mount(community); await mount(club);
+    await mount(community); await mount(club); await click("Фильтры · 1");
     expect(size().selectedOptions[0].text).toBe("12+");
     await act(async () => { size().value = "12"; size().dispatchEvent(new Event("change", { bubbles: true })); });
+    await click("Показать игры", true);
     expect(Object.fromEntries(query())).toMatchObject({ fromPlayers: "12", toPlayers: "12" });
+    await click("Фильтры · 1");
     await act(async () => { size().value = ""; size().dispatchEvent(new Event("change", { bubbles: true })); });
+    await click("Показать игры", true);
     expect(query().has("fromPlayers") || query().has("toPlayers")).toBe(false);
   });
   it("uses catalog-supplied counts for both dropdowns and applies one inclusive range", async () => {

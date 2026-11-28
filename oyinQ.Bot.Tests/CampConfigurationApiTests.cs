@@ -143,6 +143,14 @@ public sealed class CampConfigurationApiTests
             Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync(announcements, settings)).StatusCode);
             Assert.Equal(settings, (await client.GetFromJsonAsync<RecruitmentAnnouncementOverview>(announcements))!.Settings);
             Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(announcements.Replace("/camp/", "/unmanaged/"))).StatusCode);
+            const string digest = "/api/miniapp/admin/communities/camp/recruitment";
+            var weekly = new WeeklyDigestSettings(true, DayOfWeek.Friday, 18 * 60);
+            Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync(digest + "/schedule", weekly)).StatusCode);
+            var savedDigest = await client.GetFromJsonAsync<JsonElement>(digest);
+            Assert.True(savedDigest.GetProperty("schedule").GetProperty("enabled").GetBoolean());
+            Assert.Equal(1080, savedDigest.GetProperty("schedule").GetProperty("minute").GetInt32());
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync(digest.Replace("/camp/", "/unmanaged/") + "/schedule", weekly)).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync(digest + "/schedule", weekly with { Minute = 1440 })).StatusCode);
             Login(43);
             membership.Allowed = true;
             Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(adminHistory)).StatusCode);
@@ -151,7 +159,7 @@ public sealed class CampConfigurationApiTests
             Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync(announcements, settings with { Enabled = true })).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync($"{announcements}/{otherId}", null)).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync($"{announcements}/{otherId}/retry", null)).StatusCode);
-            const string digest = "/api/miniapp/admin/communities/camp/recruitment";
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync(digest + "/schedule", weekly with { Enabled = false })).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(digest)).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync(digest, new { hours = 1 })).StatusCode);
         }

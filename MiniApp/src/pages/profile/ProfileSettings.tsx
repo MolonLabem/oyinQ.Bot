@@ -58,15 +58,19 @@ export function ProfileSettings({ community, profile, reloadProfile, section, op
   const privacySummary = campProfile?.error ? "Не удалось загрузить · откройте настройки"
     : privacy ? `${privacy.shareCollection ? "Коллекция видна" : "Коллекция скрыта"} · ${privacy.shareWishes ? "Хотелки с именем" : "Хотелки без имени"}` : "Коллекция и хотелки";
   return <section ref={overview} className="profile-settings-overview" aria-label="Разделы настроек">
+    <div className="settings-group"><h2>Личный профиль</h2>
     <SettingsRow id="identity" title="Имя в OyinQ" summary={profile.preferredDisplayName || profile.telegramDisplayName} open={open} />
     <SettingsRow id="sharing" title="Профиль по ссылке" summary="Доступ к вашей коллекции и ссылка для друзей" open={open} />
-    {camp && <>
+    <SettingsRow id="notifications" title="Уведомления" summary={profile.botStartRequired ? "Для личных уведомлений запустите бота" : "Личный чат с ботом открыт"} open={open} />
+    </div>
+    {camp && <div className="settings-group"><h2>{camp.name}</h2>
       <SettingsRow id="registration" title="Регистрация на кэмп" summary={registrationSummary} open={open} />
       <SettingsRow id="privacy" title="Видимость в этом кэмпе" summary={privacySummary} open={open} />
-    </>}
-    <SettingsRow id="notifications" title="Уведомления" summary={profile.botStartRequired ? "Для личных уведомлений запустите бота" : "Личный чат с ботом открыт"} open={open} />
+    </div>}
+    <div className="settings-group"><h2>Управление данными</h2>
     {camp && saved?.registered && <SettingsRow id="cancel-registration" title="Отменить регистрацию" summary="Выход из кэмпа и отмена ваших будущих сборов" open={open} danger />}
     <SettingsRow id="deletion" title="Удалить профиль" summary="Личные данные во всех сообществах" open={open} danger />
+    </div>
   </section>;
 }
 

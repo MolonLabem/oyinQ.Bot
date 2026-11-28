@@ -440,6 +440,7 @@ internal static class AdminEndpoints
             club.BotChat.TimeZoneId = body.TimeZoneId;
             club.BotChat.IsActive = body.IsActive;
             club.UpdatedAt = club.BotChat.UpdatedAt = DateTimeOffset.UtcNow;
+            RecruitmentDigestService.RefreshTimeZone(club.BotChat, current.TimeZoneId, club.UpdatedAt);
             if (current.TimeZoneId != body.TimeZoneId || current.IsActive != body.IsActive)
                 await WishTimePublication.RefreshClubAsync(dbContext, clubKey, body.IsActive, club.UpdatedAt, cancellationToken);
             await dbContext.SaveChangesAsync(cancellationToken);

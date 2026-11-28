@@ -26,7 +26,7 @@ public sealed record GameListItemResponse(long BggId, string Name, string? Origi
     int? MinPlayers, int? MaxPlayers, string? BestPlayers,
     string AvailabilitySummary, bool IsDefinitelyAvailable,
     bool NeedsProviderCoordination, int ScheduledGatherings = 0, int RecordedPlays = 0, bool IsWished = false, bool CanWish = true, IReadOnlyList<ClubCollectionExpansion>? Expansions = null, PlayerCountRange? ExpansionPlayerRange = null, ComplexityInfo? ComplexityInfo = null,
-    int? MinPlayTimeMinutes = null, int? MaxPlayTimeMinutes = null, decimal? BggRating = null, int CompletedGatherings = 0, bool ImportedExpansionsOnly = false);
+    int? MinPlayTimeMinutes = null, int? MaxPlayTimeMinutes = null, decimal? BggRating = null, int CompletedGatherings = 0, bool ImportedExpansionsOnly = false, int? InterestedParticipants = null);
 public sealed record GameAvailabilityResponse(bool IsInBaseCollection, IReadOnlyList<CampCatalogProvider> Providers,
     bool HasCommittedProvider, bool IsOwned = false);
 public sealed record GameDetailsResponse(long BggId, string Name, string? OriginalName, string? ImageUrl, string? Description,
@@ -138,8 +138,8 @@ public sealed class GameCatalogService(AppDbContext dbContext, EffectiveCampCata
         var plannedSnapshots = await dbContext.GameGatherings.AsNoTracking().Where(x => x.CommunityKey == communityKey
             && x.StartsAtUtc > now && Features.Gatherings.GatheringLifecycle.ScheduledStatuses.Contains(x.Status))
             .Select(x => x.GameSnapshotJson).ToArrayAsync(cancellationToken);
-        var playedSnapshots = countOnly ? [] : await dbContext.GatheringPlayRecords.AsNoTracking().Where(x => x.WasPlayed && x.Gathering.CommunityKey == communityKey)
-            .Select(x => x.GameSnapshotJson).ToArrayAsync(cancellationToken);
+        var playedSnapshots = countOnly ? [] : await GatheringPlayService.Played(dbContext.GameGatherings.AsNoTracking(), now)
+            .Where(x => x.CommunityKey == communityKey).Select(x => x.PlayRecord == null ? x.GameSnapshotJson : x.PlayRecord.GameSnapshotJson).ToArrayAsync(cancellationToken);
         var planned = plannedSnapshots.Select(x => Features.Gatherings.GatheringGameSnapshotSerializer.Deserialize(x).BggId)
             .Where(x => x.HasValue).GroupBy(x => x!.Value).ToDictionary(x => x.Key, x => x.Count());
         var played = playedSnapshots.Select(x => Features.Gatherings.GatheringGameSnapshotSerializer.Deserialize(x).BggId)
@@ -214,7 +214,16 @@ public sealed class GameCatalogService(AppDbContext dbContext, EffectiveCampCata
                 .ThenByDescending(value => completed.GetValueOrDefault(value.Game.BggId))
                 .ThenBy(value => value.Game.Name, StringComparer.OrdinalIgnoreCase).ThenBy(value => value.Game.BggId)
         };
-        var items = filtered.Select(x => ToListItem(x, mode) with { ScheduledGatherings = planned.GetValueOrDefault(x.Game.BggId), RecordedPlays = played.GetValueOrDefault(x.Game.BggId),
+        Dictionary<long, int>? wishCounts = null;
+        if (mode == BotMode.Club && query.Ownership == "wishes")
+        {
+            var ownGameIds = filtered.Select(item => item.Game.BggId).ToArray();
+            wishCounts = await dbContext.GameWishes.AsNoTracking()
+                .Where(wish => wish.CommunityKey == communityKey && ownGameIds.Contains(wish.BggId))
+                .GroupBy(wish => wish.BggId).Select(group => new { Id = group.Key, Count = group.Count() })
+                .ToDictionaryAsync(row => row.Id, row => row.Count, cancellationToken);
+        }
+        var items = filtered.Select(x => ToListItem(x, mode) with { InterestedParticipants = wishCounts?.GetValueOrDefault(x.Game.BggId), ScheduledGatherings = planned.GetValueOrDefault(x.Game.BggId), RecordedPlays = played.GetValueOrDefault(x.Game.BggId),
             CompletedGatherings = completed.GetValueOrDefault(x.Game.BggId), BggRating = ratings.Values.GetValueOrDefault(x.Game.BggId) }).ToArray();
         var categories = effective.SelectMany(value => value.Game.CategoryItems ?? [])
             .DistinctBy(value => value.BggId).OrderBy(value => BggTaxonomyCatalog.LocalizeCategory(value))
@@ -261,8 +270,8 @@ public sealed class GameCatalogService(AppDbContext dbContext, EffectiveCampCata
         var plannedSnapshots = await dbContext.GameGatherings.AsNoTracking().Where(x => x.CommunityKey == communityKey
             && x.StartsAtUtc > now && Features.Gatherings.GatheringLifecycle.ScheduledStatuses.Contains(x.Status))
             .Select(x => x.GameSnapshotJson).ToArrayAsync(cancellationToken);
-        var playedSnapshots = await dbContext.GatheringPlayRecords.AsNoTracking().Where(x => x.WasPlayed && x.Gathering.CommunityKey == communityKey)
-            .Select(x => x.GameSnapshotJson).ToArrayAsync(cancellationToken);
+        var playedSnapshots = await GatheringPlayService.Played(dbContext.GameGatherings.AsNoTracking(), now)
+            .Where(x => x.CommunityKey == communityKey).Select(x => x.PlayRecord == null ? x.GameSnapshotJson : x.PlayRecord.GameSnapshotJson).ToArrayAsync(cancellationToken);
         var scheduledGatherings = plannedSnapshots.Count(x => Features.Gatherings.GatheringGameSnapshotSerializer.Deserialize(x).BggId == bggId);
         var recordedPlays = playedSnapshots.Count(x => Features.Gatherings.GatheringGameSnapshotSerializer.Deserialize(x).BggId == bggId);
         var ratings = ratingService is null ? CatalogRatings.Empty : await ratingService.ReadAsync([bggId], cancellationToken);

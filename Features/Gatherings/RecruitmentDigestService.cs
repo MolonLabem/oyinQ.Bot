@@ -73,9 +73,8 @@ public sealed class RecruitmentDigestService(AppDbContext db, TimeProvider clock
             return new(false, CooldownMessage(available, now), available);
         if (await ActiveManualRequests(db, key).AnyAsync(ct))
             return new(false, "Напоминание о сборах уже готовится.");
-        community.LastRecruitmentDigestAt = now;
+        ReserveDigest(community, now, includeAllUpcoming);
         Track(community);
-        db.RecruitmentDigests.Add(new() { CommunityKey = key, RequestedAt = now, IncludeAllUpcoming = includeAllUpcoming });
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return new(true, "Напоминание о ближайших сборах поставлено в очередь.", AvailableAt(community));
@@ -91,6 +90,77 @@ public sealed class RecruitmentDigestService(AppDbContext db, TimeProvider clock
         Track(community);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+    }
+
+    public async Task SetWeeklyAsync(string key, WeeklyDigestSettings settings, CancellationToken ct)
+    {
+        if (!Enum.IsDefined(settings.Day) || settings.Minute is < 0 or >= 1440)
+            throw new ArgumentException("Выберите день недели и время от 00:00 до 23:59.");
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var community = await CommunityMutationLock.AcquireAsync(db, key, ct);
+        if (community.DeletedAt != null) throw new KeyNotFoundException("Сообщество удалено.");
+        if ((community.NextWeeklyDigestAt != null) == settings.Enabled && community.WeeklyDigestDay == settings.Day
+            && community.WeeklyDigestMinute == settings.Minute) return;
+        community.WeeklyDigestDay = settings.Day;
+        community.WeeklyDigestMinute = settings.Minute;
+        community.NextWeeklyDigestAt = settings.Enabled ? NextWeeklyOccurrence(community, clock.GetUtcNow()) : null;
+        Track(community);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    internal static DateTimeOffset NextWeeklyOccurrence(OyinQCommunity community, DateTimeOffset now)
+    {
+        var schedule = WeeklyRecruitmentSchedule.For(now, community.TimeZoneId, community.WeeklyDigestDay, community.WeeklyDigestMinute);
+        return now <= schedule.Due ? schedule.Due : schedule.NextWeek;
+    }
+
+    internal static void RefreshTimeZone(OyinQCommunity community, string previousZone, DateTimeOffset now)
+    {
+        if (community.NextWeeklyDigestAt != null && community.TimeZoneId != previousZone)
+            community.NextWeeklyDigestAt = NextWeeklyOccurrence(community, now);
+    }
+
+    public async Task PlanWeeklyAsync(CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        var keys = await db.OyinQCommunities.AsNoTracking().Where(x => x.DeletedAt == null && x.IsActive && x.NextWeeklyDigestAt <= now)
+            .OrderBy(x => x.NextWeeklyDigestAt).ThenBy(x => x.Key).Select(x => x.Key).Take(32).ToArrayAsync(ct);
+        foreach (var key in keys)
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            var community = await CommunityMutationLock.AcquireAsync(db, key, ct);
+            now = clock.GetUtcNow();
+            if (community.NextWeeklyDigestAt is not { } due || due > now || community.DeletedAt != null || !community.IsActive) continue;
+            community.NextWeeklyDigestAt = await QueueWeeklyIfDueAsync(community, now, ct);
+            Track(community);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+    }
+
+    private async Task<DateTimeOffset> QueueWeeklyIfDueAsync(OyinQCommunity community, DateTimeOffset now, CancellationToken ct)
+    {
+        // After downtime only the current local week's weekend can still be relevant.
+        var schedule = WeeklyRecruitmentSchedule.For(now, community.TimeZoneId, community.WeeklyDigestDay, community.WeeklyDigestMinute);
+        if (schedule.Due > now) return schedule.Due;
+        var weekend = schedule.Weekend;
+        if (now >= weekend.End || !await IsActiveAsync(community, ct)
+            || await db.RecruitmentDigests.AnyAsync(x => x.CommunityKey == community.Key && x.WeekendStart == weekend.Saturday, ct))
+            return schedule.NextWeek;
+        if (AvailableAt(community) is { } available && available > now)
+            return available < weekend.End ? available : schedule.NextWeek;
+        if (await ActiveManualRequests(db, community.Key).AnyAsync(ct)) return now.AddMinutes(1);
+        var candidates = await GatheringRecruitment.LoadCandidatesAsync(db, community.Key, now, false, ct, weekend);
+        if (GatheringRecruitment.Rank(candidates, now, weekend: weekend).Count > 0)
+            ReserveDigest(community, now, weekend: weekend.Saturday);
+        return schedule.NextWeek;
+    }
+
+    private void ReserveDigest(OyinQCommunity community, DateTimeOffset now, bool includeAllUpcoming = false, DateOnly? weekend = null)
+    {
+        community.LastRecruitmentDigestAt = now;
+        db.RecruitmentDigests.Add(new() { CommunityKey = community.Key, RequestedAt = now, IncludeAllUpcoming = includeAllUpcoming, WeekendStart = weekend });
     }
 
     internal static IQueryable<RecruitmentDigest> ActiveManualRequests(AppDbContext db, string key) =>

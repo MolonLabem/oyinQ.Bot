@@ -133,7 +133,7 @@ docker build -t oyinq-bot .
 | [docs/camp-participants.md](docs/camp-participants.md) | Таблица участников кэмпа, Excel/CSV и отправка администратору в личный чат |
 | [docs/database-rollout.md](docs/database-rollout.md) | Безопасная репетиция миграций и выпуск схемы PostgreSQL |
 | [docs/botfather-setup.md](docs/botfather-setup.md) | Ручные настройки профиля бота и Main Mini App |
-| [docs/planning-notifications-plays.md](docs/planning-notifications-plays.md) | Жизненный цикл сборов, планирование, доставка уведомлений, подтверждение партий и BG Stats |
+| [docs/planning-notifications-plays.md](docs/planning-notifications-plays.md) | Жизненный цикл сборов, планирование, доставка уведомлений, история партий и экспорт в BG Stats |
 | [docs/wishlist-recruitment.md](docs/wishlist-recruitment.md) | Хотелки и групповые напоминания о наборе игроков |
 | [docs/club-collection-revisions.md](docs/club-collection-revisions.md) | Общие коллекции, версии, атомарное обновление BGG |
 | [docs/cleanup-audit.md](docs/cleanup-audit.md) | Аудит точек входа, сохранённая совместимость и результаты cleanup |

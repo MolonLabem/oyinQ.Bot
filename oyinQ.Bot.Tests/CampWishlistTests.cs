@@ -13,6 +13,36 @@ namespace oyinQ.Bot.Tests;
 public sealed class CampWishlistTests
 {
     [Fact]
+    public async Task DemandSortingAndThresholdApplyBeforeTheFirstPage()
+    {
+        await using var f = new PlanningFixture();
+        var seed = await CampWishSeed.Create(f.Db, f.Clock);
+        for (var id = 100; id <= 122; id++)
+            f.Db.GameWishes.Add(CampWishSeed.Wish(seed.Camp, seed.A, id, $"Игра {id}", $"Game {id}"));
+        f.Db.GameWishes.Add(CampWishSeed.Wish(seed.Camp, seed.B, 122, "Игра 122", "Game 122"));
+        await f.Db.SaveChangesAsync();
+        var service = seed.Service(f.Db, f.Clock);
+        var query = new CampWishQuery(Mode: "mine", Search: "Game", Sort: "most");
+        var popular = await service.ListAsync("camp-wishes", seed.A.Id, query, default);
+        Assert.True(popular.HasMore);
+        Assert.Equal(122L, popular.Items[0].Game.BggId);
+        var least = await service.ListAsync("camp-wishes", seed.A.Id, query with { Sort = "least", Page = 2 }, default);
+        Assert.Equal(122L, least.Items[^1].Game.BggId);
+        var filtered = await service.ListAsync("camp-wishes", seed.A.Id, query with { MinInterested = 2 }, default);
+        Assert.Equal(122L, Assert.Single(filtered.Items).Game.BggId);
+        Assert.False(filtered.HasMore);
+        var participant = await service.ProfileAsync("camp-wishes", seed.Owner.Id, seed.A.PublicId, "Game", "wishes", 1,
+            default, query with { MinInterested = 2 });
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(participant);
+        Assert.Equal(1, json.GetProperty("Total").GetInt32());
+        Assert.Equal(122L, json.GetProperty("Items")[0].GetProperty("Game").GetProperty("BggId").GetInt64());
+        await service.ActAsync("camp-wishes", seed.A.Id, 0, "privacy", null, null, null, false, default);
+        var hidden = await service.ProfileAsync("camp-wishes", seed.Owner.Id, seed.A.PublicId, "Game", "wishes", 1,
+            default, query with { MinInterested = 2 });
+        Assert.Empty(System.Text.Json.JsonSerializer.SerializeToElement(hidden).GetProperty("Items").EnumerateArray());
+    }
+
+    [Fact]
     public async Task AttendanceModeFollowsRegistrationWhileExplicitDatesSurviveStatusChanges()
     {
         await using var f = new PlanningFixture(); var s = await CampWishSeed.Create(f.Db, f.Clock);

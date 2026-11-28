@@ -34,6 +34,6 @@ it("retries failed reads and shows a usable empty state", async () => {
   await act(async () => root.render(<PlayedHistoryDisclosure open={open} />)); await toggle(true);
   expect(host.textContent).toContain("Не удалось загрузить");
   vi.mocked(api).mockResolvedValue({ items: [], hasNext: false });
-  await click("Повторить"); expect(host.textContent).toContain("Подтверждённых партий пока нет");
+  await click("Повторить"); expect(host.textContent).toContain("Сыгранных партий пока нет");
   expect(host.querySelector("nav")).toBeNull();
 });

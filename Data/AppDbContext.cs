@@ -93,7 +93,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         {
             b.HasKey(x => new { x.ProposalId, x.ParticipantId, x.Slot });
             b.HasOne<WishTimeProposal>().WithMany(x => x.Votes).HasForeignKey(x => x.ProposalId);
-            b.HasOne<Participant>().WithMany().HasForeignKey(x => x.ParticipantId);
+            b.HasOne(x => x.Participant).WithMany().HasForeignKey(x => x.ParticipantId);
         });
         modelBuilder.Entity<WishTimeCallback>(b =>
         {
@@ -117,11 +117,17 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             b.HasIndex(x => new { x.State, x.RequestedAt });
             b.HasIndex(x => x.CommunityKey).IsUnique().HasFilter("\"State\" IN (0, 1, 2) AND (\"GatheringId\" IS NULL OR \"ExplicitAnnouncement\")");
             b.HasIndex(x => x.GatheringId).IsUnique().HasFilter("\"GatheringId\" IS NOT NULL AND NOT \"ExplicitAnnouncement\"");
+            b.HasIndex(x => new { x.CommunityKey, x.WeekendStart }).IsUnique().HasFilter("\"WeekendStart\" IS NOT NULL");
             b.HasOne(x => x.Gathering).WithMany().HasForeignKey(x => x.GatheringId).OnDelete(DeleteBehavior.Cascade);
             b.Property(x => x.Error).HasMaxLength(250);
             b.HasOne(x => x.Community).WithMany().HasForeignKey(x => x.CommunityKey).OnDelete(DeleteBehavior.Restrict);
         });
         modelBuilder.Entity<OyinQCommunity>().Property(x => x.RecruitmentCooldownHours).HasDefaultValue(4);
+        modelBuilder.Entity<OyinQCommunity>().Property(x => x.WeeklyDigestDay).HasDefaultValue(DayOfWeek.Friday);
+        modelBuilder.Entity<OyinQCommunity>().Property(x => x.WeeklyDigestMinute).HasDefaultValue(18 * 60);
+        modelBuilder.Entity<OyinQCommunity>().HasIndex(x => x.NextWeeklyDigestAt).HasFilter("\"NextWeeklyDigestAt\" IS NOT NULL");
+        modelBuilder.Entity<OyinQCommunity>().ToTable(t => t.HasCheckConstraint("CK_Community_WeeklyDigestSchedule",
+            "\"WeeklyDigestDay\" BETWEEN 0 AND 6 AND \"WeeklyDigestMinute\" BETWEEN 0 AND 1439"));
         modelBuilder.Entity<OyinQCommunity>().Property(x => x.AutoRecruitmentLeadHours).HasDefaultValue(12);
         modelBuilder.Entity<OyinQCommunity>().Property(x => x.AutoRecruitmentEnabled).HasDefaultValue(true);
         modelBuilder.Entity<OyinQCommunity>().ToTable(t => t.HasCheckConstraint("CK_Community_AutoRecruitmentLead", "\"AutoRecruitmentLeadHours\" BETWEEN 1 AND 168"));
@@ -169,7 +175,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             b.Property(x => x.HigherScoreWins).HasDefaultValue(true);
             // Retained only as a legacy audit column; new links have authors and their own rows.
             b.Property<string>("ExternalUrl").HasMaxLength(2048);
-            b.HasOne(x => x.Gathering).WithOne().HasForeignKey<GatheringPlayRecord>(x => x.GatheringId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne(x => x.Gathering).WithOne(x => x.PlayRecord).HasForeignKey<GatheringPlayRecord>(x => x.GatheringId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne(x => x.RecordedByParticipant).WithMany().HasForeignKey(x => x.RecordedByParticipantId).OnDelete(DeleteBehavior.Restrict);
             b.HasMany(x => x.Players).WithOne(x => x.PlayRecord).HasForeignKey(x => x.PlayRecordId).OnDelete(DeleteBehavior.Cascade);
             b.ToTable(t => t.HasCheckConstraint("CK_PlayRecord_Outcome", "(\"WasPlayed\" AND \"EndedAtUtc\" IS NOT NULL) OR (NOT \"WasPlayed\" AND \"EndedAtUtc\" IS NULL)"));

@@ -14,7 +14,8 @@ public sealed record CreateGatheringCommand(string CommunityKey, string GameSour
     IReadOnlyCollection<long> SelectedExpansionIds, DateTimeOffset StartsAt, int MinimumPlayers,
     int DesiredPlayers, int MaximumPlayers, string? Description, bool CanTeachRules, bool ConfirmScheduleConflict = false, bool AddToCollection = false, bool BringToCamp = false,
     IReadOnlyCollection<long>? AddExpansionToCollectionIds = null, IReadOnlyCollection<long>? BringExpansionIds = null, Guid? OperationId = null, Guid? CopyFromPublicId = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? ProposalId = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? ProposalId = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyCollection<Guid>? PreferredVoterIds = null);
 
 public sealed record UpdateGatheringCommand(DateTimeOffset StartsAt, int MinimumPlayers,
     int DesiredPlayers, int MaximumPlayers, string? Description, bool CanTeachRules,
@@ -29,7 +30,8 @@ public sealed class GatheringManagementService(
     GatheringGameSelectionService gameSelection,
     CampParticipationPolicy participationPolicy,
     GatheringNotificationService notifications,
-    TimeProvider timeProvider, GatheringScheduleConflictService? conflicts = null)
+    TimeProvider timeProvider, GatheringScheduleConflictService? conflicts = null, ICommunityMembershipVerifier? membership = null,
+    WishTimePublicationSignal? proposalPublication = null)
 {
     public async Task<GameGathering> CreateAsync(BotCommunity community, TelegramMiniAppIdentity identity,
         CreateGatheringCommand command, CancellationToken cancellationToken)
@@ -49,10 +51,15 @@ public sealed class GatheringManagementService(
         if (command.AddToCollection && !external) throw new ArgumentException("Добавление при создании доступно для выбранной игры BGG.");
         if (command.BringToCamp && community.Mode != BotMode.Camp) throw new ArgumentException("Отметка кэмпа доступна только в кэмпе.");
         var selection = external ? await gameSelection.ExternalSelectionAsync(command.BggId, command.SelectedExpansionIds, cancellationToken) : default;
-        var proposalGame = command.ProposalId is { } proposalId
-            ? await WishTimeProposalService.ReadGameAsync(dbContext, community, participant.Id, proposalId, command, cancellationToken) : null;
-        var snapshot = proposalGame is not null
-            ? GatheringGameSnapshot.FromClubGame(proposalGame, command.SelectedExpansionIds, "demand")
+        var poll = command.ProposalId is { } proposalId
+            ? await WishTimeProposalService.RequireHostProposalAsync(dbContext, proposalId, community, participant.Id, command, cancellationToken, tracking: false) : null;
+        if (command.PreferredVoterIds != null && poll?.AutoEnrollVoters != true)
+            throw new ArgumentException("Выбор состава доступен для голосования с автоматической записью.");
+        var checkedChatId = community.TelegramChatId;
+        var voterMembership = poll is { AutoEnrollVoters: true, Cancelled: false, GatheringId: null }
+            ? await WishTimeRoster.CheckMembershipAsync(dbContext, poll, command.StartsAt, checkedChatId, membership, cancellationToken) : [];
+        var snapshot = poll is not null
+            ? GatheringGameSnapshot.FromClubGame(ClubCollectionSerializer.Deserialize(poll.SnapshotJson).Games.Single(), command.SelectedExpansionIds, "demand")
             : command.CopyFromPublicId is { } copyId
             ? await CopySnapshotAsync(copyId, community.Key, participant.Id, command.BggId, command.SelectedExpansionIds, cancellationToken)
             : command.GameSource == "demand"
@@ -92,6 +99,11 @@ public sealed class GatheringManagementService(
             command.Description, command.CanTeachRules, now);
         if (proposal != null)
         {
+            if (proposal.AutoEnrollVoters)
+            {
+                if (community.TelegramChatId != checkedChatId) throw new WishTimeRosterChangedException();
+                await WishTimeRoster.EnrollAsync(dbContext, proposal, gathering, command.PreferredVoterIds, voterMembership, cancellationToken);
+            }
             proposal.GatheringId = gathering.PublicId;
             WishTimePublication.Request(proposal);
         }
@@ -114,6 +126,7 @@ public sealed class GatheringManagementService(
         await notifications.NotifyWishlistAsync(gathering, cancellationToken, proposal);
         await notifications.NotifyFullAsync(gathering.PublicId, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        if (proposal != null) proposalPublication?.Notify(proposal);
         return gathering;
     }
 

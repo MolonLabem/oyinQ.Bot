@@ -32,7 +32,9 @@ public sealed class GatheringNotificationService(AppDbContext dbContext, Notific
             var voters = dbContext.WishTimeVotes.Where(x => x.ProposalId == proposal.Id && x.Slot == slot)
                 .Select(x => x.ParticipantId);
             var recipientsForTime = await dbContext.Participants.Where(x => x.DeletedAt == null
-                && x.Id != g.OrganizerParticipantId && voters.Contains(x.Id)).Select(x => x.TelegramUserId).ToArrayAsync(ct);
+                && x.Id != g.OrganizerParticipantId && voters.Contains(x.Id)
+                && (!proposal.AutoEnrollVoters || dbContext.GameGatheringParticipants.Any(p => p.GameGatheringId == g.Id && p.ParticipantId == x.Id)))
+                .Select(x => x.TelegramUserId).ToArrayAsync(ct);
             foreach (var voter in recipientsForTime)
                 await notifications.EnqueueAsync(new(voter, NotificationKind.WishTimeGathering, g.PublicId.ToString("N"),
                     "На выбранное вами время создан сбор.", g.CommunityKey, g.PublicId,

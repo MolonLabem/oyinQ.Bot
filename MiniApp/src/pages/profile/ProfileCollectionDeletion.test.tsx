@@ -52,6 +52,17 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); });
 
+it.each(["compact", "grid"])("keeps confirmed removal available for the last game in %s view", async view => {
+  localStorage.setItem("oyinq-game-browse-view", view); items = [base]; await mount();
+  expect(host.querySelector(".collection-delete")).toBeNull();
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Открыть игру: Немезида"]')!.click());
+  vi.mocked(telegram.confirm).mockResolvedValueOnce(false);
+  await click("Удалить из коллекции"); expect(deletes()).toHaveLength(0);
+  await click("Удалить из коллекции");
+  expect(deletes().map(call => call[0])).toEqual(["/profile/collection/BaseGame/42"]);
+  expect(host.textContent).toContain("В коллекции пока нет игр");
+});
+
 it("deletes directly only after confirmation, even without a community or BGG", async () => {
   await mount();
   expect(host.querySelector(".collection-menu")).toBeNull(); expect(deletes()).toHaveLength(0);
@@ -101,7 +112,10 @@ it("uses the Camp filter for selection and retains the server restriction on act
     return previous(path, init);
   });
   await mount({ key: "camp", name: "Кэмп", mode: "Camp", timeZoneId: "UTC" });
-  await click("Выбрать"); await click("Выбрать всё"); await click("Точно привезу");
+  await click("Выбрать"); await click("Выбрать всё"); await act(async () => {
+    const filter = host.querySelector<HTMLSelectElement>('[aria-label="Статус коробки"]')!;
+    filter.value = "Bringing"; filter.dispatchEvent(new Event("change", { bubbles: true }));
+  });
   expect(host.textContent).toContain("Выбрано: 2");
   // The matching base still shows its independently selectable expansion.
   await click("Снять выбор"); await act(async () => checks()[0].click()); await click("Удалить (1)");
@@ -175,6 +189,9 @@ async function nextPage() { await act(async () => host.querySelector<HTMLButtonE
 it("defaults to ten games, retains selection across pages, and remembers a changed page size", async () => {
   largeCollection(); await mount();
   expect(cards()).toHaveLength(10); expect(host.textContent).toContain("1–10 из 23");
+  const view = host.querySelector<HTMLSelectElement>('[aria-label="Вид списка игр"]')!;
+  await act(async () => { view.value = "compact"; view.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(host.querySelector(".collection-group .game-card-compact")).not.toBeNull();
   await click("Выбрать"); await act(async () => checks()[0].click()); await nextPage();
   expect(host.textContent).toContain("Страница 2 из 3"); expect(checks().some(x => x.checked)).toBe(false);
   await act(async () => checks()[0].click()); expect(host.textContent).toContain("Выбрано: 2");
@@ -182,12 +199,13 @@ it("defaults to ten games, retains selection across pages, and remembers a chang
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Предыдущая страница"]')!.click());
   expect(checks()[0].checked).toBe(true);
   await nextPage();
-  await act(async () => host.querySelector<HTMLInputElement>('.collection-page-size input[value="20"]')!.click());
+  const size = () => host.querySelector<HTMLSelectElement>('[aria-label="Игр на странице"]')!;
+  await act(async () => { size().value = "20"; size().dispatchEvent(new Event("change", { bubbles: true })); });
   expect(cards()).toHaveLength(20); expect(host.textContent).toContain("Выбрано: 23");
   expect(host.textContent).toContain("Страница 1 из 2");
   await act(async () => root.render(null)); await mount();
   expect(cards()).toHaveLength(20); expect(deletes()).toHaveLength(0);
-  expect(host.querySelector<HTMLInputElement>('.collection-page-size input[value="20"]')!.checked).toBe(true);
+  expect(size().value).toBe("20");
 });
 
 it("searches the entire collection and returns to page one when the query changes", async () => {

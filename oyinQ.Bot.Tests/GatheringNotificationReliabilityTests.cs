@@ -22,7 +22,7 @@ public sealed class GatheringNotificationReliabilityTests
 
     [Theory]
     [InlineData(NotificationKind.WishTimeThreshold, "Создать сбор")]
-    [InlineData(NotificationKind.WishTimeGathering, "Перейти к записи")]
+    [InlineData(NotificationKind.WishTimeGathering, "Открыть сбор")]
     public async Task WishTimeMessagesOpenTheSelectedSlotOrCreatedGathering(NotificationKind kind, string label)
     {
         using var telegram = new RecordingTelegramHandler(reject: false);

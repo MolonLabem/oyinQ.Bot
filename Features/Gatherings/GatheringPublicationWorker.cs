@@ -4,23 +4,41 @@ using oyinQ.Bot.Data.Entities;
 
 namespace oyinQ.Bot.Features.Gatherings;
 
-public sealed class GatheringPublicationWorker(IServiceScopeFactory scopes, TimeProvider time, ILogger<GatheringPublicationWorker> logger) : BackgroundService
+public sealed class WishTimePublicationSignal : IDisposable
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    private readonly SemaphoreSlim signal = new(0, 1);
+
+    internal void Notify(WishTimeProposal row)
+    {
+        if (row.PublicationStatus != GatheringPublicationStatus.Pending) return;
+        lock (signal)
+            if (signal.CurrentCount == 0) signal.Release();
+    }
+
+    internal Task<bool> WaitAsync(CancellationToken ct) => signal.WaitAsync(TimeSpan.FromSeconds(15), ct);
+    public void Dispose() => signal.Dispose();
+}
+
+public sealed class GatheringPublicationWorker(IServiceScopeFactory scopes, TimeProvider time, ILogger<GatheringPublicationWorker> logger,
+    WishTimePublicationSignal signal) : BackgroundService
+{
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        Task.WhenAll(RunGatheringsAsync(stoppingToken), RunProposalsAsync(stoppingToken));
+
+    private async Task RunGatheringsAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15), time);
         do
         {
-            try { await RunIterationAsync(stoppingToken); }
+            try { await PublishGatheringsAsync(stoppingToken); }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
             catch (Exception e) { logger.LogError(e, "Gathering publication recovery failed"); }
         } while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
-    internal async Task RunIterationAsync(CancellationToken ct)
+    private async Task PublishGatheringsAsync(CancellationToken ct)
     {
         Guid[] ids;
-        List<(string Key, Guid Id)> proposals;
         await using (var scope = scopes.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>(); var now = time.GetUtcNow();
@@ -28,13 +46,6 @@ public sealed class GatheringPublicationWorker(IServiceScopeFactory scopes, Time
                 || (x.PublicationStatus == GatheringPublicationStatus.Preparing || x.PublicationStatus == GatheringPublicationStatus.Delivering)
                     && (x.PublicationLeaseExpiresAt == null || x.PublicationLeaseExpiresAt <= now))
                 .OrderBy(x => x.LastPublicationAttemptAt).ThenBy(x => x.Id).Select(x => x.PublicId).Take(100).ToArrayAsync(ct);
-            var due = await db.WishTimeProposals.AsNoTracking()
-                .Where(x => x.PublicationStatus == GatheringPublicationStatus.Pending
-                    || x.PublicationStatus == GatheringPublicationStatus.Published && x.NextSlotExpiryAt <= now
-                    || (x.PublicationStatus == GatheringPublicationStatus.Preparing || x.PublicationStatus == GatheringPublicationStatus.Delivering)
-                        && (x.PublicationLeaseExpiresAt == null || x.PublicationLeaseExpiresAt <= now))
-                .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).Select(x => new { x.CommunityKey, x.Id }).Take(100).ToListAsync(ct);
-            proposals = due.Select(x => (x.CommunityKey, x.Id)).ToList();
         }
         foreach (var id in ids)
         {
@@ -45,6 +56,34 @@ public sealed class GatheringPublicationWorker(IServiceScopeFactory scopes, Time
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception e) { logger.LogWarning(e, "Gathering {GatheringPublicId} publication recovery failed", id); }
+        }
+    }
+
+    private async Task RunProposalsAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try { await PublishProposalsAsync(ct); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+            catch (Exception e) { logger.LogError(e, "Proposal publication recovery failed"); }
+            await signal.WaitAsync(ct);
+        }
+    }
+
+    private async Task PublishProposalsAsync(CancellationToken ct)
+    {
+        List<(string Key, Guid Id)> proposals;
+        await using (var scope = scopes.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var now = time.GetUtcNow();
+            var due = await db.WishTimeProposals.AsNoTracking()
+                .Where(x => x.PublicationStatus == GatheringPublicationStatus.Pending
+                    || x.PublicationStatus == GatheringPublicationStatus.Published && x.NextSlotExpiryAt <= now
+                    || (x.PublicationStatus == GatheringPublicationStatus.Preparing || x.PublicationStatus == GatheringPublicationStatus.Delivering)
+                        && (x.PublicationLeaseExpiresAt == null || x.PublicationLeaseExpiresAt <= now))
+                .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).Select(x => new { x.CommunityKey, x.Id }).Take(100).ToListAsync(ct);
+            proposals = due.Select(x => (x.CommunityKey, x.Id)).ToList();
         }
         foreach (var (key, id) in proposals)
         {

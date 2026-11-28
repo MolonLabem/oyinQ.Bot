@@ -23,12 +23,32 @@ public sealed class GatheringPlayService(AppDbContext db, TimeProvider clock)
                 ParticipantPresentation.GetDisplayName(x), GatheringParticipantNames.GetOverride(g, x), x.DeletedAt is null))
             .Concat(g.Guests.Select(x => new PlayPlayerChoice(x.PublicId, x.DisplayName, null, CanRename: false))).ToArray();
 
-    public static IReadOnlyList<Guid> SuggestedPlayerIds(GameGathering gathering)
+    public static IReadOnlyList<PlayPlayerChoice> SuggestedPlayers(GameGathering gathering)
     {
         var excluded = gathering.Participants.Where(x => x.AttendanceOutcome is AttendanceOutcome.NoShow or AttendanceOutcome.CancelledInAdvance)
             .Select(x => x.ParticipantId).ToHashSet();
-        return PlayerChoices(gathering).Where(x => x.ParticipantId is null || !excluded.Contains(x.ParticipantId.Value)).Select(x => x.Id).ToArray();
+        return PlayerChoices(gathering).Where(x => x.ParticipantId is null || !excluded.Contains(x.ParticipantId.Value)).ToArray();
     }
+
+    public static Guid[] SuggestedPlayerIds(GameGathering gathering) => SuggestedPlayers(gathering).Select(x => x.Id).ToArray();
+
+    public static bool CanExport(GameGathering g, PortablePlay? play, Participant participant) =>
+        play is not null && (g.OrganizerParticipantId == participant.Id || play.Players.Any(x => x.Id == participant.PublicId));
+
+    public static IQueryable<GameGathering> Played(IQueryable<GameGathering> gatherings, DateTimeOffset now) =>
+        gatherings.Where(g => g.Status == GatheringStatus.Completed && g.StartsAtUtc <= now && g.ConfirmedWasPlayed != false
+            && (g.PlayRecord == null || g.PlayRecord.WasPlayed));
+
+    public IQueryable<GameGathering> PlayedHistory(long participantId, string[] authorizedKeys) =>
+        Played(Gatherings.AsNoTrackingWithIdentityResolution().Include(x => x.PlayRecord!).ThenInclude(x => x.Players)
+            .AsSplitQuery(), clock.GetUtcNow())
+            .Where(g => authorizedKeys.Contains(g.CommunityKey) && (g.PlayRecord != null
+                    ? g.PlayRecord.Players.Any(p => p.ParticipantId == participantId)
+                    : g.OrganizerParticipantId == participantId || g.Participants.Any(p => p.ParticipantId == participantId
+                        && p.Status == GatheringParticipationStatus.Confirmed && p.AttendanceOutcome != AttendanceOutcome.NoShow
+                        && p.AttendanceOutcome != AttendanceOutcome.CancelledInAdvance)))
+            .OrderByDescending(g => g.PlayRecord != null ? g.PlayRecord.EndedAtUtc ?? g.StartsAtUtc : g.StartsAtUtc)
+            .ThenByDescending(g => g.Id);
 
     public static void RequireAccess(GameGathering g, long participantId, bool canAdminister = false)
     {
@@ -94,7 +114,7 @@ public sealed class GatheringPlayService(AppDbContext db, TimeProvider clock)
         }
         if (record is null)
         {
-            record = new() { GatheringId = g.Id, RecordedByParticipantId = participantId, RecordedAt = now };
+            record = new() { PublicId = g.PublicId, GatheringId = g.Id, RecordedByParticipantId = participantId, RecordedAt = now };
             db.GatheringPlayRecords.Add(record);
         }
         db.GatheringPlayPlayers.RemoveRange(record.Players);

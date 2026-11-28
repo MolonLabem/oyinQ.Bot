@@ -12,10 +12,11 @@ public sealed record RecruitmentDigestMessage(string Text, InlineKeyboardMarkup 
 public static class RecruitmentDigestFormatter
 {
     public static RecruitmentDigestMessage Build(IEnumerable<GameGathering> gatherings, string communityKey,
-        string timeZoneId, DateTimeOffset now, string username, bool includeAllUpcoming = false)
+        string timeZoneId, DateTimeOffset now, string username, bool includeAllUpcoming = false, RecruitmentWeekend? weekend = null)
     {
-        var ranked = GatheringRecruitment.Rank(gatherings, now, includeAllUpcoming);
-        var text = new StringBuilder("<b>Сборы со свободными местами</b>\nВыберите игру, чтобы записаться.\n");
+        var ranked = GatheringRecruitment.Rank(gatherings, now, includeAllUpcoming, weekend);
+        var title = weekend is { } dates ? $"Сборы на выходные · {dates.Saturday:dd'/'MM}–{dates.Saturday.AddDays(1):dd'/'MM'/'yyyy}" : "Сборы со свободными местами";
+        var text = new StringBuilder($"<b>{title}</b>\nВыберите игру, чтобы записаться.\n");
         var today = CommunityTime.LocalDate(now, timeZoneId);
         var zone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
         var buttons = new List<InlineKeyboardButton[]>();

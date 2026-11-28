@@ -6,8 +6,8 @@ import { GamePicker } from "./GamePicker";
 import { Card, Empty, ErrorState, Loading } from "./Ui";
 import { ComplexityBadge } from "./ComplexityBadge";
 import { GameCard } from "./GameCard";
-import { GameBrowseSearch, useGameView } from "./GameBrowseView";
-import { matchesWishTitle, normalizeGameSearch } from "./gameSearch";
+import { BrowseFilterButton, GameBrowseSearch, useGameView } from "./GameBrowseView";
+import { findClubWishes, useClubWishFilters } from "../pages/games/WishBrowseFilters";
 import { GameDetail } from "../pages/games/GameDetail";
 import { WishButton } from "./WishButton";
 import { wishlistCopy } from "../app/productCopy";
@@ -22,20 +22,19 @@ export function WishlistPanel({ community, bggAvailable, create, open }: WishPla
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState<boolean>();
   const view = useGameView();
-  const normalized = normalizeGameSearch(query);
-  const matches = state.data?.items.filter(game => matchesWishTitle(game, normalized)) ?? [];
+  const filters = useClubWishFilters();
+  const matches = findClubWishes((state.data?.items ?? []).map(game => ({ game, interestedParticipants: game.interestedParticipants, scheduledGatherings: game.scheduledGatherings })), query, filters.options);
   return <><div hidden={detail !== undefined}><BackButtonScope active={detail === undefined}><section className="wishlist-panel" aria-label={wishlistCopy.title}>
-    <div className="wish-browse-tools"><GameBrowseSearch wishes view={view} value={query} onChange={setQuery} />
-      <button type="button" className="wish-add" aria-label={wishlistCopy.add} title={wishlistCopy.add} aria-expanded={adding === true} onClick={() => setAdding(!adding)}>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-      </button>
-    </div>
+    <div className="browse-toolbar"><GameBrowseSearch wishes view={view} value={query} onChange={setQuery} /><BrowseFilterButton active={filters.active} expanded={filters.open} open={filters.show} /></div>
+    <div className="wish-list-meta"><span role="status">{filters.summary || `Игры: ${matches.length}`}</span>
+      <button type="button" className="wish-add" aria-label={wishlistCopy.add} aria-expanded={adding === true} onClick={() => setAdding(!adding)}>Добавить</button>
+    </div>{filters.dialog}
     {adding !== undefined && <div hidden={!adding}><AddClubWish community={community} bggAvailable={bggAvailable} changed={state.reload} /></div>}
     {planning.proposals.error && <ErrorState message={planning.proposals.error} retry={planning.proposals.reload} />}
     {state.loading ? <Loading /> : state.error ? <ErrorState message={state.error} retry={state.reload} /> : !state.data?.items.length
       ? <Empty>{wishlistCopy.empty}</Empty>
-      : !matches.length ? <Empty>По вашему запросу ничего не найдено.</Empty>
-      : <div className="stack" data-game-view={view}>{matches.map(game => <Card className="wish-card" key={game.bggId}><GameCard view={view} embedded game={game} context="wishlist" open={() => setDetail(game.bggId)} />
+      : !matches.length ? <Empty>{query.trim() ? "По вашему запросу ничего не найдено." : "Нет игр с такими фильтрами."}</Empty>
+      : <div className="stack" data-game-view={view}>{matches.map(({ game }) => <Card className="wish-card" key={game.bggId}><GameCard view={view} embedded game={game} context="wishlist" secondary={game.interestedParticipants != null ? <span>Хотят сыграть: {game.interestedParticipants}</span> : undefined} open={() => setDetail(game.bggId)} />
         <ClubWishActions view={view} gameName={game.name} polls={planning.byGame.get(game.bggId)}>
         <ClubWishPlanning game={game} communityKey={community.key} timeZone={community.timeZoneId} planning={planning}
           canPropose={game.canWish !== false} create={create} open={open} />

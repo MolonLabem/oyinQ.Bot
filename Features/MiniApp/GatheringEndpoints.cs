@@ -16,7 +16,8 @@ namespace oyinQ.Bot.Features.MiniApp;
 internal sealed record CreateGatheringRequest(string CommunityKey, string GameSource, long BggId,
     IReadOnlyCollection<long>? SelectedExpansionIds, string StartsAtLocal,
     int MinimumPlayers, int DesiredPlayers, int MaximumPlayers, string? Description, bool CanTeachRules, bool ConfirmScheduleConflict = false, bool AddToCollection = false, bool BringToCamp = false,
-    IReadOnlyCollection<long>? AddExpansionToCollectionIds = null, IReadOnlyCollection<long>? BringExpansionIds = null, Guid? OperationId = null, Guid? CopyFromPublicId = null, Guid? ProposalId = null);
+    IReadOnlyCollection<long>? AddExpansionToCollectionIds = null, IReadOnlyCollection<long>? BringExpansionIds = null, Guid? OperationId = null, Guid? CopyFromPublicId = null, Guid? ProposalId = null,
+    IReadOnlyCollection<Guid>? PreferredVoterIds = null);
 internal sealed record UpdateGatheringRequest(string CommunityKey, string StartsAtLocal,
     int MinimumPlayers, int DesiredPlayers, int MaximumPlayers, string? Description,
     bool CanTeachRules, IReadOnlyCollection<long>? SelectedExpansionIds, bool ConfirmScheduleConflict = false,
@@ -241,7 +242,7 @@ internal static class GatheringEndpoints
                 new(body.CommunityKey, body.GameSource, body.BggId, body.SelectedExpansionIds ?? [], startsAt,
                     body.MinimumPlayers, body.DesiredPlayers, body.MaximumPlayers,
                     body.Description, body.CanTeachRules, body.ConfirmScheduleConflict, body.AddToCollection, body.BringToCamp,
-                    body.AddExpansionToCollectionIds, body.BringExpansionIds, body.OperationId, body.CopyFromPublicId, body.ProposalId), cancellationToken);
+                    body.AddExpansionToCollectionIds, body.BringExpansionIds, body.OperationId, body.CopyFromPublicId, body.ProposalId, body.PreferredVoterIds), cancellationToken);
             var published = await publication.PublishAsync(gathering.PublicId, cancellationToken);
             return Results.Created($"/api/miniapp/gatherings/{gathering.PublicId}",
                 new { gathering.PublicId, AnnouncementPublished = published });

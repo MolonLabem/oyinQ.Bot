@@ -29,7 +29,7 @@ internal static class PlayEndpoints
     private static async Task<IResult> GetAsync(HttpRequest request, Guid id, string community,
         TelegramMiniAppAuthenticator auth, CommunityContextResolver resolver,
         IAdminAuthorizationService authorization, AppDbContext db, GatheringPlayService service,
-        CancellationToken ct)
+        TimeProvider clock, CancellationToken ct)
     {
         var identity = MiniAppEndpointSupport.Authenticate(request, auth);
         if (identity is null) return Results.Unauthorized();
@@ -37,17 +37,20 @@ internal static class PlayEndpoints
         var canAdminister = await authorization.CanAdministerCommunityAsync(identity.TelegramUserId, community, ct);
         if (access is null && !canAdminister) return Results.Forbid();
         var p = await db.Participants.SingleAsync(x => x.TelegramUserId == identity.TelegramUserId, ct);
-        var g = await service.Gatherings.SingleOrDefaultAsync(x => x.PublicId == id && x.CommunityKey == community, ct);
+        var g = await service.Gatherings.Include(x => x.PlayRecord!).ThenInclude(x => x.Players)
+            .SingleOrDefaultAsync(x => x.PublicId == id && x.CommunityKey == community, ct);
         if (g is null) return Results.NotFound();
         try
         {
             GatheringPlayService.RequireAccess(g, p.Id, canAdminister);
-            var record = await db.GatheringPlayRecords.AsNoTracking().Include(x => x.Players).SingleOrDefaultAsync(x => x.GatheringId == g.Id, ct);
-            if (record is not null) record.Gathering = g;
+            var record = g.PlayRecord;
+            var play = PlayExport.ForGathering(g, clock.GetUtcNow());
             var canShare = record is not null && ExternalPlayReferenceService.CanShare(record, p.Id);
             return Results.Ok(new
             {
-                Revision = g.OutcomeRevision, WasPlayed = g.ConfirmedWasPlayed, record?.EndedAtUtc, record?.DurationMinutes,
+                Revision = g.OutcomeRevision, WasPlayed = play is not null, HasRecordedResults = record is not null,
+                CanExport = GatheringPlayService.CanExport(g, play, p),
+                EndedAtUtc = record?.EndedAtUtc ?? (play?.DurationMinutes is null ? null : play.EndedAtUtc), play?.DurationMinutes,
                 Location = string.IsNullOrWhiteSpace(record?.Location) ? g.Community.Name : record.Location,
                 CanEdit = g.OrganizerParticipantId == p.Id || canAdminister,
                 CanShare = canShare,
@@ -104,21 +107,20 @@ internal static class PlayEndpoints
     }
 
     private static async Task<IResult> ExportAsync(HttpRequest request, Guid id, string community,
-        TelegramMiniAppAuthenticator auth, CommunityContextResolver resolver, AppDbContext db, GatheringPlayService service, CancellationToken ct)
+        TelegramMiniAppAuthenticator auth, CommunityContextResolver resolver, AppDbContext db, GatheringPlayService service, TimeProvider clock, CancellationToken ct)
     {
         var access = await MiniAppEndpointSupport.AuthorizeCommunityAsync(request, community, auth, resolver, ct);
         if (access is null) return Results.Forbid();
         try
         {
             var p = await db.Participants.SingleAsync(x => x.TelegramUserId == access.Identity.TelegramUserId, ct);
-            var g = await service.Gatherings.SingleOrDefaultAsync(x => x.PublicId == id && x.CommunityKey == community, ct)
+            var g = await service.Gatherings.Include(x => x.PlayRecord!).ThenInclude(x => x.Players)
+                .SingleOrDefaultAsync(x => x.PublicId == id && x.CommunityKey == community, ct)
                 ?? throw new KeyNotFoundException("Сбор не найден.");
             GatheringPlayService.RequireAccess(g, p.Id);
-            var record = await db.GatheringPlayRecords.Include(x => x.Players).SingleOrDefaultAsync(x => x.GatheringId == g.Id, ct)
-                ?? throw new KeyNotFoundException("Сначала сохраните запись партии.");
-            record.Gathering = g;
-            if (!ExternalPlayReferenceService.CanShare(record, p.Id)) return Results.Forbid();
-            var portable = PlayExport.From(record);
+            var portable = PlayExport.ForGathering(g, clock.GetUtcNow());
+            if (portable is null) return Results.NotFound();
+            if (!GatheringPlayService.CanExport(g, portable, p)) return Results.Forbid();
             return Results.Ok(new { BgStatsUrl = BgStatsPlayExportAdapter.Build(portable) });
         }
         catch (Exception e) { return MiniAppEndpointSupport.FromException(e); }
@@ -153,22 +155,16 @@ internal static class PlayEndpoints
     }
 
     private static async Task<IResult> HistoryAsync(HttpRequest request, int? page,
-        TelegramMiniAppAuthenticator auth, CommunityContextResolver resolver, AppDbContext db, CancellationToken ct)
+        TelegramMiniAppAuthenticator auth, CommunityContextResolver resolver, AppDbContext db, GatheringPlayService service, TimeProvider clock, CancellationToken ct)
     {
         var identity = MiniAppEndpointSupport.Authenticate(request, auth);
         if (identity is null) return Results.Unauthorized();
         if (page is < 1 or > 100000) return MiniAppEndpointSupport.Problem("validation", "Неверный номер страницы.");
         var keys = (await resolver.ResolveAuthorizedAsync(identity.TelegramUserId, ct)).Select(x => x.Key).ToArray();
-        var values = await db.GatheringPlayRecords.AsNoTracking()
-            .Include(x => x.Gathering).ThenInclude(x => x.Community)
-            .Include(x => x.Gathering).ThenInclude(x => x.OrganizerParticipant)
-            .Include(x => x.Gathering).ThenInclude(x => x.Participants).ThenInclude(x => x.Participant)
-            .Include(x => x.Players).ThenInclude(x => x.Participant)
-            .AsSplitQuery()
-            .Where(x => x.WasPlayed && keys.Contains(x.Gathering.CommunityKey)
-                && x.Players.Any(p => p.Participant!.TelegramUserId == identity.TelegramUserId))
-            .OrderByDescending(x => x.EndedAtUtc).ThenByDescending(x => x.Id).Skip(((page ?? 1) - 1) * 30).Take(31).ToArrayAsync(ct);
-        return Results.Ok(new { Items = values.Take(30).Select(x => new { GatheringId = x.Gathering.PublicId,
-            x.Gathering.CommunityKey, Play = PlayExport.From(x) }), HasNext = values.Length > 30 });
+        var participantId = await db.Participants.Where(x => x.TelegramUserId == identity.TelegramUserId).Select(x => x.Id).SingleAsync(ct);
+        var values = await service.PlayedHistory(participantId, keys).Skip(((page ?? 1) - 1) * 30).Take(31).ToArrayAsync(ct);
+        var now = clock.GetUtcNow();
+        return Results.Ok(new { Items = values.Take(30).Select(g => new { GatheringId = g.PublicId,
+            g.CommunityKey, Community = g.Community.Name, Play = PlayExport.ForGathering(g, now) }), HasNext = values.Length > 30 });
     }
 }

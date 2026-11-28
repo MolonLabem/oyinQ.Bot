@@ -18,7 +18,7 @@ export type GatheringDraft = {
   description: string;
   teach: boolean;
   copySourceId?: string;
-  proposal?: { id: string; availableTimes: string[] };
+  proposal?: { id: string; availableTimes: string[]; autoEnrollVoters?: boolean; preferredVoterIds?: string[] };
 };
 
 const fallback = new Map<string, GatheringDraft | undefined>();
@@ -46,6 +46,8 @@ export function readGatheringDraft(communityKey: string): GatheringDraft | undef
       || value.proposal !== undefined && (!value.proposal || typeof value.proposal.id !== "string"
         || !value.chosen || value.source !== "demand" || !Array.isArray(value.proposal.availableTimes)
         || !value.proposal.availableTimes.every((t: unknown) => typeof t === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(t))
+        || value.proposal.preferredVoterIds !== undefined && (!Array.isArray(value.proposal.preferredVoterIds)
+          || !value.proposal.preferredVoterIds.every((id: unknown) => typeof id === "string"))
         || !value.proposal.availableTimes.includes(value.starts))
       || value.initialExpansionLookup !== undefined && !["complete", "incomplete", "failed"].includes(value.initialExpansionLookup?.status)
       || value.chosen && (!Number.isSafeInteger(value.chosen.bggId) || value.chosen.bggId <= 0

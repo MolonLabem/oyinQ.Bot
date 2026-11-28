@@ -22,7 +22,6 @@ public sealed class NotificationWorker(IServiceScopeFactory scopes, TimeProvider
     {
         await RunStageAsync<GatheringReminderService>((service, token) => service.EnqueueDueAsync(token), ct);
         await RunStageAsync<ProviderAttentionService>((service, token) => service.EnqueueDueAsync(token), ct);
-        await RunStageAsync<PlayConfirmationReminderService>((service, token) => service.EnqueueDueAsync(token), ct);
         await RunStageAsync<NotificationDispatcher>(async (delivery, token) =>
         {
             for (var i = 0; i < 100 && await delivery.ProcessOneAsync(token); i++) { }

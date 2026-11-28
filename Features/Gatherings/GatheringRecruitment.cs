@@ -38,14 +38,21 @@ public static class GatheringRecruitment
         count % 100 is >= 11 and <= 14 ? many : IsOne(count) ? one : count % 10 is >= 2 and <= 4 ? few : many;
 
     // One expression supplies both SQL candidate selection and in-memory eligibility.
-    public static Expression<Func<GameGathering, bool>> CandidatePredicate(DateTimeOffset now, bool includeAllUpcoming = false) =>
-        g => g.StartsAtUtc > now && (includeAllUpcoming || g.StartsAtUtc <= now.AddHours(36))
+    public static Expression<Func<GameGathering, bool>> CandidatePredicate(DateTimeOffset now, bool includeAllUpcoming = false,
+        RecruitmentWeekend? weekend = null)
+    {
+        var start = weekend?.Start;
+        var end = weekend?.End;
+        var unrestrictedHorizon = includeAllUpcoming || weekend.HasValue;
+        return g => g.StartsAtUtc > now && (unrestrictedHorizon || g.StartsAtUtc <= now.AddHours(36))
+            && (start == null || g.StartsAtUtc >= start) && (end == null || g.StartsAtUtc < end)
             && (g.Status == GatheringStatus.Recruiting || g.Status == GatheringStatus.Ready);
+    }
 
     public static Task<GameGathering[]> LoadCandidatesAsync(AppDbContext db, string key, DateTimeOffset now,
-        bool includeAllUpcoming, CancellationToken ct) =>
+        bool includeAllUpcoming, CancellationToken ct, RecruitmentWeekend? weekend = null) =>
         db.GameGatherings.AsNoTracking().Include(x => x.Participants).Include(x => x.Guests)
-            .Where(x => x.CommunityKey == key).Where(CandidatePredicate(now, includeAllUpcoming)).ToArrayAsync(ct);
+            .Where(x => x.CommunityKey == key).Where(CandidatePredicate(now, includeAllUpcoming, weekend)).ToArrayAsync(ct);
 
     public static bool IsRelevant(GameGathering g, DateTimeOffset now, bool includeAllUpcoming = false) =>
         CandidatePredicate(now, includeAllUpcoming).Compile()(g) && Describe(g).FreeSeats > 0;
@@ -53,7 +60,8 @@ public static class GatheringRecruitment
     public static bool CanRequest(GameGathering g, long participantId, DateTimeOffset now) =>
         g.OrganizerParticipantId == participantId && IsRelevant(g, now) && Describe(g).BelowDesired;
 
-    public static IReadOnlyList<GameGathering> Rank(IEnumerable<GameGathering> values, DateTimeOffset now, bool includeAllUpcoming = false) =>
-        values.Where(CandidatePredicate(now, includeAllUpcoming).Compile()).Where(g => Describe(g).FreeSeats > 0).OrderBy(g => Describe(g).Priority)
+    public static IReadOnlyList<GameGathering> Rank(IEnumerable<GameGathering> values, DateTimeOffset now, bool includeAllUpcoming = false,
+        RecruitmentWeekend? weekend = null) =>
+        values.Where(CandidatePredicate(now, includeAllUpcoming, weekend).Compile()).Where(g => Describe(g).FreeSeats > 0).OrderBy(g => Describe(g).Priority)
             .ThenBy(g => g.StartsAtUtc).ThenBy(g => g.Id).ToArray();
 }

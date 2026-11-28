@@ -34,13 +34,12 @@ export function GameCard({ game, context, open, embedded = false, view = "cards"
   const rating = context !== "gathering" && game.bggRating != null && <GameFact kind="rating" label="Рейтинг BGG">{game.bggRating.toLocaleString("ru-RU", { maximumFractionDigits: 1, minimumFractionDigits: 1 })}{view === "cards" && " BGG"}</GameFact>;
   const gameFacts = <GameFacts players={players ?? (game.minPlayers && game.maxPlayers ? <>{game.expansionPlayerRange ? "Базовая игра: " : ""}{game.minPlayers === game.maxPlayers ? game.minPlayers : `${game.minPlayers}–${game.maxPlayers}`}</> : undefined)} playersLabel={context === "gathering" ? "Занято мест" : "Игроки"} duration={formatDuration(game.minPlayTimeMinutes, game.maxPlayTimeMinutes)} />;
   const compactRating = context === "catalog" && rating;
-  if (view !== "cards") return <button type="button" className={`${className} game-card-${view}`} aria-label={`Открыть игру: ${game.name}`} aria-describedby={compactRating ? `${secondaryId} ${factsId}` : factsId} onClick={open}>
+  const content = view !== "cards" ? <>
     <Cover src={game.thumbnailImageUrl ?? game.imageUrl} name={game.name} />
     <span className="browse-game-info"><span className="browse-game-name"><strong className="game-card-title">{game.name}</strong>{compactRating && <span id={secondaryId}>{compactRating}</span>}</span>
       <span className="browse-game-meta" id={factsId}>{secondary ?? gameFacts}{children}</span>
     </span>
-  </button>;
-  const content = <>
+  </> : <>
     <span className="game-card-header">
       <Cover src={game.thumbnailImageUrl ?? game.imageUrl} name={game.name} />
       <span className="game-card-body">
@@ -57,8 +56,9 @@ export function GameCard({ game, context, open, embedded = false, view = "cards"
       {children}
     </span>
   </>;
-  return selection ? <label className={`${className} game-card-selectable`}>
+  const layoutClass = view === "cards" ? className : `${className} game-card-${view}`;
+  return selection ? <label className={`${layoutClass} game-card-selectable`}>
     <span className="collection-select"><input type="checkbox" aria-label={`Выбрать «${game.name}»`} checked={selection.checked} disabled={selection.disabled} onChange={selection.toggle} /></span>
     {content}
-  </label> : <button type="button" className={className} aria-label={`${context === "gathering" ? "Открыть сбор" : "Открыть игру"}: ${game.name}`} aria-describedby={`${secondaryId} ${factsId}`} onClick={open}>{content}</button>;
+  </label> : <button type="button" className={layoutClass} aria-label={`${context === "gathering" ? "Открыть сбор" : "Открыть игру"}: ${game.name}`} aria-describedby={view === "cards" || compactRating ? `${secondaryId} ${factsId}` : factsId} onClick={open}>{content}</button>;
 }
