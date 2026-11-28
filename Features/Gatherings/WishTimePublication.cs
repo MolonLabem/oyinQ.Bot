@@ -120,8 +120,12 @@ public sealed class WishTimePublication(AppDbContext db, ITelegramGroupMessageSe
             {
                 try
                 {
-                    await bot.EditMessageText(snapshot.TelegramChatId!.Value, snapshot.TelegramMessageId!.Value,
-                        post.HtmlText, parseMode: ParseMode.Html, replyMarkup: post.Keyboard, cancellationToken: ct);
+                    if (snapshot.TelegramInlineMessageId is { } inlineId)
+                        await bot.EditMessageText(inlineId, post.HtmlText, parseMode: ParseMode.Html,
+                            replyMarkup: post.Keyboard, cancellationToken: ct);
+                    else
+                        await bot.EditMessageText(snapshot.TelegramChatId!.Value, snapshot.TelegramMessageId!.Value,
+                            post.HtmlText, parseMode: ParseMode.Html, replyMarkup: post.Keyboard, cancellationToken: ct);
                 }
                 catch (ApiRequestException e) when (e.ErrorCode == 400 && e.Message.Contains("message is not modified", StringComparison.OrdinalIgnoreCase))
                 {
@@ -147,6 +151,8 @@ public sealed class WishTimePublication(AppDbContext db, ITelegramGroupMessageSe
         await CommunityMutationLock.AcquireAsync(db, key, CancellationToken.None);
         var row = await ReadCurrentAsync(key, snapshot.Id, CancellationToken.None);
         if (row is null || !GroupPublicationAttempt.Finish(row, attempt, snapshot.PublicationRevision, receipt, failed, unknown)) return;
+        if (failed && snapshot.TelegramMessageId.HasValue && row.TelegramInlineMessageId != snapshot.TelegramInlineMessageId)
+            Retry(row);
         await db.SaveChangesAsync();
         await tx.CommitAsync();
         signal?.Notify(row);

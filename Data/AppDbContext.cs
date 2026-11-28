@@ -99,6 +99,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             b.Property(x => x.PublicationStatus).HasDefaultValue(GatheringPublicationStatus.NotRequired)
                 .HasSentinel(GatheringPublicationStatus.NotRequired);
             b.Property(x => x.Comment).HasMaxLength(240);
+            b.Property(x => x.TelegramInlineMessageId).HasMaxLength(32);
             b.HasIndex(x => new { x.CommunityKey, x.BggId, x.CreatedAt });
             b.Property(x => x.SnapshotJson).HasColumnType("jsonb");
             b.HasOne<OyinQCommunity>().WithMany().HasForeignKey(x => x.CommunityKey);

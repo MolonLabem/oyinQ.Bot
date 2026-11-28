@@ -187,17 +187,17 @@ public sealed class TelegramUpdateHandler(
         var alert = true;
         try
         {
-            if (callback.Message is { Chat.Type: ChatType.Group or ChatType.Supergroup } message)
+            var receipt = await dbContext.WishTimeProposals.AsNoTracking().Where(p => p.Id == id)
+                .Select(p => new { p.CommunityKey, p.TelegramChatId, p.TelegramMessageId }).SingleOrDefaultAsync(ct);
+            if (receipt is { TelegramChatId: long chatId, TelegramMessageId: int messageId }
+                && WishTimeCallbackMessage.Match(callback, chatId, messageId, botClient.BotId) is { } origin)
             {
-                var key = await dbContext.WishTimeProposals.AsNoTracking()
-                    .Where(p => p.Id == id && p.TelegramChatId == message.Chat.Id && p.TelegramMessageId == message.Id)
-                    .Select(p => p.CommunityKey).SingleOrDefaultAsync(ct);
-                var community = await communityContextResolver.ResolveAuthorizedAsync(key, callback.From.Id, ct);
-                if (community is not null && community.TelegramChatId == message.Chat.Id)
+                var community = await communityContextResolver.ResolveAuthorizedAsync(receipt.CommunityKey, callback.From.Id, ct);
+                if (community?.Mode == BotMode.Club && community.TelegramChatId == chatId)
                 {
                     var actor = await new ParticipantIdentityService(dbContext, TimeProvider.System).GetOrCreateAsync(
                         callback.From.Id, callback.From.Username, BuildDisplayName(callback.From), null, ct);
-                    var view = await proposals.ToggleAsync(community, actor.Id, id, slot, callback.Id, ct, acceptsEnrollment);
+                    var view = await proposals.ToggleAsync(community, actor.Id, id, slot, callback.Id, ct, acceptsEnrollment, origin);
                     answer = view.Slots[slot].Voted ? "Время отмечено." : "Голос снят.";
                     alert = false;
                 }

@@ -111,7 +111,7 @@ public sealed class WishTimeTelegramTests
         var details = MiniAppStartParameter.Parse("/start " + new Uri(buttons[2][0].GetProperty("url").GetString()!).Query.Split('=')[1]);
         Assert.Equal(proposal.Id, details!.ProposalId);
         var callback = new CallbackQuery { Id = "first", Data = payload, From = new User { Id = f.Other.TelegramUserId, FirstName = "Игрок" },
-            Message = new Message { Id = 71, Chat = new Chat { Id = -1001, Type = ChatType.Supergroup } } };
+            Message = new Message { Id = 71, Chat = new Chat { Id = -1000000001001, Type = ChatType.Supergroup } } };
         async Task Click() => await handler.HandleAsync(new Update { CallbackQuery = callback }, default);
         callback.Data = $"wishvote:{id:N}:{slot}";
         await Click();
@@ -159,6 +159,95 @@ public sealed class WishTimeTelegramTests
         await publisher.PublishAsync("club", id, default);
         Assert.Contains("Все предложенные даты прошли", wire.Bodies("editMessageText").Last().GetProperty("text").GetString());
         Assert.Null(proposal.NextSlotExpiryAt);
+        Assert.Single(wire.Bodies("sendMessage"));
+    }
+
+    [Theory]
+    [InlineData("AgAAAEcAAAAX_P__Q7AAAAAAAAA", -1000000001001L, 71, true)]
+    [InlineData("AgAAAIWhL03_____RwAAAEOwAAAAAAAA", -1003000000123L, 71, true)]
+    [InlineData("AgAAAEDiAQAAAAAARwAAAEOwAAAAAAAA", -1001L, 71, true)]
+    [InlineData("AgAAAEHiAQAAAAAARwAAAEOwAAAAAAAA", -1001L, 71, false)]
+    [InlineData("AgAAABf8________RwAAAEOwAAAAAAAA", -1000000001002L, 71, false)]
+    [InlineData("AgAAABf8________RwAAAEOwAAAAAAAA", -1000000001001L, 72, false)]
+    [InlineData("AgAAABf8________RwAAAEOwAAAAAAAA", -1001L, 71, false)]
+    [InlineData("not-an-inline-message-id", -1001L, 71, false)]
+    public void InlineCallbackMustMatchThePublishedMessageBoxAndNumber(string address, long chat, int number, bool matches)
+    {
+        var callback = new CallbackQuery { InlineMessageId = address };
+        Assert.Equal(matches, WishTimeCallbackMessage.Match(callback, chat, number, 123456) != null);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InaccessiblePollAcceptsMembersAndKeepsEditingTheSameInlineMessage(bool voteDuringOldEdit)
+    {
+        await using var f = new PlanningFixture();
+        var (proposal, publisher, bot, wire) = await Setup(f);
+        await publisher.PublishAsync("club", proposal.Id, default);
+        var data = wire.Bodies("sendMessage").Single().GetProperty("reply_markup")
+            .GetProperty("inline_keyboard")[0][0].GetProperty("callback_data").GetString();
+        var service = new WishTimeProposalService(f.Db, f.Clock);
+        var membership = new Membership { Allowed = false };
+        var handler = new TelegramUpdateHandler(f.Db, bot, null!, new(new CommunityStore(f.Db), membership),
+            null!, null!, null!, null!, null!, null!, null!, NullLogger<TelegramUpdateHandler>.Instance, service);
+        const string address = "AgAAABf8________RwAAAEOwAAAAAAAA";
+        var click = new CallbackQuery { From = new User { Id = f.Other.TelegramUserId, FirstName = "Игрок" },
+            Id = "vote", InlineMessageId = address, Data = data };
+        Task Press() => handler.HandleAsync(new Update { CallbackQuery = click }, default);
+        await Press();
+        membership.Allowed = true;
+        click.InlineMessageId = "AgAAABf8________SAAAAEOwAAAAAAAA"; // Different message in this club.
+        await Press();
+        Assert.All(wire.Bodies("answerCallbackQuery"), r => Assert.True(r.GetProperty("show_alert").GetBoolean()));
+        Assert.Empty(f.Db.WishTimeVotes);
+        Assert.Null((await f.Db.WishTimeProposals.AsNoTracking().SingleAsync()).TelegramInlineMessageId);
+
+        // A previously rejected edit by chat/message ID can now use the verified inline address.
+        WishTimePublication.Request(proposal);
+        await f.Db.SaveChangesAsync();
+        wire.RejectChatEdit = true;
+        click.InlineMessageId = address;
+        if (voteDuringOldEdit) wire.BeforeChatEditRejection = Press;
+        await publisher.PublishAsync("club", proposal.Id, default);
+        if (!voteDuringOldEdit)
+        {
+            Assert.Equal(GatheringPublicationStatus.Failed, proposal.PublicationStatus);
+            await Press();
+        }
+        await Press(); // Telegram redelivered the same callback.
+        Assert.Single(f.Db.WishTimeVotes);
+        Assert.Equal("Время отмечено.", wire.Bodies("answerCallbackQuery").Last().GetProperty("text").GetString());
+        f.Db.ChangeTracker.Clear();
+        await publisher.PublishAsync("club", proposal.Id, default);
+        var club = (await f.Db.OyinQCommunities.SingleAsync()).ToBotCommunity();
+        var miniApp = await service.GetAsync(club, f.Other.Id, proposal.Id, default);
+        Assert.True(miniApp.Slots[0].Voted);
+        await service.UpdateAsync(club, f.Other.Id, proposal.BggId, proposal.Id, false, [0, 1], default);
+        await publisher.PublishAsync("club", proposal.Id, default);
+        click.Id = "remove";
+        await Press();
+        Assert.Equal("Голос снят.", wire.Bodies("answerCallbackQuery").Last().GetProperty("text").GetString());
+        await publisher.PublishAsync("club", proposal.Id, default);
+        var edits = wire.Bodies("editMessageText").Skip(1).ToArray();
+        Assert.Equal(3, edits.Length);
+        Assert.All(edits, edit =>
+        {
+            Assert.Equal(address, edit.GetProperty("inline_message_id").GetString());
+            Assert.False(edit.TryGetProperty("chat_id", out _));
+            Assert.False(edit.TryGetProperty("message_id", out _));
+        });
+        string[] Counts(JsonElement edit) => edit.GetProperty("reply_markup").GetProperty("inline_keyboard")
+            .EnumerateArray().Take(2).Select(row => row[0].GetProperty("text").GetString()!.Split(' ').Last()).ToArray();
+        Assert.Equal(["1/2", "0/2"], Counts(edits[0]));
+        Assert.Equal(["1/2", "1/2"], Counts(edits[1]));
+        Assert.Equal(["0/2", "1/2"], Counts(edits[2]));
+        f.Clock.Now = proposal.ExpiresAt;
+        click.Id = "expired";
+        await Press();
+        Assert.True(wire.Bodies("answerCallbackQuery").Last().GetProperty("show_alert").GetBoolean());
+        await publisher.PublishAsync("club", proposal.Id, default);
+        Assert.Equal(address, wire.Bodies("editMessageText").Last().GetProperty("inline_message_id").GetString());
         Assert.Single(wire.Bodies("sendMessage"));
     }
 
@@ -211,9 +300,9 @@ public sealed class WishTimeTelegramTests
     private static async Task<(WishTimeProposal, WishTimePublication, TelegramBotClient, BotApi)> Setup(PlanningFixture f)
     {
         var club = f.Gathering("club", f.Clock.Now.AddDays(3)).Community;
-        club.TelegramChatId = -1001;
+        club.TelegramChatId = -1000000001001;
         club.PostingMessageThreadId = 77;
-        f.Db.KnownTelegramChats.Add(new() { TelegramChatId = -1001, IsForum = true });
+        f.Db.KnownTelegramChats.Add(new() { TelegramChatId = -1000000001001, IsForum = true });
         var proposal = new WishTimeProposal { BggId = 42, HostId = f.Me.Id, CommunityKey = "club",
             CreatedAt = f.Clock.Now, ExpiresAt = f.Clock.Now.AddDays(2), Slots = [f.Clock.Now.AddDays(1), f.Clock.Now.AddDays(2)],
             SnapshotJson = ClubCollectionSerializer.Serialize(new(2, [new(42, "Игра", null, null, 1, 5, null, [])])),
@@ -230,13 +319,15 @@ public sealed class WishTimeTelegramTests
     private sealed class Membership : ICommunityMembershipVerifier
     {
         public bool Allowed = true;
-        public Task<bool> IsMemberAsync(long chat, long user, CancellationToken ct) => Task.FromResult(Allowed && chat == -1001);
+        public Task<bool> IsMemberAsync(long chat, long user, CancellationToken ct) => Task.FromResult(Allowed && chat == -1000000001001);
     }
 
     private sealed class BotApi : HttpMessageHandler
     {
         private readonly List<(string Method, JsonElement Body)> requests = [];
         public int? SendFault;
+        public bool RejectChatEdit;
+        public Func<Task>? BeforeChatEditRejection;
         public IEnumerable<JsonElement> Bodies(string method) => requests.Where(r => r.Method == method).Select(r => r.Body);
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -245,11 +336,17 @@ public sealed class WishTimeTelegramTests
             requests.Add((method, JsonSerializer.Deserialize<JsonElement>(json.Length == 0 ? "{}" : json)));
             if (method == "sendMessage" && SendFault is { } code)
                 return Reply((HttpStatusCode)code, JsonSerializer.Serialize(new { ok = false, error_code = code, description = "mock error" }));
+            if (method == "editMessageText" && RejectChatEdit && requests[^1].Body.TryGetProperty("chat_id", out _))
+            {
+                if (BeforeChatEditRejection != null) await BeforeChatEditRejection();
+                return Reply(HttpStatusCode.BadRequest, """{"ok":false,"error_code":400,"description":"message to edit not found"}""");
+            }
             var result = method switch
             {
                 "getMe" => """{"id":123456,"is_bot":true,"first_name":"OyinQ","username":"test_bot"}""",
                 "answerCallbackQuery" => "true",
-                "sendMessage" or "editMessageText" => """{"message_id":71,"chat":{"id":-1001,"type":"supergroup"},"date":1720000000}""",
+                "editMessageText" when requests[^1].Body.TryGetProperty("inline_message_id", out _) => "true",
+                "sendMessage" or "editMessageText" => """{"message_id":71,"chat":{"id":-1000000001001,"type":"supergroup"},"date":1720000000}""",
                 _ => throw new InvalidOperationException(method)
             };
             return Reply(HttpStatusCode.OK, "{\"ok\":true,\"result\":" + result + "}");

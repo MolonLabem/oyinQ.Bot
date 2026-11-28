@@ -19,6 +19,7 @@ public sealed class WishTimeProposal : IGroupPublication
     public List<WishTimeVote> Votes { get; } = [];
     public long? TelegramChatId { get; set; }
     public int? TelegramMessageId { get; set; }
+    public string? TelegramInlineMessageId { get; set; }
     public GatheringPublicationStatus PublicationStatus { get; set; } = GatheringPublicationStatus.NotRequired;
     public long PublicationRevision { get; set; }
     public Guid? PublicationAttemptId { get; set; }

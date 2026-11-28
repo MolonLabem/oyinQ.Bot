@@ -95,9 +95,13 @@ public sealed class WishTimeProposalService(AppDbContext db, TimeProvider clock,
         }, ct);
 
     public Task<WishTimeView> ToggleAsync(BotCommunity community, long actor, Guid proposalId, int slot,
-        string callbackId, CancellationToken ct, bool acceptsEnrollment) => MutateAsync(community, actor, async current =>
+        string callbackId, CancellationToken ct, bool acceptsEnrollment, WishTimeCallbackMessage? origin = null)
+        => MutateAsync(community, actor, async current =>
     {
         var proposal = await LoadAsync(current.Key, proposalId, null, ct);
+        if (origin is not null && (origin.ChatId != current.TelegramChatId || origin.ChatId != proposal.TelegramChatId
+            || origin.MessageId != proposal.TelegramMessageId))
+            throw new InvalidOperationException("Сообщение голосования недоступно.");
         var now = clock.GetUtcNow();
         if (Status(proposal, now) != "open") throw new InvalidOperationException("Голосование уже закрыто.");
         if (slot < 0 || slot >= proposal.Slots.Length || proposal.Slots[slot] <= now)
@@ -109,6 +113,11 @@ public sealed class WishTimeProposalService(AppDbContext db, TimeProvider clock,
             .Select(v => v.Slot).ToHashSet();
         if (!selected.Remove(slot)) selected.Add(slot);
         await SetVotesAsync(proposal, actor, selected.ToArray(), now, ct, acceptsEnrollment);
+        if (origin?.InlineId is { } inlineId && proposal.TelegramInlineMessageId != inlineId)
+        {
+            proposal.TelegramInlineMessageId = inlineId;
+            if (proposal.PublicationStatus == GatheringPublicationStatus.Failed) WishTimePublication.Retry(proposal);
+        }
         db.WishTimeCallbacks.Add(new() { CallbackId = callbackId, ProposalId = proposalId, ParticipantId = actor });
         return proposal;
     }, ct);

@@ -1945,6 +1945,10 @@ namespace oyinQ.Bot.Data.Migrations
                     b.Property<long?>("TelegramChatId")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("TelegramInlineMessageId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<int?>("TelegramMessageId")
                         .HasColumnType("integer");
 
