@@ -249,7 +249,7 @@ it("opens saved personal details without a community or BGG and returns to the s
   expect(host.querySelector('.game-detail-screen')?.textContent).toContain("Описание из коллекции");
   expect(host.querySelector('.game-detail-screen')?.textContent).toContain("45–60 мин");
   expect(host.querySelector('.game-detail-screen .complexity-medium')).not.toBeNull();
-  expect(vi.mocked(api).mock.calls).toHaveLength(before);
+  expect(vi.mocked(api).mock.calls.slice(before)).toEqual([[`/games/${items[12].bggId}/summary`, expect.objectContaining({ signal: expect.any(AbortSignal) })]]);
   expect(deletes()).toHaveLength(0);
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Назад"]')!.click());
   expect(host.querySelector('.game-detail-screen')).toBeNull();

@@ -10,7 +10,7 @@ export function PersonalGameDetail({ item, expansions, open, back, remove, remov
   remove: () => void; removing: boolean; error?: string;
 }) {
   useBackButton(true, back);
-  const game = { ...item.snapshot, bggId: item.bggId };
+  const game = { ...item.snapshot, bggId: item.bggId, shortDescriptionRu: item.itemType === "Expansion" ? null : undefined };
   return <div className="game-detail-screen"><Page preserveScroll actions={<BackButton onClick={back} />}>
     <GameOverview game={game}><p className="availability">{item.itemType === "Expansion" ? "Дополнение в вашей коллекции" : "Есть у вас"}</p></GameOverview>
     {!game.complexityInfo && <Notice>Сложность не указана в сохранённых данных игры.</Notice>}

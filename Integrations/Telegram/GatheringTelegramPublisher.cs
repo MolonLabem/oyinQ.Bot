@@ -20,13 +20,14 @@ public sealed class GatheringTelegramPublisher(
     public async Task<Message> PublishAsync(GameGathering gathering, BotCommunity community, CancellationToken ct) =>
         await (await PrepareNewAsync(gathering, community, ct))(ct);
 
-    public async Task<Func<CancellationToken, Task<Message>>> PrepareNewAsync(GameGathering gathering, BotCommunity community, CancellationToken ct)
+    public async Task<Func<CancellationToken, Task<Message>>> PrepareNewAsync(GameGathering gathering, BotCommunity community,
+        CancellationToken ct, string? gameDescription = null)
     {
-        var announcement = await PrepareAnnouncementAsync(gathering, community, ct);
+        var announcement = await PrepareAnnouncementAsync(gathering, community, gameDescription, ct);
         var keyboard = await BuildKeyboardAsync(gathering, community, ct);
         var text = await groupMessageSender.PrepareMessageAsync(community.Key, announcement.HtmlText, ParseMode.Html, keyboard, ct);
         if (announcement.ImageUrl is null) return text;
-        var photo = await groupMessageSender.PreparePhotoAsync(community.Key, InputFile.FromUri(announcement.ImageUrl), announcement.HtmlText, ParseMode.Html, keyboard, ct);
+        var photo = await groupMessageSender.PreparePhotoAsync(community.Key, InputFile.FromUri(announcement.ImageUrl), announcement.HtmlCaption, ParseMode.Html, keyboard, ct);
         return async token =>
         {
             try { return await photo(token); }
@@ -58,21 +59,23 @@ public sealed class GatheringTelegramPublisher(
         await (await PrepareUpdateAsync(gathering, community, cancellationToken))(cancellationToken);
     }
 
-    public async Task<Func<CancellationToken, Task>> PrepareUpdateAsync(GameGathering gathering, BotCommunity community, CancellationToken ct)
+    public async Task<Func<CancellationToken, Task>> PrepareUpdateAsync(GameGathering gathering, BotCommunity community,
+        CancellationToken ct, string? gameDescription = null)
     {
-        var announcement = await PrepareAnnouncementAsync(gathering, community, ct);
+        var announcement = await PrepareAnnouncementAsync(gathering, community, gameDescription, ct);
         var keyboard = await BuildKeyboardAsync(gathering, community, ct);
-        return token => UpdatePreparedAsync(gathering, announcement.HtmlText, keyboard, token);
+        return token => UpdatePreparedAsync(gathering, announcement, keyboard, token);
     }
 
-    private async Task<GatheringAnnouncement> PrepareAnnouncementAsync(GameGathering gathering, BotCommunity community, CancellationToken ct)
+    private async Task<GatheringAnnouncement> PrepareAnnouncementAsync(GameGathering gathering, BotCommunity community,
+        string? gameDescription, CancellationToken ct)
     {
         var provider = providers is not null && community.Mode == BotMode.Camp && !GatheringLifecycle.IsTerminal(gathering.Status)
             ? await providers.ForGatheringAsync(gathering, gathering.OrganizerParticipantId, ct) : null;
-        return presentationService.BuildTelegramAnnouncement(gathering, community, provider);
+        return presentationService.BuildTelegramAnnouncement(gathering, community, provider, gameDescription);
     }
 
-    private async Task UpdatePreparedAsync(GameGathering gathering, string htmlText, InlineKeyboardMarkup keyboard, CancellationToken cancellationToken)
+    private async Task UpdatePreparedAsync(GameGathering gathering, GatheringAnnouncement announcement, InlineKeyboardMarkup keyboard, CancellationToken cancellationToken)
     {
         var chatId = gathering.TelegramChatId!.Value;
         var messageId = gathering.TelegramMessageId!.Value;
@@ -82,7 +85,7 @@ public sealed class GatheringTelegramPublisher(
             await botClient.EditMessageCaption(
                 chatId,
                 messageId,
-                caption: htmlText,
+                caption: announcement.HtmlCaption,
                 parseMode: ParseMode.Html,
                 replyMarkup: keyboard,
                 cancellationToken: cancellationToken);
@@ -102,7 +105,7 @@ public sealed class GatheringTelegramPublisher(
                 await botClient.EditMessageText(
                     chatId,
                     messageId,
-                    htmlText,
+                    announcement.HtmlText,
                     parseMode: ParseMode.Html,
                     replyMarkup: keyboard,
                     cancellationToken: cancellationToken);

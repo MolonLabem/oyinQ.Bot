@@ -16,6 +16,7 @@ public static class MiniAppEndpoints
         group.MapProfileCollectionEndpoints();
         group.MapCommunityEndpoints();
         group.MapCatalogEndpoints();
+        group.MapGameSummaryEndpoints();
         group.MapAdminEndpoints();
         group.MapReleaseEndpoints();
         group.MapClubEndpoints();

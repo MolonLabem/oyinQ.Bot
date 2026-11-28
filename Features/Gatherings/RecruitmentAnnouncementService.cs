@@ -2,10 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using oyinQ.Bot.Common.Options;
 using oyinQ.Bot.Data;
 using oyinQ.Bot.Data.Entities;
-using oyinQ.Bot.Features.Collections;
 using oyinQ.Bot.Features.Communities;
 using oyinQ.Bot.Integrations.Telegram;
-using System.Net;
 using Telegram.Bot.Types.ReplyMarkups;
 
 namespace oyinQ.Bot.Features.Gatherings;
@@ -174,21 +172,22 @@ public sealed class RecruitmentAnnouncementService(AppDbContext db, TimeProvider
         if (game == null) return null;
         var link = TelegramBotDeepLinks.BuildMainMiniApp(username, MiniAppStartParameter.ForGathering(community.Key, game.PublicId));
         var keyboard = new InlineKeyboardMarkup(InlineKeyboardButton.WithUrl("Записаться на игру", link));
-        var text = Preview(game, community.TimeZoneId).Text;
-        var split = text.IndexOf('\n');
-        return new($"<b>{WebUtility.HtmlEncode(text[..split])}</b>{WebUtility.HtmlEncode(text[split..])}", keyboard, 1, 1);
+        var html = Invitation(game, GatheringGameSnapshotSerializer.Deserialize(game.GameSnapshotJson), community.TimeZoneId);
+        return new(html, keyboard, 1, 1);
     }
 
     private static AnnouncementPreview Preview(GameGathering gathering, string zone)
     {
         var snapshot = GatheringGameSnapshotSerializer.Deserialize(gathering.GameSnapshotJson);
         var date = GatheringPresentationService.FormatLocalDateTime(gathering.StartsAtUtc, zone);
-        var duration = GameDurationPresentation.ForTelegram(snapshot.MinPlayTimeMinutes, snapshot.MaxPlayTimeMinutes);
-        var name = RecruitmentDigestFormatter.Shorten(snapshot.Name.ReplaceLineEndings(" "), 180);
-        var invitation = GatheringRecruitment.Describe(gathering, forAnnouncement: true).Text;
-        var text = $"🎲 {name}\n{invitation}\n\n📅 {date}";
-        if (duration != null) text += $" ·\u00a0{duration}";
-        if (gathering.CanTeachRules) text += "\nОрганизатор объяснит правила.";
-        return new(gathering.PublicId, snapshot.Name, date, text);
+        return new(gathering.PublicId, snapshot.Name, date, GatheringAnnouncement.VisibleText(Invitation(gathering, snapshot, zone)));
+    }
+
+    private static string Invitation(GameGathering gathering, GatheringGameSnapshot game, string zone)
+    {
+        var title = GatheringAnnouncement.Title(game.Name, game);
+        var date = GatheringAnnouncement.DateLine(gathering.StartsAtUtc, zone, game.MinPlayTimeMinutes, game.MaxPlayTimeMinutes);
+        var teaching = gathering.CanTeachRules ? "\n\n📖 Правила объясню" : "";
+        return $"{title}\n{date}{teaching}\n\n<b>{GatheringRecruitment.TelegramStatus(gathering)}</b>";
     }
 }

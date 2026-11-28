@@ -983,6 +983,84 @@ namespace oyinQ.Bot.Data.Migrations
                     b.ToTable("GameGatheringParticipants", (string)null);
                 });
 
+            modelBuilder.Entity("oyinQ.Bot.Data.Entities.GameSummary", b =>
+                {
+                    b.Property<long>("BggId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("GeneratedFromHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid?>("LeaseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("LeaseUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ShortDescriptionRu")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Source")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SourceHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int?>("SummarySource")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("BggId");
+
+                    b.HasIndex("NextAttemptAt")
+                        .HasFilter("\"NextAttemptAt\" IS NOT NULL");
+
+                    b.ToTable("GameSummaries");
+                });
+
+            modelBuilder.Entity("oyinQ.Bot.Data.Entities.GameSummaryDailyUsage", b =>
+                {
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.PrimitiveCollection<string[]>("BlockedModels")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<decimal>("CostUsd")
+                        .HasPrecision(22, 12)
+                        .HasColumnType("numeric(22,12)");
+
+                    b.Property<int>("Requests")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("RetryAfter")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("Tokens")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Day");
+
+                    b.ToTable("GameSummaryDailyUsage");
+                });
+
             modelBuilder.Entity("oyinQ.Bot.Data.Entities.GameWish", b =>
                 {
                     b.Property<string>("CommunityKey")

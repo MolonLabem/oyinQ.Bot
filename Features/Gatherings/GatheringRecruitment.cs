@@ -9,7 +9,12 @@ public sealed record RecruitmentState(int Priority, string Text, int FreeSeats, 
 
 public static class GatheringRecruitment
 {
-    public static RecruitmentState Describe(GameGathering g, bool forAnnouncement = false)
+    private enum Wording { Compact, Invitation, TelegramStatus }
+
+    public static RecruitmentState Describe(GameGathering g, bool forAnnouncement = false) =>
+        Describe(g, forAnnouncement ? Wording.Invitation : Wording.Compact);
+
+    private static RecruitmentState Describe(GameGathering g, Wording wording)
     {
         var occupied = GatheringCapacity.OccupiedSeats(g);
         var free = Math.Max(0, g.MaximumPlayers - occupied);
@@ -17,20 +22,37 @@ public static class GatheringRecruitment
         var desired = g.DesiredPlayers - occupied;
         if (minimum > 0)
         {
-            var text = forAnnouncement
-                ? $"Для старта {(IsOne(minimum) ? "нужен" : "нужны")} ещё {minimum} {Plural(minimum, "игрок", "игрока", "игроков")}."
-                : $"Нужен +{minimum}";
+            var invitation = $"Для старта {(IsOne(minimum) ? "нужен" : "нужны")} ещё {minimum} {Plural(minimum, "игрок", "игрока", "игроков")}";
+            var text = wording switch
+            {
+                Wording.TelegramStatus => $"🔴 {invitation}",
+                Wording.Invitation => invitation + ".",
+                _ => $"Нужен +{minimum}"
+            };
             return new(0, text, free, true);
         }
         if (desired > 0)
         {
-            var text = forAnnouncement
-                ? $"Минимум набран. Ищем ещё {desired} {(IsOne(desired) ? "игрока" : "игроков")}."
-                : $"Набрано · +{desired} до оптимального";
+            var invitation = $"Ищем ещё {desired} {(IsOne(desired) ? "игрока" : "игроков")}";
+            var text = wording switch
+            {
+                Wording.TelegramStatus => $"🟡 {invitation}",
+                Wording.Invitation => $"Минимум набран. {invitation}.",
+                _ => $"Набрано · +{desired} до оптимального"
+            };
             return new(1, text, free, true);
         }
-        return free > 0 ? new(2, $"Есть {free} {Plural(free, "место", "места", "мест")}", free, false)
-            : new(3, "Состав набран", 0, false);
+        if (free == 0) return new(3, wording == Wording.TelegramStatus ? "✅ Состав набран" : "Состав набран", 0, false);
+        var places = $"{free} {Plural(free, "место", "места", "мест")}";
+        return new(2, wording == Wording.TelegramStatus ? $"🟢 Состав набран, есть ещё {places}" : $"Есть {places}", free, false);
+    }
+
+    internal static string TelegramStatus(GameGathering gathering)
+    {
+        if (gathering.Status == GatheringStatus.Cancelled) return "❌ Сбор отменён";
+        if (gathering.Status == GatheringStatus.Completed) return "🏁 Сбор завершён";
+        if (gathering.Status == GatheringStatus.Closed) return "🔒 Запись закрыта";
+        return Describe(gathering, Wording.TelegramStatus).Text;
     }
 
     private static bool IsOne(int count) => count % 10 == 1 && count % 100 != 11;

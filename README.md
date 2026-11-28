@@ -48,7 +48,13 @@ OyinQ — Telegram-бот и Mini App для клубов настольных �
 | `Telegram__PublicBaseUrl` | Обычная конфигурация окружения: публичный HTTPS origin; обязателен и для polling, поскольку нужен Mini App |
 | `Telegram__WebhookAlerts__ChatId` | Необязательный ID личного чата оператора. Без него уведомления получает единственный настроенный Super Admin |
 | `Administration__SuperAdminTelegramUserIds` | Обычная серверная конфигурация: доверенные Telegram ID через запятую; в production укажите владельца |
+| `OpenAI__ApiKey` | Необязательный runtime secret для кратких описаний игр |
+| `OpenAI__MonthlyBudgetUsd` | Верхняя оценка расхода OyinQ за календарный месяц UTC, до 10 USD |
+| `OpenAI__Enabled` | Включает фоновую генерацию. По умолчанию `false` |
+| `OpenAI__AllowBggContent` | Разрешение на обработку источника BGG. В production OyinQ включено с разрешения BGG |
 | `BoardGameGeek__ApiToken` | Необязательный секрет; без него сохранённые данные доступны, новые запросы BGG отключены |
+
+Модель, ограничения расходов, подготовка источника и примеры объявлений приведены в [настройке описаний игр](docs/game-descriptions.md).
 
 Секреты не должны попадать в Git. В Development бот использует long polling; production должен использовать webhook.
 

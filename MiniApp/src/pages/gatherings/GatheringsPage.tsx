@@ -371,7 +371,10 @@ export function GatheringDetails({ community, id, onBack, onCancelled, editRegis
       {value.gathering.cancellationReason && <Notice kind="danger">Причина отмены: {value.gathering.cancellationReason}</Notice>}
       {community.mode === "Club" && value.provider && <p className="gathering-box-status"><GameFact kind="box" label="Коробка">{value.provider.summary}</GameFact></p>}
       {value.gathering.expansions.length > 0 && <div className="gathering-expansions"><strong>Дополнения</strong><div className="tag-list">{value.gathering.expansions.map(name => <span className="tag" key={name}>{name}</span>)}</div></div>}
-      {value.gathering.description && <section className="gathering-description"><h2>От организатора</h2><div className="gathering-description-scroll">{value.gathering.description}</div></section>}
+      {(value.gathering.description || value.shortDescriptionRu) && <section className="gathering-description">
+        <h2>{value.gathering.description ? "От организатора" : "Об игре"}</h2>
+        <div className="gathering-description-scroll">{value.gathering.description || value.shortDescriptionRu}</div>
+      </section>}
     </Card>
     <div className="gathering-feedback">
     {!readOnly && <BotStartNotice required={value.botStartRequired} startUrl={value.startUrl} refresh={state.reload} />}

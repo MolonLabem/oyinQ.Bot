@@ -9,6 +9,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<ClubProfileLink> ClubProfileLinks => Set<ClubProfileLink>();
     public DbSet<ClubImportItem> ClubImportItems => Set<ClubImportItem>();
     public DbSet<BggRatingCacheEntry> BggRatingCache => Set<BggRatingCacheEntry>();
+    public DbSet<GameSummary> GameSummaries => Set<GameSummary>();
+    public DbSet<GameSummaryDailyUsage> GameSummaryDailyUsage => Set<GameSummaryDailyUsage>();
     public DbSet<CampBringRequest> CampBringRequests => Set<CampBringRequest>();
     public DbSet<CampBringRequester> CampBringRequesters => Set<CampBringRequester>();
     public DbSet<WishTimeProposal> WishTimeProposals => Set<WishTimeProposal>();
@@ -48,6 +50,20 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<GameSummary>(b =>
+        {
+            b.HasKey(x => x.BggId);
+            b.Property(x => x.BggId).ValueGeneratedNever();
+            b.Property(x => x.SourceHash).HasMaxLength(64);
+            b.Property(x => x.GeneratedFromHash).HasMaxLength(64);
+            b.HasIndex(x => x.NextAttemptAt).HasFilter("\"NextAttemptAt\" IS NOT NULL");
+        });
+        modelBuilder.Entity<GameSummaryDailyUsage>(b =>
+        {
+            b.HasKey(x => x.Day);
+            b.Property(x => x.Day).ValueGeneratedNever();
+            b.Property(x => x.CostUsd).HasPrecision(22, 12);
+        });
         modelBuilder.Entity<BggRatingCacheEntry>(b =>
         {
             b.ToTable("BggRatingCache", t => t.HasCheckConstraint("CK_BggRatingCache_Rating", "\"Rating\" IS NULL OR (\"Rating\" >= 1 AND \"Rating\" <= 10)"));

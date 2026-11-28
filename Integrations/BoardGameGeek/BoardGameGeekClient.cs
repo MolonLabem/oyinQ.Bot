@@ -5,6 +5,7 @@ using System.Net.Http.Headers;
 using System.Xml.Linq;
 using System.Text.RegularExpressions;
 using oyinQ.Bot.Features.Collections;
+using oyinQ.Bot.Features.Catalog;
 using Microsoft.Extensions.Options;
 using oyinQ.Bot.Common.Options;
 using oyinQ.Bot.Integrations;
@@ -15,7 +16,7 @@ public sealed class BoardGameGeekClient(
     HttpClient httpClient,
     IOptions<BggOptions> options,
     IMemoryCache? cache = null,
-    ILogger<BoardGameGeekClient>? logger = null)
+    ILogger<BoardGameGeekClient>? logger = null, GameSummaryService? summaries = null)
     : IBoardGameGeekClient, IBggRatingSource
 {
     private const int CollectionAcceptedAttempts = 5;
@@ -192,6 +193,19 @@ public sealed class BoardGameGeekClient(
         }
         var details = new BggGameDetails(game,
             expansions.OrderBy(value => value.Name, StringComparer.OrdinalIgnoreCase).ToArray(), incomplete);
+        if (summaries is not null && !string.IsNullOrWhiteSpace(game.Description))
+        {
+            // Only a typed provider response establishes provenance. Saved/imported collection
+            // snapshots may contain private edits, even when they carry a valid BGG ID.
+            try
+            {
+                await summaries.RecordBggSourceAsync(bggId, game.Name, game.Description, cancellationToken);
+            }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                logger?.LogWarning("Could not cache the game description for BGG {BggId}.", bggId);
+            }
+        }
         if (!incomplete) cache?.Set(cacheKey, details, TimeSpan.FromMinutes(30));
         return details;
     }

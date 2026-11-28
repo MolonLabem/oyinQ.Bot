@@ -35,7 +35,7 @@ public sealed record GameDetailsResponse(long BggId, string Name, string? Origin
     int? MinPlayTimeMinutes, int? MaxPlayTimeMinutes, int? MinAge,
     IReadOnlyList<LocalizedTaxonomyItem> Categories, IReadOnlyList<LocalizedTaxonomyItem> Mechanics,
     IReadOnlyList<ClubCollectionExpansion> Expansions, string BggUrl, GameAvailabilityResponse Availability, bool IsWished = false, bool CanWish = true,
-    int ScheduledGatherings = 0, int RecordedPlays = 0, PlayerCountRange? ExpansionPlayerRange = null, ComplexityInfo? ComplexityInfo = null, decimal? BggRating = null);
+    int ScheduledGatherings = 0, int RecordedPlays = 0, PlayerCountRange? ExpansionPlayerRange = null, ComplexityInfo? ComplexityInfo = null, decimal? BggRating = null, string? ShortDescriptionRu = null);
 public sealed record CatalogFilterOptions(IReadOnlyList<LocalizedTaxonomyItem> Categories,
     IReadOnlyList<KeyValuePair<GameType, string>> Types, IReadOnlyList<CatalogProviderFilter> Providers,
     IReadOnlyList<LocalizedTaxonomyItem>? Mechanics = null, IReadOnlyList<ComplexityInfo>? Complexities = null,
@@ -51,7 +51,7 @@ public sealed class GameNotInCollectionException(long bggId)
 }
 
 public sealed class GameCatalogService(AppDbContext dbContext, EffectiveCampCatalogService campCatalog, TimeProvider? timeProvider = null,
-    BggCatalogRatingService? ratingService = null)
+    BggCatalogRatingService? ratingService = null, GameSummaryService? summaries = null)
 {
     public async Task<IReadOnlyList<GameDemand>> DemandAsync(string key, BotMode mode, long telegramUserId, CancellationToken ct)
     {
@@ -285,7 +285,8 @@ public sealed class GameCatalogService(AppDbContext dbContext, EffectiveCampCata
             game.Expansions, BggGameUrl.FromId(game.BggId)!,
             new GameAvailabilityResponse(value.IsInBaseCollection, value.Providers,
                 GameProviderService.Describe(false, value.Providers).IsConfirmed, value.IsOwned), value.IsWished, value.IsBaseGame,
-            scheduledGatherings, recordedPlays, ExpansionRange(game), GameComplexityPresentation.Present(game), ratings.Values.GetValueOrDefault(bggId));
+            scheduledGatherings, recordedPlays, ExpansionRange(game), GameComplexityPresentation.Present(game), ratings.Values.GetValueOrDefault(bggId),
+            value.IsBaseGame && summaries is not null ? await summaries.DemandAsync(bggId, cancellationToken) : null);
     }
 
     public async Task<IReadOnlyList<EffectiveGame>> LoadAsync(string key, BotMode mode, long telegramUserId,

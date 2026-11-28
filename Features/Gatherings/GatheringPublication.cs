@@ -22,6 +22,11 @@ public static class GatheringPublication
             .Select(x => x.Id).ToArray();
         if (ids.Length == 0) return;
         var affected = upcoming.Where(x => ids.Contains(x.Id));
+        await RequestUpdatesAsync(db, affected, ct);
+    }
+
+    internal static async Task RequestUpdatesAsync(AppDbContext db, IQueryable<GameGathering> affected, CancellationToken ct)
+    {
         if (!db.Database.IsRelational())
         {
             foreach (var gathering in await affected.ToArrayAsync(ct)) Request(gathering);
@@ -37,7 +42,9 @@ public static class GatheringPublication
                     ? x.PublicationStatus : GatheringPublicationStatus.Pending), ct);
         // A caller may already track a gathering. Keep only these saved fields in sync;
         // do not reload unrelated state or let a later SaveChanges overwrite the revision.
-        var saved = await db.GameGatherings.AsNoTracking().Where(x => ids.Contains(x.Id))
+        var tracked = db.ChangeTracker.Entries<GameGathering>().Select(e => e.Entity.Id).ToArray();
+        if (tracked.Length == 0) return;
+        var saved = await affected.AsNoTracking().Where(x => tracked.Contains(x.Id))
             .Select(x => new { x.Id, x.PublicationRevision, x.PublicationStatus }).ToDictionaryAsync(x => x.Id, ct);
         foreach (var entry in db.ChangeTracker.Entries<GameGathering>().Where(x => saved.ContainsKey(x.Entity.Id)))
         {

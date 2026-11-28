@@ -27,6 +27,12 @@
 
 - Club wish-time voting uses WishTimeProposals and WishTimeVotes for both transports. Each slot has its own threshold notification identity. Creation, votes, cancellation and conversion invalidate the Telegram projection under the community lock. A callback retry cannot toggle twice. The original proposal remains Mini App-only when its pre-migration publication state is NotRequired. New proposals explicitly describe enrollment. Voter names for these proposals are available to the author per slot. Creation uses the community lock, chosen slot and current membership to enroll the selected table and waitlist. Pre-migration proposals preserve invitations and privacy. See docs/connected-planning.md.
 
+## Shared game descriptions
+
+- `GameSummaryService` owns public game sources and plain-text summaries keyed by base-game BGG ID. Only typed BGG details and explicitly supplied global administrator sources establish provenance. Never derive a shared source from personal, imported, wishlist or gathering snapshots. Production OyinQ has owner-confirmed BGG permission. The separate source flag also governs use of previously generated BGG summaries.
+- Catalog lists/imports never enqueue generation. Authorized catalog/gathering details and initial Telegram publication can request missing text. Edits and snapshot views read the cache. Keep author text in `GameGathering.Description` and out of OpenAI. The PostgreSQL processor reserves requests, tokens and expiring leases before HTTP. See [source, budget and deployment rules](docs/game-descriptions.md).
+- `GatheringAnnouncement` renders the Telegram card for both creation and edits using `GatheringCapacity` and `GatheringRecruitment`. Photo captions and text have different decoded limits. Late summary updates advance existing publication revisions without reviving ambiguous deliveries or creating new group messages.
+
 ## Architecture
 
 - Camp unregistration has its own Profile Settings screen. `CampRegistrationService.UnregisterAsync` cancels the actor's upcoming gatherings in that Camp through `GatheringRules.Cancel`, withdraws other future memberships, and plans cancellation/withdrawal notifications in the same transaction. Changed IDs include both cancellations and withdrawals for publication after commit. It locks Camp before gatherings; use a fresh read after waiting so a concurrent creation committed first is cancelled, while later creation fails registration checks. Past history, global ownership, other Camps/Clubs, and date-edit organizer restrictions remain unchanged.

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using oyinQ.Bot.Data;
+using oyinQ.Bot.Features.Catalog;
 using oyinQ.Bot.Data.Entities;
 using oyinQ.Bot.Features.Communities;
 using oyinQ.Bot.Integrations.Telegram;
@@ -9,7 +10,7 @@ namespace oyinQ.Bot.Features.Gatherings;
 
 public sealed class GatheringPublicationService(
     AppDbContext dbContext, ICommunityStore communityStore, GatheringTelegramPublisher publisher,
-    TimeProvider timeProvider, ILogger<GatheringPublicationService> logger)
+    TimeProvider timeProvider, ILogger<GatheringPublicationService> logger, GameSummaryService? summaries = null)
 {
     public async Task<bool> PublishAsync(Guid publicId, CancellationToken cancellationToken)
     {
@@ -63,8 +64,13 @@ public sealed class GatheringPublicationService(
             if (community is null) throw new InvalidOperationException("Сообщество больше не принимает объявления.");
             Func<CancellationToken, Task<Message>>? send = null;
             Func<CancellationToken, Task>? edit = null;
-            if (snapshot.TelegramMessageId is null) send = await publisher.PrepareNewAsync(snapshot, community, cancellationToken);
-            else edit = await publisher.PrepareUpdateAsync(snapshot, community, cancellationToken);
+            string? gameDescription = null;
+            if (summaries is not null && string.IsNullOrWhiteSpace(snapshot.Description)
+                && GatheringGameSnapshotSerializer.Deserialize(snapshot.GameSnapshotJson).BggId is long id)
+                gameDescription = snapshot.TelegramMessageId is null
+                    ? await summaries.DemandAsync(id, cancellationToken) : await summaries.ReadAsync(id, cancellationToken);
+            if (snapshot.TelegramMessageId is null) send = await publisher.PrepareNewAsync(snapshot, community, cancellationToken, gameDescription);
+            else edit = await publisher.PrepareUpdateAsync(snapshot, community, cancellationToken, gameDescription);
 
             await using (var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken))
             {

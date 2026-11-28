@@ -34,13 +34,12 @@ public sealed class AutoRecruitmentTests
         else await service.PlanDueAsync(default);
         var message = await service.MessageAsync(Assert.Single(f.Db.RecruitmentDigests), game.Community, "test_bot", default);
 
-        const string title = "🎲 Forbidden Stars <&>";
-        var body = minimumReached
-            ? "\nМинимум набран. Ищем ещё 1 игрока.\n\n📅 сб, 28 ноября, 14:00"
-            : "\nДля старта нужен ещё 1 игрок.\n\n📅 сб, 28 ноября, 14:00 ·\u00a0120–\u2060180\u00a0мин\nОрганизатор объяснит правила.";
-        Assert.Equal(title + body, preview.Text);
+        const string title = "Forbidden Stars <&>";
+        var date = "📅 сб, 28 ноября, 14:00" + (minimumReached ? "" : " | ⏱️ 120–\u2060180\u00a0мин\n\n📖 Правила объясню");
+        var status = minimumReached ? "🟡 Ищем ещё 1 игрока" : "🔴 Для старта нужен ещё 1 игрок";
+        Assert.Equal($"{title}\n{date}\n\n{status}", preview.Text);
         Assert.NotNull(message);
-        Assert.Equal($"<b>{System.Net.WebUtility.HtmlEncode(title)}</b>{System.Net.WebUtility.HtmlEncode(body)}", message.Text);
+        Assert.Equal($"<b>Forbidden Stars &lt;&amp;&gt;</b>\n{date}\n\n<b>{status}</b>", message.Text);
         Assert.Equal("Записаться на игру", Assert.Single(Assert.Single(message.Keyboard.InlineKeyboard)).Text);
     }
 

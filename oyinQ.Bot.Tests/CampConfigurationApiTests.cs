@@ -46,12 +46,12 @@ public sealed class CampConfigurationApiTests
         builder.Services.AddScoped<RecruitmentAnnouncementService>();
         builder.Services.AddScoped<RecruitmentDigestService>();
         builder.Services.AddSingleton(new PrivateChatCapability(null!, NullLogger<PrivateChatCapability>.Instance));
-        builder.Services.AddScoped<GameCatalogService>(); builder.Services.AddScoped<EffectiveCampCatalogService>();
+        builder.Services.AddScoped<GameSummaryService>(); builder.Services.AddScoped<GameCatalogService>(); builder.Services.AddScoped<EffectiveCampCatalogService>();
         builder.Services.AddScoped<CampParticipationPolicy>(); builder.Services.AddScoped<CampContributionSelectionService>();
         builder.Services.AddScoped(provider => new GatheringPublicationService(provider.GetRequiredService<AppDbContext>(),
             provider.GetRequiredService<ICommunityStore>(), null!, clock, NullLogger<GatheringPublicationService>.Instance));
         await using var app = builder.Build(); var routes = app.MapGroup("/api/miniapp"); routes.AddEndpointFilter<MiniAppIdentityFilter>(); routes.MapCampRegistrationEndpoints(); routes.MapGroup("/admin").MapCampPricingPreviewEndpoints();
-        routes.MapGatheringReadEndpoints();
+        routes.MapGatheringReadEndpoints(); routes.MapGameSummaryEndpoints();
         routes.MapAdminRecruitmentEndpoints();
         await using (var scope = app.Services.CreateAsyncScope())
         {
@@ -69,7 +69,14 @@ public sealed class CampConfigurationApiTests
             Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync(path + "/quote", choices)).StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync(path + "/unregister", new { communityKey = "camp" })).StatusCode);
             void Login(long actor) { client.DefaultRequestHeaders.Remove("X-Telegram-Init-Data"); client.DefaultRequestHeaders.Add("X-Telegram-Init-Data", Signed(actor, clock)); }
+            const string gameSource = "/api/miniapp/admin/game-summaries/42/source";
+            var source = new { title = "", description = "Источник для теста." };
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.PutAsJsonAsync(gameSource, source)).StatusCode);
+            Login(43);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.PutAsJsonAsync(gameSource, source)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync(gameSource.Replace("/source", "/regenerate"), null)).StatusCode);
             Login(42);
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync(gameSource, source)).StatusCode);
             const string adminPreview = "/api/miniapp/admin/camps/pricing-preview";
             var pricingExample = new { configuration = CampConfigurationTests.Configuration(), days = 2, needsAccommodation = false,
                 answers = CampConfigurationTests.Answers(), timeZoneId = "Asia/Qyzylorda", registrationDate = "2026-10-27", total = 1 };

@@ -17,10 +17,50 @@ public sealed class GatheringTelegramPublisherTests
 {
     [Theory]
     [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task NewAnnouncementUsesPhotoCaptionOrTextWithSameGatheringButton(bool hasImage, bool rejectsImage)
+    {
+        var handler = new RecordingHandler((method, _) => rejectsImage && method == "sendPhoto"
+            ? Error("Bad Request: failed to get HTTP URL content") : null);
+        var bot = new TelegramBotClient("123456:abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNO", new HttpClient(handler));
+        var publisher = new GatheringTelegramPublisher(new RecordingGroupSender(bot), bot, new(), NullLogger<GatheringTelegramPublisher>.Instance);
+        var gathering = Gathering();
+        gathering.MaximumPlayers = 20;
+        gathering.Guests = Enumerable.Range(1, 18).Select(i => new GameGatheringGuest
+            { DisplayName = $"{i}. {new string('я', 70)}", Id = i }).ToList();
+        if (hasImage)
+        {
+            var game = GatheringGameSnapshotSerializer.Deserialize(gathering.GameSnapshotJson);
+            gathering.GameSnapshotJson = GatheringGameSnapshotSerializer.Serialize(game with { ImageUrl = "https://images.example/table.jpg" });
+        }
+        var send = await publisher.PrepareNewAsync(gathering, new("club", "Клуб", -1001, BotMode.Club, "UTC"), default, "Игра <&>.");
+        await send(default);
+
+        var sends = handler.Methods.Zip(handler.Bodies).Where(x => x.First.StartsWith("send")).ToArray();
+        var expected = new List<string>();
+        if (hasImage) expected.Add("sendPhoto");
+        if (!hasImage || rejectsImage) expected.Add("sendMessage");
+        Assert.Equal(expected, sends.Select(x => x.First));
+        foreach (var (method, body) in sends)
+        {
+            using var payload = JsonDocument.Parse(body);
+            var photo = method == "sendPhoto";
+            var html = payload.RootElement.GetProperty(photo ? "caption" : "text").GetString()!;
+            Assert.InRange(GatheringPresentationServiceTests.Visible(html).Length, photo ? 1 : 1025, photo ? 1024 : 4096);
+            Assert.Contains("<blockquote>Игра &lt;&amp;&gt;.</blockquote>", html);
+            Assert.Contains("👥 19/20:", html);
+            if (photo) Assert.Equal("https://images.example/table.jpg", payload.RootElement.GetProperty("photo").GetString());
+            Assert.Equal("Открыть сбор", Assert.Single(KeyboardButtons(body)).Text);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task OldLargeGatheringWithGuestsEditsSameMessageWithinCaptionLimit(bool textMessage, bool cancelled)
+    public async Task OldLargeGatheringWithGuestsEditsOriginalPhotoOrTextWithinItsOwnLimit(bool textMessage, bool cancelled)
     {
         var handler = new RecordingHandler((method, _) => textMessage && method == "editMessageCaption"
             ? Error("Bad Request: there is no caption in the message to edit") : null);
@@ -52,17 +92,18 @@ public sealed class GatheringTelegramPublisherTests
 
         using var body = JsonDocument.Parse(handler.Bodies.Last());
         var html = body.RootElement.GetProperty(textMessage ? "text" : "caption").GetString()!;
-        var visible = System.Xml.Linq.XElement.Parse("<root>" + html + "</root>").Value;
-        Assert.InRange(visible.Length, 1, 1024);
+        var visible = GatheringPresentationServiceTests.Visible(html);
+        Assert.InRange(visible.Length, textMessage ? 1025 : 1, textMessage ? 4096 : 1024);
         Assert.Contains("Новое описание", visible);
-        Assert.Contains("За столом: 10 из 12", visible);
-        Assert.Contains("В карточке сбора ещё", visible);
+        Assert.Contains("👥 10/12:", visible);
+        if (!textMessage) Assert.Matches(@"👥 10/12: .+, ещё \d+\n", visible);
         Assert.Contains("Дополнений: 10 · список в сборе", visible);
-        var state = cancelled ? "Сбор отменён." : "Запись открыта. Минимум набран.";
-        Assert.Equal(state, visible.Split('\n')[1].TrimEnd('\r'));
+        var state = cancelled ? "❌ Сбор отменён" : "🟢 Состав набран, есть ещё 2 места";
+        Assert.Contains($"\n\n<b>{state}</b>", html);
         if (cancelled) Assert.Contains("Не набралось достаточно участников", visible);
-        Assert.Contains("Организатор:", visible);
         Assert.Equal(777, body.RootElement.GetProperty("message_id").GetInt32());
+        Assert.Equal("HTML", body.RootElement.GetProperty("parse_mode").GetString(), ignoreCase: true);
+        Assert.Equal("Открыть сбор", Assert.Single(KeyboardButtons(handler.Bodies.Last())).Text);
         Assert.DoesNotContain(handler.Methods, x => x.StartsWith("send", StringComparison.OrdinalIgnoreCase));
     }
 
@@ -74,10 +115,10 @@ public sealed class GatheringTelegramPublisherTests
             gathering.Participants.Add(new GameGatheringParticipant
             {
                 Status = GatheringParticipationStatus.Confirmed,
-                Participant = new Participant { TelegramUserId = 1234567890 + i, DisplayName = "Игрок <&> " + new string('&', 35) }
+                Participant = new Participant { TelegramUserId = 1234567890 + i, DisplayName = "Игрок <&> " + new string('&', 60) }
             });
         var html = new GatheringPresentationService().BuildTelegramAnnouncement(gathering,
-            new BotCommunity("club", "Клуб", -1001, BotMode.Club, "UTC")).HtmlText;
+            new BotCommunity("club", "Клуб", -1001, BotMode.Club, "UTC")).HtmlCaption;
         Assert.True(html.Length > 1024);
         Assert.True(System.Xml.Linq.XElement.Parse("<root>" + html + "</root>").Value.Length <= 1024);
         Assert.DoesNotContain("Состав и дополнения", html);
@@ -201,6 +242,15 @@ public sealed class GatheringTelegramPublisherTests
             CancellationToken token) { Attempts++; throw new InvalidOperationException(); }
         public Task<Message> SendPhotoAsync(string key, InputFile photo, string caption, ParseMode mode,
             ReplyMarkup? markup, CancellationToken token) { Attempts++; throw new InvalidOperationException(); }
+    }
+
+    private sealed class RecordingGroupSender(ITelegramBotClient bot) : ITelegramGroupMessageSender
+    {
+        public Task<Message> SendMessageAsync(string key, string text, ParseMode mode, ReplyMarkup? markup, CancellationToken ct) =>
+            bot.SendMessage(-1001, text, parseMode: mode, replyMarkup: markup, cancellationToken: ct);
+
+        public Task<Message> SendPhotoAsync(string key, InputFile photo, string caption, ParseMode mode, ReplyMarkup? markup, CancellationToken ct) =>
+            bot.SendPhoto(-1001, photo, caption: caption, parseMode: mode, replyMarkup: markup, cancellationToken: ct);
     }
 
     private sealed class RecordingHandler(

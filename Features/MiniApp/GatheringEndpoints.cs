@@ -131,7 +131,7 @@ internal static class GatheringEndpoints
         AppDbContext dbContext, TelegramMiniAppAuthenticator authenticator,
         CommunityContextResolver resolver,
         IAdminAuthorizationService authorization, GatheringPresentationService presentation,
-        TimeProvider timeProvider, PrivateChatCapability privateChat, GameProviderService providers, RecruitmentDigestService recruitment,
+        TimeProvider timeProvider, PrivateChatCapability privateChat, GameProviderService providers, RecruitmentDigestService recruitment, GameSummaryService summaries,
         CancellationToken cancellationToken)
     {
         var identity = MiniAppEndpointSupport.Authenticate(request, authenticator);
@@ -171,6 +171,8 @@ internal static class GatheringEndpoints
         return Results.Ok(new
         {
             Gathering = presentation.BuildDetails(gathering, resolvedCommunity),
+            ShortDescriptionRu = string.IsNullOrWhiteSpace(gathering.Description) && snapshot.BggId is long gameId
+                ? await summaries.DemandAsync(gameId, cancellationToken) : null,
             Provider = await providers.ForGatheringAsync(gathering, participant.Id, cancellationToken),
             CanRecordPlay = GatheringAccessPolicy.CanRecordPlay(gathering, participant.Id, canAdminister),
             Status = gathering.Status.ToString(),

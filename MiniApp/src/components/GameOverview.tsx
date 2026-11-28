@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { api } from "../api/client";
 import { formatDuration } from "../app/format";
 import type { GameCardData } from "./GameCard";
 import { ComplexityBadge, ComplexityDetails } from "./ComplexityBadge";
@@ -7,7 +8,7 @@ import { GameTaxonomy } from "./GameTaxonomy";
 import { Card, Cover } from "./Ui";
 
 type GameInformation = GameCardData & {
-  bggId: number; bggUrl?: string; yearPublished?: number; minAge?: number; description?: string;
+  bggId: number; bggUrl?: string; yearPublished?: number; minAge?: number; description?: string; shortDescriptionRu?: string | null;
   typeNames?: string[]; types?: string[];
   categories?: (string | { name: string })[]; mechanics?: { name: string }[];
 };
@@ -29,9 +30,22 @@ export function GameOverview({ game, children }: { game: GameInformation; childr
 }
 
 export function GameDescription({ game }: { game: GameInformation }) {
+  const { bggId, shortDescriptionRu } = game;
+  const [cached, setCached] = useState<{ id: number; text: string }>();
+  useEffect(() => {
+    if (shortDescriptionRu !== undefined || !bggId) return;
+    const controller = new AbortController();
+    api<{ shortDescriptionRu?: string }>(`/games/${bggId}/summary`, { signal: controller.signal })
+      .then(value => {
+        if (!controller.signal.aborted && value?.shortDescriptionRu) setCached({ id: bggId, text: value.shortDescriptionRu });
+      }).catch(() => { /* The saved game remains readable offline. */ });
+    return () => controller.abort();
+  }, [bggId, shortDescriptionRu]);
+  const summary = shortDescriptionRu === undefined && cached?.id === bggId ? cached.text : shortDescriptionRu;
   const types = game.typeNames ?? game.types;
   return <>
-    {game.description && <details className="content-section detail-section detail-disclosure"><summary>Об игре</summary><div>{game.description.split("\n").map((text, i) => text ? <p key={i}>{text}</p> : null)}</div></details>}
+    {summary && <section className="content-section detail-section"><h2>Об игре</h2><p>{summary}</p></section>}
+    {game.description && game.description !== summary && <details className="content-section detail-section detail-disclosure"><summary>{summary ? "Полное описание" : "Об игре"}</summary><div>{game.description.split("\n").map((text, i) => text ? <p key={i}>{text}</p> : null)}</div></details>}
     {Boolean(game.complexityInfo || types?.length || game.categories?.length || game.mechanics?.length) && <details className="content-section detail-section detail-disclosure game-characteristics"><summary>Характеристики игры</summary><ComplexityDetails info={game.complexityInfo} />
       <GameTaxonomy typeNames={types} categoryNames={game.categories?.map(item => typeof item === "string" ? item : item.name)} mechanicNames={game.mechanics?.map(item => item.name)} />
     </details>}

@@ -16,19 +16,26 @@ public static class GatheringListQuery
 {
     public static IQueryable<GameGathering> ForGame(AppDbContext db, string communityKey, long? bggId)
     {
-        if (bggId is null) return db.GameGatherings.Where(x => x.CommunityKey == communityKey);
+        var games = bggId.HasValue ? WithGame(db, bggId.Value) : db.GameGatherings;
+        return games.Where(x => x.CommunityKey == communityKey);
+    }
+
+    internal static IQueryable<GameGathering> WithGame(AppDbContext db, long bggId)
+    {
         if (db.Database.IsRelational())
         {
-            var id = bggId.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var id = bggId.ToString(System.Globalization.CultureInfo.InvariantCulture);
             return db.GameGatherings.FromSqlInterpolated($"""
-                SELECT * FROM "GameGatherings" WHERE "CommunityKey" = {communityKey}
-                AND COALESCE("GameSnapshotJson"->>'bggId', "GameSnapshotJson"->>'BggId') = {id}
+                SELECT * FROM "GameGatherings"
+                WHERE COALESCE("GameSnapshotJson"->>'bggId', "GameSnapshotJson"->>'BggId') = {id}
                 """);
         }
-        var ids = db.GameGatherings.AsNoTracking().Where(x => x.CommunityKey == communityKey).AsEnumerable()
-            .Where(x => GatheringGameSnapshotSerializer.Deserialize(x.GameSnapshotJson).BggId == bggId).Select(x => x.Id).ToArray();
-        return db.GameGatherings.Where(x => x.CommunityKey == communityKey && ids.Contains(x.Id));
+        var ids = db.GameGatherings.AsNoTracking().AsEnumerable()
+            .Where(x => GatheringGameSnapshotSerializer.Deserialize(x.GameSnapshotJson).BggId == bggId)
+            .Select(x => x.Id).ToArray();
+        return db.GameGatherings.Where(x => ids.Contains(x.Id));
     }
+
     public static bool TryParse(string? scope, string? legacyView, string? legacyStatus,
         out GatheringListScope parsedScope)
     {

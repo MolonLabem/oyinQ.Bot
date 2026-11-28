@@ -41,29 +41,29 @@ public sealed class GatheringPresentationServiceTests
         var html = service.BuildTelegramAnnouncement(g, community, missing).HtmlText;
         Assert.Contains("90–\u2060120\u00a0мин", html);
         Assert.Contains(missing.Warning!, html);
-        Assert.True(html.IndexOf(missing.Warning!, StringComparison.Ordinal) > html.IndexOf("За столом:", StringComparison.Ordinal));
-        Assert.True(html.IndexOf(missing.Warning!, StringComparison.Ordinal) < html.IndexOf("Организатор:", StringComparison.Ordinal));
+        Assert.True(html.IndexOf(missing.Warning!, StringComparison.Ordinal) > html.IndexOf("👥", StringComparison.Ordinal));
+        Assert.True(html.IndexOf(missing.Warning!, StringComparison.Ordinal) < html.IndexOf("📖", StringComparison.Ordinal));
         g.Status = GatheringStatus.Cancelled;
         Assert.Null(service.BuildCard(g, community, missing).BoxWarning);
         Assert.DoesNotContain(missing.Warning!, service.BuildTelegramAnnouncement(g, community, missing).HtmlText);
     }
 
     [Theory]
-    [InlineData(GatheringStatus.Cancelled, "Сбор отменён.")]
-    [InlineData(GatheringStatus.Closed, "Запись закрыта.")]
-    [InlineData(GatheringStatus.Completed, "Запись завершена.")]
-    public void ClosedOrPastAnnouncementsLeadWithStateAndNeverInviteMorePlayers(GatheringStatus status, string label)
+    [InlineData(GatheringStatus.Cancelled, "❌ Сбор отменён")]
+    [InlineData(GatheringStatus.Closed, "🔒 Запись закрыта")]
+    [InlineData(GatheringStatus.Completed, "🏁 Сбор завершён")]
+    public void ClosedOrPastAnnouncementsEndWithStateAndNeverInviteMorePlayers(GatheringStatus status, string label)
     {
         var g = CreateGathering(true); g.Status = status; g.CancellationReason = "Причина <&>";
         var service = new GatheringPresentationService();
         var html = service.BuildTelegramAnnouncement(g, Community).HtmlText;
-        Assert.Equal(label, html.Split('\n')[1].TrimEnd('\r'));
-        Assert.Contains("В очереди: 1", html);
+        var ending = $"\n\n<b>{label}</b>" + (status == GatheringStatus.Cancelled ? "\nПричина: Причина &lt;&amp;&gt;" : "");
+        Assert.EndsWith(ending, html);
+        Assert.Contains("⏳ В очереди: Антон", html);
         Assert.Null(service.BuildCard(g, Community).Recruitment); Assert.Null(service.BuildDetails(g, Community).Recruitment);
-        Assert.DoesNotContain("ждём", html); Assert.DoesNotContain("для начала", html);
-        Assert.Contains("За столом: 2 из 5", html);
-        if (status == GatheringStatus.Cancelled) Assert.Contains("Причина &lt;&amp;&gt;", html.Split('\n')[2]);
-        else Assert.DoesNotContain("Причина:", html);
+        Assert.DoesNotContain("Ищем", html); Assert.DoesNotContain("Для старта", html);
+        Assert.Contains("👥 2/5:", html);
+        if (status != GatheringStatus.Cancelled) Assert.DoesNotContain("Причина:", html);
     }
 
     private static readonly BotCommunity Community =
@@ -183,23 +183,16 @@ public sealed class GatheringPresentationServiceTests
         Assert.Equal(120, card.Description?.Length);
         Assert.EndsWith("…", card.Description);
         var html = announcement.HtmlText;
-        var lines = html.Split('\n').Select(x => x.TrimEnd('\r')).ToArray();
-        Assert.Equal("<b>🎲 Terraforming Mars</b>", lines[0]);
-        Assert.Equal("Запись открыта. Минимум набран.", lines[1]);
-        Assert.Equal("", lines[2]);
-        Assert.Equal("📅 сб, 5 сентября, 19:00 ·\u00a090–\u2060120\u00a0мин", lines[3]);
-        Assert.Equal("За столом: 2 из 5", lines[4]);
-        var sections = new[] { "Сложность: средняя", "Дополнения:", gathering.Description, "Организатор:", "объяснит правила", "Участники:", "Алия", "В очереди: 1" };
-        var previous = -1;
-        foreach (var section in sections)
+        Assert.Equal(new[]
         {
-            var position = html.IndexOf(section, StringComparison.Ordinal);
-            Assert.True(position > previous, $"Missing or out of order: {section}");
-            previous = position;
-        }
-        Assert.EndsWith("В очереди: 1", html);
-        Assert.DoesNotContain(" — ", html);
-        Assert.DoesNotContain("ждём", html);
+            "<b>Terraforming Mars</b> | 🟡 Средняя",
+            "📅 сб, 5 сентября, 19:00 | ⏱️ 90–\u2060120\u00a0мин",
+            "👥 2/5: Sardar, Алия",
+            "⏳ В очереди: Антон",
+            "Дополнения: Hellas &amp; Elysium, Prelude",
+            "", "📖 Правила объясню", $"<blockquote>{gathering.Description}</blockquote>",
+            "", "<b>🔴 Для старта нужен ещё 1 игрок</b>"
+        }, html.Split('\n'));
         Assert.Equal("https://images.example/large.jpg", announcement.ImageUrl);
     }
 
@@ -214,30 +207,26 @@ public sealed class GatheringPresentationServiceTests
         g.Expansions = Enumerable.Range(1, 12).Select(i => new GameGatheringExpansion
             { BggId = i, Name = new string('Д', 100) }).ToList();
 
-        var html = new GatheringPresentationService().BuildTelegramAnnouncement(g, Community).HtmlText;
-        var visible = System.Xml.Linq.XElement.Parse("<root>" + html + "</root>").Value;
+        var html = new GatheringPresentationService().BuildTelegramAnnouncement(g, Community).HtmlCaption;
+        var visible = Visible(html);
         Assert.InRange(visible.Length, 1, 1024);
         Assert.Contains(g.Description, visible);
         Assert.Contains("Дополнений: 12 · список в сборе", visible);
         Assert.Contains("Алия &lt;&amp;&gt;", html);
         Assert.Contains("Сергей <i>(гость)</i>", html);
-        Assert.Contains("За столом: 3 из 5", visible);
-        Assert.DoesNotContain("Продолжение", visible);
-        Assert.Contains($"Сергей <i>(гость)</i>{Environment.NewLine}В очереди: 1", html);
+        Assert.Contains("👥 3/5: Sardar, Алия <&>, Сергей (гость)\n⏳ В очереди: Антон", visible);
     }
 
     [Fact]
-    public void LargeRosterHasBoundedPreviewEvenBelowCaptionLimit()
+    public void CompleteRosterIsShownWhenItFitsTheCaption()
     {
         var g = CreateGathering(true);
         g.Participants.Clear();
         g.Guests = Enumerable.Range(1, 10).Select(i => new GameGatheringGuest
             { Id = i, DisplayName = $"Гость {i}" }).ToList();
         var html = new GatheringPresentationService().BuildTelegramAnnouncement(g, Community).HtmlText;
-        Assert.Contains("Гость 4", html);
-        Assert.DoesNotContain("Гость 5", html);
-        Assert.Contains("В карточке сбора ещё 6.", html);
-        Assert.Equal(4, html.Split("<i>(гость)</i>").Length - 1);
+        Assert.Contains("Гость 10", html);
+        Assert.Equal(10, html.Split("<i>(гость)</i>").Length - 1);
     }
 
     [Fact]
@@ -251,19 +240,22 @@ public sealed class GatheringPresentationServiceTests
         var html = service.BuildTelegramAnnouncement(g, Community).HtmlText;
         Assert.Empty(service.BuildCard(g, Community).RulesText);
         Assert.Empty(service.BuildDetails(g, Community).RulesText);
-        Assert.DoesNotContain("объяснит правила", html);
+        Assert.DoesNotContain("Правила", html);
         Assert.DoesNotContain("Опыт", html);
         Assert.DoesNotContain("Дополнения", html);
         Assert.DoesNotContain("Участники:", html);
-        Assert.DoesNotContain(string.Concat(Enumerable.Repeat(Environment.NewLine, 3)), html);
+        Assert.DoesNotContain("<blockquote", html);
+        Assert.DoesNotContain("В очереди", html);
+        Assert.DoesNotContain("\n\n\n", html);
+        Assert.Contains("👥 1/5: Sardar\n\n<b>🔴", html);
     }
 
     [Theory]
-    [InlineData(0, GatheringStatus.Recruiting, "🟡 Нужен +2", "Запись открыта.\nДля старта нужны ещё 2 игрока.")]
-    [InlineData(1, GatheringStatus.Recruiting, "🟡 Нужен +1", "Запись открыта.\nДля старта нужен ещё 1 игрок.")]
-    [InlineData(2, GatheringStatus.Ready, "✅ Набрано · есть места", "Запись открыта. Минимум набран.")]
-    [InlineData(3, GatheringStatus.Ready, "✅ Набрано · есть места", "Запись открыта. Минимум набран.")]
-    [InlineData(4, GatheringStatus.Full, "⏳ Мест нет · можно в очередь", "Мест нет. Можно в очередь.")]
+    [InlineData(0, GatheringStatus.Recruiting, "🟡 Нужен +2", "🔴 Для старта нужны ещё 2 игрока")]
+    [InlineData(1, GatheringStatus.Recruiting, "🟡 Нужен +1", "🔴 Для старта нужен ещё 1 игрок")]
+    [InlineData(2, GatheringStatus.Ready, "✅ Набрано · есть места", "🟡 Ищем ещё 1 игрока")]
+    [InlineData(3, GatheringStatus.Ready, "✅ Набрано · есть места", "🟢 Состав набран, есть ещё 1 место")]
+    [InlineData(4, GatheringStatus.Full, "⏳ Мест нет · можно в очередь", "✅ Состав набран")]
     public void ActiveStatusUsesCanonicalOccupancyAcrossCardsDetailsAndTelegram(
         int guests, GatheringStatus status, string expected, string announcementStatus)
     {
@@ -276,21 +268,90 @@ public sealed class GatheringPresentationServiceTests
         Assert.Equal(expected, service.BuildCard(g, Community).StatusText);
         Assert.Equal(expected, service.BuildDetails(g, Community).StatusText);
         var message = service.BuildTelegramAnnouncement(g, Community).HtmlText.ReplaceLineEndings("\n");
-        Assert.StartsWith($"<b>🎲 Terraforming Mars</b>\n{announcementStatus}\n\n📅", message);
+        Assert.EndsWith($"\n\n<b>{announcementStatus}</b>", message);
     }
 
     [Fact]
-    public void TruncatedProseExplicitlyPointsToTheGatheringAndKeepsValidHtml()
+    public void AuthorQuoteRetainsOriginalWordsAndLinesBeforeFallingBackToSavedGameText()
+    {
+        var g = CreateGathering(false);
+        var service = new GatheringPresentationService();
+        const string fallback = "Game & goal.";
+        const string author = "Го <форбик>\n\n  Как есть & без правок!";
+        g.Description = author;
+        var html = service.BuildTelegramAnnouncement(g, Community, gameDescription: fallback).HtmlCaption;
+        Assert.Contains("<blockquote>Го &lt;форбик&gt;\n\n  Как есть &amp; без правок!</blockquote>", html);
+        Assert.DoesNotContain("Game", html);
+        g.Description = "  \t";
+        var automatic = service.BuildTelegramAnnouncement(g, Community, gameDescription: fallback).HtmlCaption;
+        Assert.Contains("<blockquote>Game &amp; goal.</blockquote>", automatic);
+        Assert.DoesNotContain("<blockquote", service.BuildTelegramAnnouncement(g, Community).HtmlText);
+        Assert.Equal("  \t", service.BuildDetails(g, Community).Description);
+    }
+
+    [Fact]
+    public void RosterStartsWithOrganizerThenOrdersSignupsAndGuestReservationsAndListsQueueSeparately()
+    {
+        var g = CreateGathering(false);
+        g.OrganizerDisplayNameOverride = "Орг <&>";
+        var t = DateTimeOffset.UnixEpoch;
+        GameGatheringParticipant Member(int id, int minutes, GatheringParticipationStatus status, string name) => new()
+        {
+            Id = id, ParticipantId = id, Participant = new() { Id = id, DisplayName = name }, JoinedAt = t.AddMinutes(minutes), Status = status
+        };
+        var late = Member(5, 3, GatheringParticipationStatus.Confirmed, "Поздний");
+        late.DisplayNameOverride = "Ali";
+        g.Participants = [late, Member(6, 4, GatheringParticipationStatus.Waitlisted, "Максим"),
+            Member(4, 1, GatheringParticipationStatus.Confirmed, "Диана"), Member(8, -1, GatheringParticipationStatus.Withdrawn, "Ушёл"),
+            Member(7, 2, GatheringParticipationStatus.Waitlisted, "Виктор")];
+        g.Guests = [new() { Id = 9, CreatedAt = t.AddMinutes(2), DisplayName = "Место для Нины" }];
+        var html = new GatheringPresentationService().BuildTelegramAnnouncement(g, Community).HtmlCaption;
+        Assert.Contains("👥 4/5: Орг &lt;&amp;&gt;, Диана, Место для Нины <i>(гость)</i>, Ali\n⏳ В очереди: Виктор, Максим", html);
+        Assert.DoesNotContain("Ушёл", html);
+        Assert.Equal(5, g.Participants.First().Id);
+    }
+
+    [Theory]
+    [InlineData(2, "2 места")]
+    [InlineData(5, "5 мест")]
+    [InlineData(11, "11 мест")]
+    [InlineData(21, "21 место")]
+    public void WishGatheringUsesCanonicalRosterAndKeepsCampBoxWarning(int remaining, string seats)
+    {
+        var g = CreateGathering(false);
+        g.Participants.Clear();
+        g.MinimumPlayers = g.DesiredPlayers = 1;
+        g.MaximumPlayers = 1 + remaining;
+        var game = GatheringGameSnapshotSerializer.Deserialize(g.GameSnapshotJson);
+        g.GameSnapshotJson = GatheringGameSnapshotSerializer.Serialize(game with { Source = "demand" });
+        var html = new GatheringPresentationService().BuildTelegramAnnouncement(g, Community with { Mode = BotMode.Camp },
+            GameProviderService.Describe(false, [])).HtmlCaption;
+        Assert.Contains($"👥 1/{g.MaximumPlayers}: Sardar", html);
+        Assert.Contains("Коробка пока не подтверждена", html);
+        Assert.EndsWith($"<b>🟢 Состав набран, есть ещё {seats}</b>", html);
+    }
+
+    [Fact]
+    public void LongHistoricalProseFitsBothTransportsAndPreservesOriginalDetails()
     {
         var g = CreateGathering(true);
         g.Status = GatheringStatus.Cancelled;
         g.CancellationReason = new string('я', 158) + "🎲<&>" + new string('я', 250);
-        var html = new GatheringPresentationService().BuildTelegramAnnouncement(g, Community).HtmlText;
-        var visible = System.Xml.Linq.XElement.Parse("<root>" + html + "</root>").Value;
-        Assert.Contains("Сбор отменён.", visible);
-        Assert.Contains("Полный текст в карточке сбора.", visible);
-        Assert.DoesNotContain("\uFFFD", visible);
-        Assert.InRange(visible.Length, 1, 1024);
+        g.Description = "Первая строка\n" + string.Concat(Enumerable.Repeat("🎲<&>", 1300));
+        var service = new GatheringPresentationService();
+        var announcement = service.BuildTelegramAnnouncement(g, Community);
+        foreach (var (html, limit) in new[] { (announcement.HtmlCaption, 1024), (announcement.HtmlText, 4096) })
+        {
+            var visible = Visible(html);
+            Assert.Contains("❌ Сбор отменён\nПричина: ", visible);
+            Assert.Contains("<blockquote expandable>Первая строка\n", html);
+            Assert.Contains("…</blockquote>", html);
+            Assert.DoesNotContain("\uFFFD", visible);
+            Assert.InRange(visible.Length, 1, limit);
+        }
+        Assert.True(Visible(announcement.HtmlText).Length > 1024);
+        Assert.Equal(g.Description, service.BuildDetails(g, Community).Description);
+        Assert.Equal(g.CancellationReason, service.BuildDetails(g, Community).CancellationReason);
     }
 
     [Theory]
@@ -305,9 +366,8 @@ public sealed class GatheringPresentationServiceTests
         var service = new GatheringPresentationService();
         Assert.Null(service.BuildCard(gathering, Community).ComplexityInfo);
         var unknown = service.BuildTelegramAnnouncement(gathering, Community).HtmlText;
-        Assert.Equal("<b>🎲 Terraforming Mars</b>", unknown.Split('\n')[0].TrimEnd('\r'));
-        Assert.DoesNotContain("Сложность:", unknown);
-        Assert.Equal("📅 сб, 5 сентября, 19:00", unknown.Split('\n')[3].TrimEnd('\r'));
+        Assert.Equal("<b>Terraforming Mars</b>", unknown.Split('\n')[0]);
+        Assert.Equal("📅 сб, 5 сентября, 19:00", unknown.Split('\n')[1]);
         var snapshot = GatheringGameSnapshotSerializer.Deserialize(gathering.GameSnapshotJson);
         gathering.GameSnapshotJson = GatheringGameSnapshotSerializer.Serialize(snapshot with
         { ComplexityWeight = 2.1234m, Complexity = level });
@@ -315,14 +375,15 @@ public sealed class GatheringPresentationServiceTests
         Assert.Equal(label, card.ComplexityInfo!.DisplayName);
         Assert.Equal(2.1234m, card.ComplexityInfo.Weight);
         Assert.Equal(card.ComplexityInfo, service.BuildDetails(gathering, Community).ComplexityInfo);
-        var difficulty = $"Сложность: {label.ToLowerInvariant()}";
+        var color = level <= GameComplexity.MediumLight ? "🟢" : level == GameComplexity.Medium ? "🟡" : "🔴";
+        var difficulty = $" | {color} {label}";
         Assert.Contains(difficulty, service.BuildTelegramAnnouncement(gathering, Community).HtmlText);
         gathering.Description = new string('x', 220);
         for (var index = 0; index < 30; index++)
             gathering.Guests.Add(new GameGatheringGuest { DisplayName = new string('я', 100) });
-        var html = service.BuildTelegramAnnouncement(gathering, Community).HtmlText;
+        var html = service.BuildTelegramAnnouncement(gathering, Community).HtmlCaption;
         Assert.Contains(difficulty, html);
-        var visible = System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(html, "<[^>]+>", ""));
+        var visible = Visible(html);
         Assert.True(visible.Length <= 1024);
     }
 
@@ -354,8 +415,8 @@ public sealed class GatheringPresentationServiceTests
         OrganizerParticipant = new Participant { DisplayName = "Sardar" },
         Participants =
         [
-            new GameGatheringParticipant { ParticipantId = 2, Status = GatheringParticipationStatus.Confirmed },
-            new GameGatheringParticipant { ParticipantId = 3, Status = GatheringParticipationStatus.Waitlisted }
+            new GameGatheringParticipant { ParticipantId = 2, Participant = new() { DisplayName = "Алия" }, Status = GatheringParticipationStatus.Confirmed },
+            new GameGatheringParticipant { ParticipantId = 3, Participant = new() { DisplayName = "Антон" }, Status = GatheringParticipationStatus.Waitlisted }
         ],
         Expansions =
         [
@@ -363,4 +424,7 @@ public sealed class GatheringPresentationServiceTests
             new GameGatheringExpansion { BggId = 3, Name = "Hellas & Elysium" }
         ]
     };
+    internal static string Visible(string html) => System.Xml.Linq.XElement.Parse(
+        "<root>" + html.Replace("<blockquote expandable>", "<blockquote expandable=\"true\">") + "</root>",
+        System.Xml.Linq.LoadOptions.PreserveWhitespace).Value;
 }
