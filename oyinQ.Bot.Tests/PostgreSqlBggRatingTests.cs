@@ -52,13 +52,16 @@ public sealed partial class PostgreSqlStabilizationTests
         Assert.Equal(9m, rated.Items[0].BggRating); Assert.Null(rated.Items[2].BggRating);
         Assert.Equal(45, rated.Items[0].MinPlayTimeMinutes); Assert.Equal(60, rated.Items[0].MaxPlayTimeMinutes);
         Assert.Equal([1, 4, 0], rated.Items.Select(x => x.CompletedGatherings));
-        Assert.All(rated.Items, x => Assert.Equal(0, x.RecordedPlays));
+        // Game 42 has two completed gatherings. Game 43 also has an explicit negative outcome and two unsettled statuses.
+        Assert.Equal([2, 1, 0], rated.Items.Select(x => x.RecordedPlays));
         Assert.Empty(await db.GatheringPlayRecords.ToArrayAsync());
         var popular = await service.ListAsync("club", BotMode.Club, actor.TelegramUserId, new(null, null, [], [], "popular"), default);
         Assert.Equal([43L, 42L, 44L], popular.Items.Select(x => x.BggId));
         var alphabetical = await service.ListAsync("club", BotMode.Club, actor.TelegramUserId, new(null, null, [], [], "name"), default);
         Assert.Equal([42L, 44L, 43L], alphabetical.Items.Select(x => x.BggId));
-        Assert.Equal(9m, (await service.DetailsAsync("club", BotMode.Club, actor.TelegramUserId, 42, default)).BggRating);
+        var detail = await service.DetailsAsync("club", BotMode.Club, actor.TelegramUserId, 42, default);
+        Assert.Equal(9m, detail.BggRating);
+        Assert.Equal(2, detail.RecordedPlays);
         Assert.Equal(3, (await service.ListAsync("club", BotMode.Club, actor.TelegramUserId, new(null, null, [], [], "rating"), default, countOnly: true)).Total);
     }
 
