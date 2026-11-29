@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using oyinQ.Bot.Common.Options;
 using oyinQ.Bot.Data;
 using oyinQ.Bot.Features.Catalog;
+using oyinQ.Bot.Integrations.BoardGameGeek;
 using oyinQ.Bot.Integrations.OpenAI;
 
 namespace oyinQ.Bot.Tests;
@@ -49,6 +50,32 @@ public sealed partial class PostgreSqlStabilizationTests
         new(db, new(settings, http), settings, clock, NullLogger<GameSummaryProcessor>.Instance);
 
     [PostgreSqlFact]
+    public async Task OpeningLegacyGameFetchesPublicBaseTextOnceAndPublishesRussianSummary()
+    {
+        await using var database = await Database.CreateAsync();
+        await using var db = database.Open();
+        var settings = SummarySettings(bgg: true);
+        var bggSettings = Options.Create(new BggOptions { ApiToken = "test" });
+        var source = new SummaryHandler(() => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""<items><item type="boardgame" id="42"><name type="primary" value="Routes"/><description>Players choose routes and collect cargo.</description></item></items>""")
+        }));
+        using var bggHttp = new HttpClient(source) { BaseAddress = new Uri("https://bgg.test") };
+        var service = new GameSummaryService(db, settings, Time, bgg: new BoardGameGeekClient(bggHttp, bggSettings), bggOptions: bggSettings);
+        Assert.Null((await service.ReadViewAsync(42, default)).ShortDescriptionRu);
+        Assert.Equal(0, source.Calls);
+        Assert.Null(await service.DemandAsync(42, default));
+        Assert.True((await service.ReadViewAsync(42, default)).Pending);
+        Assert.Null(await service.DemandAsync(42, default));
+        Assert.Equal(1, source.Calls);
+        using var openAi = new HttpClient(new SummaryHandler(() => Task.FromResult(SummaryResponse())));
+        Assert.True(await SummaryProcessor(db, settings, Time, openAi).ProcessOneAsync(default));
+        Assert.Equal(new GameSummaryView(SummaryText, false), await service.ReadViewAsync(42, default));
+        await service.Sources.RecordBggSourceAsync(43, "Игра", "Игроки строят города.", default);
+        Assert.Equal("Игроки строят города.", await service.ReadAsync(43, default));
+    }
+
+    [PostgreSqlFact]
     public async Task GameSummarySourcesNeedExplicitDemandAndGenerationNeedsPermission()
     {
         await using var database = await Database.CreateAsync();
@@ -56,18 +83,18 @@ public sealed partial class PostgreSqlStabilizationTests
         var settings = SummarySettings();
         var summaries = new GameSummaryService(db, settings, Time);
         Assert.Null(await summaries.DemandAsync(99, default));
-        await summaries.RecordBggSourceAsync(98, "Game", "  ", default);
+        await summaries.Sources.RecordBggSourceAsync(98, "Game", "  ", default);
         Assert.Empty(await db.GameSummaries.ToArrayAsync());
-        await Assert.ThrowsAsync<ArgumentException>(() => summaries.SetLicensedSourceAsync(9, "<b></b>", SourceText, default));
+        await Assert.ThrowsAsync<ArgumentException>(() => summaries.Sources.SetLicensedSourceAsync(9, "<b></b>", SourceText, default));
 
         for (int id = 1; id <= 3; id++)
-            await summaries.RecordBggSourceAsync(id, "Provider title", SourceText, default);
-        await summaries.SetLicensedSourceAsync(2, "Publisher title", "A publisher sentence.", default);
-        await summaries.RecordBggSourceAsync(2, "Provider title", "A later BGG response.", default);
-        await summaries.RecordBggSourceAsync(3, "Provider title", SourceText + " " + new string('x', 305) + ".", default);
-        Assert.Equal(SourceText, await summaries.DemandAsync(1, default));
+            await summaries.Sources.RecordBggSourceAsync(id, "Provider title", SourceText, default);
+        await summaries.Sources.SetLicensedSourceAsync(2, "Publisher title", "A publisher sentence.", default);
+        await summaries.Sources.RecordBggSourceAsync(2, "Provider title", "A later BGG response.", default);
+        await summaries.Sources.RecordBggSourceAsync(3, "Provider title", SourceText + " " + new string('x', 305) + ".", default);
+        Assert.Null(await summaries.DemandAsync(1, default));
         Assert.Null(await summaries.DemandAsync(3, default));
-        Assert.Equal("A publisher sentence.", await summaries.ReadAsync(2, default));
+        Assert.Null(await summaries.ReadAsync(2, default));
         foreach (var options in new[] { new OpenAiOptions(), new OpenAiOptions { Enabled = true } })
             await new GameSummaryService(db, Options.Create(options), Time).DemandAsync(2, default);
         Assert.False(await db.GameSummaries.AnyAsync(x => x.NextAttemptAt.HasValue));
@@ -94,10 +121,10 @@ public sealed partial class PostgreSqlStabilizationTests
         Assert.Equal(1, ledger.Requests);
         var worker = SummaryProcessor(db, settings, Time, http);
         Assert.False(await worker.ProcessOneAsync(default));
-        await summaries.SetLicensedSourceAsync(2, "Publisher title", "A    publisher sentence.", default);
+        await summaries.Sources.SetLicensedSourceAsync(2, "Publisher title", "A    publisher sentence.", default);
         await summaries.DemandAsync(2, default);
         Assert.False(await worker.ProcessOneAsync(default));
-        await summaries.SetLicensedSourceAsync(2, "Publisher title", "Changed source.", default);
+        await summaries.Sources.SetLicensedSourceAsync(2, "Publisher title", "Changed source.", default);
         Assert.False(await worker.ProcessOneAsync(default));
         Assert.Equal(SummaryText, await summaries.DemandAsync(2, default));
         Assert.True(await worker.ProcessOneAsync(default));
@@ -105,11 +132,11 @@ public sealed partial class PostgreSqlStabilizationTests
 
         var bggAllowed = SummarySettings(bgg: true);
         var permitted = new GameSummaryService(db, bggAllowed, Time);
-        Assert.Equal(SourceText, await permitted.ReadAsync(3, default));
+        Assert.Null(await permitted.ReadAsync(3, default));
         await permitted.DemandAsync(1, default);
         Assert.True(await SummaryProcessor(db, bggAllowed, Time, http).ProcessOneAsync(default));
         Assert.Equal(SummaryText, await permitted.ReadAsync(1, default));
-        Assert.Equal(SourceText, await summaries.ReadAsync(1, default));
+        Assert.Null(await summaries.ReadAsync(1, default));
     }
 
     [PostgreSqlFact]
@@ -123,7 +150,7 @@ public sealed partial class PostgreSqlStabilizationTests
         await using (var old = database.Open())
         {
             var service = new GameSummaryService(old, settings, clock);
-            await service.SetLicensedSourceAsync(1, "Game", SourceText, default);
+            await service.Sources.SetLicensedSourceAsync(1, "Game", SourceText, default);
             await service.DemandAsync(1, default);
             interrupted = Assert.IsType<GameSummaryProcessor.Attempt>(await SummaryProcessor(old, settings, clock, http).ClaimAsync(default));
         }
@@ -147,7 +174,7 @@ public sealed partial class PostgreSqlStabilizationTests
             Assert.Equal(24L, current.Tokens);
         });
         var serviceNow = new GameSummaryService(db, settings, clock);
-        await serviceNow.SetLicensedSourceAsync(2, "Next", SourceText, default);
+        await serviceNow.Sources.SetLicensedSourceAsync(2, "Next", SourceText, default);
         await serviceNow.DemandAsync(2, default);
         Assert.False(await worker.ProcessOneAsync(default));
         clock.NowValue = new(2026, 1, 11, 23, 59, 59, TimeSpan.Zero);
@@ -169,7 +196,7 @@ public sealed partial class PostgreSqlStabilizationTests
         var service = new GameSummaryService(db, settings, clock);
         foreach (var id in new[] { 1, 2, 3 })
         {
-            await service.SetLicensedSourceAsync(id, input.Title, input.Description, default);
+            await service.Sources.SetLicensedSourceAsync(id, input.Title, input.Description, default);
             await service.DemandAsync(id, default);
         }
         var claims = await Task.WhenAll(Enumerable.Range(0, 3).Select(async _ =>
@@ -192,7 +219,7 @@ public sealed partial class PostgreSqlStabilizationTests
         var clock = new RatingClock();
         await using var db = database.Open();
         var service = new GameSummaryService(db, settings, clock);
-        await service.SetLicensedSourceAsync(1, "Old", SourceText, default);
+        await service.Sources.SetLicensedSourceAsync(1, "Old", SourceText, default);
         await service.DemandAsync(1, default);
         var entered = Signal();
         var resume = Signal();
@@ -209,8 +236,8 @@ public sealed partial class PostgreSqlStabilizationTests
         var worker = SummaryProcessor(db, settings, clock, http);
         try
         {
-            await service.SetLicensedSourceAsync(1, "New", "New source.", default);
-            Assert.Equal("New source.", await service.DemandAsync(1, default));
+            await service.Sources.SetLicensedSourceAsync(1, "New", "New source.", default);
+            Assert.Null(await service.DemandAsync(1, default));
             Assert.False(await worker.ProcessOneAsync(default));
         }
         finally { resume.TrySetResult(); }
@@ -233,7 +260,7 @@ public sealed partial class PostgreSqlStabilizationTests
         var settings = SummarySettings();
         var clock = new RatingClock();
         var service = new GameSummaryService(db, settings, clock);
-        await service.SetLicensedSourceAsync(1, "Game", SourceText, default);
+        await service.Sources.SetLicensedSourceAsync(1, "Game", SourceText, default);
         await service.DemandAsync(1, default);
         using var failing = new HttpClient(new SummaryHandler(() => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable))));
         var transient = SummaryProcessor(db, settings, clock, failing);
@@ -248,7 +275,7 @@ public sealed partial class PostgreSqlStabilizationTests
         clock.NowValue = clock.NowValue.AddDays(1);
         Assert.False(await transient.ProcessOneAsync(default));
         await service.DemandAsync(1, default); // A new visit after cooldown permits a new bounded series.
-        await service.SetLicensedSourceAsync(2, "Other", SourceText, default);
+        await service.Sources.SetLicensedSourceAsync(2, "Other", SourceText, default);
         await service.DemandAsync(2, default);
         using var denied = new HttpClient(new SummaryHandler(() => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized))));
         var auth = SummaryProcessor(db, settings, clock, denied);
@@ -279,7 +306,7 @@ public sealed partial class PostgreSqlStabilizationTests
         var settings = SummarySettings(requests: 1);
         var before = new DateTimeOffset(2026, 12, 31, 23, 59, 59, TimeSpan.Zero);
         var service = new GameSummaryService(db, settings, new RatingClock { NowValue = before });
-        await service.SetLicensedSourceAsync(1, "Game", SourceText, default);
+        await service.Sources.SetLicensedSourceAsync(1, "Game", SourceText, default);
         await service.DemandAsync(1, default);
         var fake = new SummaryHandler(() => Task.FromResult(SummaryResponse()));
         using var http = new HttpClient(fake);
@@ -303,7 +330,7 @@ public sealed partial class PostgreSqlStabilizationTests
         var service = new GameSummaryService(db, settings, clock);
         foreach (int id in new[] { 1, 2 })
         {
-            await service.SetLicensedSourceAsync(id, "Game", SourceText, default);
+            await service.Sources.SetLicensedSourceAsync(id, "Game", SourceText, default);
             await service.DemandAsync(id, default);
         }
         var limited = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
@@ -360,7 +387,7 @@ public sealed partial class PostgreSqlStabilizationTests
         var service = new GameSummaryService(db, settings, clock);
         foreach (var id in new[] { 1, 2, 3 })
         {
-            await service.SetLicensedSourceAsync(id, input.Title, input.Description, default);
+            await service.Sources.SetLicensedSourceAsync(id, input.Title, input.Description, default);
             await service.DemandAsync(id, default);
         }
         var concurrent = await Task.WhenAll(Enumerable.Range(0, 3).Select(async _ =>

@@ -31,7 +31,7 @@ export function SharedProfilePage({ id, back }: { id: string; back: () => void }
           : !matches.length ? <Empty>По вашему запросу ничего не найдено.</Empty> : <div className="catalog-grid" data-game-view={view}>{matches.map(item =>
             <GameCard key={`${item.itemType}-${item.bggId}`} context="profile" view={view} game={item.snapshot}
               secondary={item.itemType === "Expansion" ? "Дополнение" : undefined} open={() => select(item)} />)}</div>}
-        {selected && <GameSnapshotDialog game={{ ...selected.snapshot, bggId: selected.bggId, shortDescriptionRu: selected.itemType === "Expansion" ? null : undefined }} close={() => select(undefined)} />}
+        {selected && <GameSnapshotDialog game={{ ...selected.snapshot, bggId: selected.bggId }} isBaseGame={selected.itemType !== "Expansion"} close={() => select(undefined)} />}
       </>}
   </Page></div></div>;
 }

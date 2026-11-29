@@ -45,7 +45,7 @@ let data: AdminOverview;
 let intercept: ((path: string, options?: RequestInit) => Promise<unknown> | undefined) | undefined;
 const writes = () => vi.mocked(api).mock.calls.filter(([, options]) => options?.method && options.method !== "GET");
 
-async function mount() { await act(async () => root.render(<AdminPage bggAvailable={false} isSuperAdmin={data.isSuperAdmin} />)); }
+async function mount(initialSetupChatId?: number) { await act(async () => root.render(<AdminPage bggAvailable={false} isSuperAdmin={data.isSuperAdmin} initialSetupChatId={initialSetupChatId} />)); }
 async function click(text: string) {
   const button = Array.from(host.querySelectorAll("button")).find(item => item.textContent?.trim() === text || item.getAttribute("aria-label") === text);
   expect(button, `Button: ${text}`).toBeDefined();
@@ -113,6 +113,24 @@ describe("admin fullscreen", () => {
     expect(expand).not.toBeNull();
     await act(async () => expand.click());
     expect(telegram.requestFullscreen).toHaveBeenCalled();
+  });
+});
+
+describe("setup from the Telegram group invitation", () => {
+  it("opens only the invited group and binds the creation form to that group", async () => {
+    data.isSuperAdmin = false;
+    data.lockedCommunities.find(chat => chat.telegramChatId === -100006)!.canInitialize = true;
+    await mount(-100006);
+    expect(host.textContent).toContain("Новая группа");
+    expect(host.textContent).not.toContain("Закрытый клуб");
+    await click("Создать клуб");
+    expect(host.textContent).toContain("Новая группа");
+    expect(host.textContent).not.toContain("Выбрать другую");
+  });
+  it("shows no setup controls for an inaccessible target even when other groups are available", async () => {
+    await mount(-100099);
+    expect(host.textContent).toContain("Группа недоступна");
+    expect(host.textContent).not.toContain("Создать клуб");
   });
 });
 

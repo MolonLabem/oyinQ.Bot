@@ -73,7 +73,7 @@ function ActiveApp({ launchContext }: { launchContext: ReturnType<typeof miniApp
     return () => document.removeEventListener("click", openProfile);
   }, [communityKey]);
   useEffect(() => { setProfileVisit(undefined); }, [communityKey]);
-  const adminMode = new URLSearchParams(location.search).get("admin") === "1";
+  const adminMode = Boolean(launchContext.setupChatId) || new URLSearchParams(location.search).get("admin") === "1";
   const [initialGatheringId, setInitialGatheringId] = useState(() => launchContext.gatheringId);
   const [gatheringVisit, setGatheringVisit] = useState(0);
   const [creationProposal, setCreationProposal] = useState<ProposalSeed>();
@@ -111,8 +111,8 @@ function ActiveApp({ launchContext }: { launchContext: ReturnType<typeof miniApp
     : <Loading />}</Page>;
   if (adminMode && !bootstrap) return unavailable;
   if (adminMode && bootstrap) return bootstrap.canOpenAdminPanel ? <Suspense fallback={<Loading />}>
-    <AdminPage bggAvailable={capabilities.boardGameGeekAvailable} isSuperAdmin={bootstrap.isSuperAdmin} />
-  </Suspense> : <Page title="Нет доступа"><Notice kind="danger">Для подключения группы добавьте в неё бота и отправьте /oiynq. Настроить группу может её владелец или администратор.</Notice></Page>;
+    <AdminPage bggAvailable={capabilities.boardGameGeekAvailable} isSuperAdmin={bootstrap.isSuperAdmin} initialSetupChatId={launchContext.setupChatId} />
+  </Suspense> : <Page title="Нет доступа"><Notice kind="warning">Подключить группу может её владелец или администратор Telegram.</Notice></Page>;
   function openPersonalGathering(key: string, id: string, source: "profile" | "calendar") {
     setGatheringReturn({ communityKey: community?.key ?? "", tab: source });
     setGatheringVisit(visit => visit + 1);

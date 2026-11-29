@@ -111,6 +111,7 @@ builder.Services.AddSingleton(Options.Create(OpenAiOptions.FromConfiguration(bui
 builder.Services.AddHttpClient<OpenAiGameDescriptionClient>(client => client.Timeout = Timeout.InfiniteTimeSpan)
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
 builder.Services.AddScoped<GameSummaryService>();
+builder.Services.AddScoped<GameSummarySources>();
 builder.Services.AddScoped<GameSummaryProcessor>();
 builder.Services.AddHostedService<GameSummaryWorker>();
 builder.Services.AddScoped<GameWishService>();

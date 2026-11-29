@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import { miniAppLaunchContext } from "./launchContext";
 
 describe("Mini App launch context", () => {
+  it("opens setup for the exact signed group ID and rejects malformed IDs", () => {
+    expect(miniAppLaunchContext("?community=other", "setup-1001234567890")).toEqual({ setupChatId: -1001234567890 });
+    for (const invalid of ["setup123", "setup-0", "setup-999999999999999999", "setup-100123abc"])
+      expect(miniAppLaunchContext("", invalid).setupChatId).toBeUndefined();
+  });
   it("resolves group vote details and the organizer's private slot link", () => {
     const id = "1b67be1d-caba-41d0-855d-04bc29bd042d";
     const group = "w-Hb5nG7rK0EGFXQS8Kb0ELQ-club";

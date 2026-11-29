@@ -2,6 +2,7 @@ import { plural, formatDuration } from "../../app/format";
 import { GameFact, GameFacts } from "../../components/GameFact";
 import { DateTimeField } from "../../components/DateTimeField";
 import { useBackButton } from "../../hooks/useBackButton";
+import { useGameSummary } from "../../hooks/useGameSummary";
 import { useRefresh } from "../../hooks/useRefreshOnActivity";
 import type { ExpansionLookup } from "../../components/gamePickerModel";
 import { useGatheringExpansions } from "./useGatheringExpansions";
@@ -396,10 +397,7 @@ export function GatheringDetails({ community, id, onBack, onCancelled, editRegis
       {value.gathering.cancellationReason && <Notice kind="danger">Причина отмены: {value.gathering.cancellationReason}</Notice>}
       {community.mode === "Club" && value.provider && <p className="gathering-box-status"><GameFact kind="box" label="Коробка">{value.provider.summary}</GameFact></p>}
       {value.gathering.expansions.length > 0 && <div className="gathering-expansions"><strong>Дополнения</strong><div className="tag-list">{value.gathering.expansions.map(name => <span className="tag" key={name}>{name}</span>)}</div></div>}
-      {(value.gathering.description || value.shortDescriptionRu) && <section className="gathering-description">
-        <h2>{value.gathering.description ? "От организатора" : "Об игре"}</h2>
-        <div className="gathering-description-scroll">{value.gathering.description || value.shortDescriptionRu}</div>
-      </section>}
+      <GatheringDescription value={value} />
     </Card>
     <div className="gathering-feedback">
     {canManage && value.publicationStatus === "Failed" && <Notice kind="danger">
@@ -437,6 +435,15 @@ export function GatheringDetails({ community, id, onBack, onCancelled, editRegis
       </div>}
     </Card>
   </Page></div>;
+}
+
+function GatheringDescription({ value }: { value: GatheringDetail }) {
+  const note = value.gathering.description;
+  const summary = useGameSummary(note ? undefined : value.gathering.bggId ?? undefined, value.shortDescriptionRu);
+  return note || summary ? <section className="gathering-description">
+    <h2>{note ? "От организатора" : "Об игре"}</h2>
+    <div className="gathering-description-scroll">{note || summary}</div>
+  </section> : null;
 }
 
 function EditGatheringLoader({ community, id, done, cancel }: { community: Community; id: string; done: () => void; cancel: () => void }) {

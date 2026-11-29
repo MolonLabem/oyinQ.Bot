@@ -33,7 +33,7 @@ export function LinkedWishTime({ community, id, slot, back, create, openGatherin
   </header><Page title="Голосование за время" actions={<BackButton onClick={back} />}>
     {state.error ? <ErrorState message={state.error} retry={state.reload} /> : !proposal ? <Loading /> : <>
       <GameCard game={proposal.game} context="wishlist" open={() => setShowGame(true)} />
-      {showGame && <GameSnapshotDialog game={proposal.game} close={() => setShowGame(false)} />}
+      {showGame && <GameSnapshotDialog game={proposal.game} community={community.key} close={() => setShowGame(false)} />}
       {slot !== undefined && proposal.status === "open" && !futureProposalSlots(proposal).some(s => s.index === slot)
         && <Notice kind="warning">Это время уже прошло. Посмотрите другие варианты.</Notice>}
       <WishlistTimeProposal initiallyOpen proposal={proposal} communityKey={community.key} timeZone={community.timeZoneId}

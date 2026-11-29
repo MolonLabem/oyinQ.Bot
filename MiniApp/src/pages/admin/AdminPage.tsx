@@ -39,8 +39,9 @@ type CommunityCreated = {
   warning?: string;
 };
 
-export function AdminPage({ bggAvailable, isSuperAdmin }: { bggAvailable: boolean; isSuperAdmin: boolean }) {
+export function AdminPage({ bggAvailable, isSuperAdmin, initialSetupChatId }: { bggAvailable: boolean; isSuperAdmin: boolean; initialSetupChatId?: number }) {
   const state = useAsync(() => api<AdminOverview>("/admin/overview"), []);
+  const [setupChatId, setSetupChatId] = useState(initialSetupChatId);
   const query = new URLSearchParams(location.search);
   const [selection, setSelection] = useState(() => query.get("adminCommunity") ?? localStorage.getItem(adminCommunityStorageKey) ?? "");
   const [path, setPath] = useState<Section[]>(() => query.get("adminSection") === "participants" ? ["community", "participants"] : restoreAdminPath(selection));
@@ -79,6 +80,7 @@ export function AdminPage({ bggAvailable, isSuperAdmin }: { bggAvailable: boolea
     void state.reload();
   }
   function communityCreated(mode: Community["mode"], id?: number) {
+    setSetupChatId(undefined);
     if (id) { setCreated({ mode, id }); setPath(["community"]); }
     void state.reload();
   }
@@ -88,7 +90,7 @@ export function AdminPage({ bggAvailable, isSuperAdmin }: { bggAvailable: boolea
   const creating = current === "firstGathering";
   const registration = useFirstCampRegistration(camp, current === "community" || creating, creating);
   function finish() { back(); void state.reload(); }
-  useBackButton(Boolean(inspected) || path.length > 1, () => inspected ? setInspected(undefined) : creating ? finish() : back());
+  useBackButton(Boolean(setupChatId || inspected) || path.length > 1, () => setupChatId ? setSetupChatId(undefined) : inspected ? setInspected(undefined) : creating ? finish() : back());
   const tabs: Tab[] = [
     { id: "community", label: "Обзор", icon: "communities" },
     { id: "gatherings", label: "Сборы", icon: "gatherings" },
@@ -98,6 +100,16 @@ export function AdminPage({ bggAvailable, isSuperAdmin }: { bggAvailable: boolea
     announcements={() => open("release")} />;
   const settingsActions = selected && <CommunitySettingsActions selected={selected} isSuperAdmin={isSuperAdmin}
     permissions={() => open("administrators")} statistics={() => open("export")} reload={finish} />;
+  if (setupChatId) {
+    if (state.error) return <Page><ErrorState message={state.error} retry={state.reload} /></Page>;
+    if (!state.data || state.loading) return <Page><Loading /></Page>;
+    const connected = options.find(option => (option.club ?? option.camp)?.telegramChatId === setupChatId);
+    if (connected) return <Page title={connected.name}><p>Эта группа уже подключена.</p><button onClick={() => {
+      setSetupChatId(undefined); setSelection(connected.id); setPath(["community"]);
+    }}>Открыть управление</button></Page>;
+    return <BackButtonScope><CommunityDirectory state={state} isSuperAdmin={isSuperAdmin} created={communityCreated}
+      setupChatId={setupChatId} back={() => setSetupChatId(undefined)} announcements={() => open("release")} /></BackButtonScope>;
+  }
   return <div className="app-shell admin-app">
     <header className="context-bar admin-context">
       <div className="admin-context-main"><span className="admin-context-label">{global ? "Общее администрирование" : "Администрирование"}</span>
@@ -146,9 +158,9 @@ function AdminGatherings({ community, schedule, setSchedule, inspect, create }: 
     hasDraft={Boolean(readGatheringDraft(community.key))} showProposals={community.mode === "Club" ? () => setPolls(true) : undefined} />;
 }
 
-function CommunityDirectory({ state, isSuperAdmin, created, back, announcements }: {
+function CommunityDirectory({ state, isSuperAdmin, created, back, announcements, setupChatId }: {
   state: ReturnType<typeof useAsync<AdminOverview>>; isSuperAdmin: boolean; created: (mode: Community["mode"], id?: number) => void;
-  back?: () => void; announcements: () => void;
+  back?: () => void; announcements: () => void; setupChatId?: number;
 }) {
   const [form, setForm] = useState<{ mode: "Club" | "Camp"; chat?: LockedAdminCommunity }>();
   const [error, setError] = useState("");
@@ -159,17 +171,17 @@ function CommunityDirectory({ state, isSuperAdmin, created, back, announcements 
   }
   if (form?.mode === "Club") return <CreateClub knownChat={form.chat} done={done} />;
   if (form?.mode === "Camp") return <CreateCamp overview={state.data} knownChat={form.chat} done={done} />;
-  const chats = state.data?.lockedCommunities ?? [];
-  return <Page title="Управление сообществами" actions={back && <BackButton onClick={back} />}>
-    <h2>Подключить группу</h2>
+  const chats = (state.data?.lockedCommunities ?? []).filter(chat => !setupChatId || chat.telegramChatId === setupChatId);
+  return <Page title={setupChatId ? "Подключить группу" : "Управление сообществами"} actions={back && <BackButton onClick={back} />}>
+    {!setupChatId && <h2>Подключить группу</h2>}
     {chats.length ? <div className="stack">{chats.map(chat => <Card key={chat.telegramChatId}><h3>{chat.name}</h3>
       {chat.communityKey ? <p>Доступ к управлению OyinQ пока не выдан. Обратитесь к администратору сообщества.</p>
         : (chat.canInitialize || isSuperAdmin) && <div className="row">
           <button onClick={() => setForm({ mode: "Club", chat })}>Создать клуб</button>
           <button onClick={() => setForm({ mode: "Camp", chat })}>Создать кэмп</button></div>}
-    </Card>)}</div> : <p className="muted">Добавьте бота в свою Telegram-группу и отправьте в ней /oiynq. Затем обновите список.</p>}
+    </Card>)}</div> : <p className="muted">{setupChatId ? "Группа недоступна. Проверьте, что бот состоит в группе и у вас есть права администратора Telegram." : "Добавьте бота в Telegram-группу и нажмите «Подключить группу» в его сообщении."}</p>}
     <button type="button" onClick={state.reload}>Обновить группы</button>
-    {isSuperAdmin && <><details className="admin-create-menu"><summary>Выбрать другую группу в Telegram</summary><div className="row">
+    {isSuperAdmin && !setupChatId && <><details className="admin-create-menu"><summary>Выбрать другую группу в Telegram</summary><div className="row">
       <button onClick={() => setForm({ mode: "Club" })}>Новый клуб</button><button onClick={() => setForm({ mode: "Camp" })}>Новый кэмп</button></div></details>
       <section className="content-section"><h2>Все сообщества</h2><div className="admin-task-list">
         <button onClick={announcements}>Оповещения</button>

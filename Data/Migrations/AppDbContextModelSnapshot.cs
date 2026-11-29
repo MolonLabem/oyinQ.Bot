@@ -1252,6 +1252,9 @@ namespace oyinQ.Bot.Data.Migrations
                     b.Property<bool>("IsForum")
                         .HasColumnType("boolean");
 
+                    b.Property<DateTimeOffset?>("LastSetupInvitationAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("TelegramPhotoFileId")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");

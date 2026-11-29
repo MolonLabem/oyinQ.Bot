@@ -28,7 +28,7 @@ public sealed class TelegramBotProfileTests
     public void RegisteredGroup_UsesResolvedCommunityAndRuntimeBotUsername()
     {
         var entry = TelegramGroupEntryPresentation.Build("roll-move", "Roll-Move", false,
-            "RuntimeBot");
+            "RuntimeBot", -100123);
 
         Assert.Contains("OyinQ · Roll-Move", entry.Text);
         Assert.Equal("Открыть OyinQ", entry.ButtonText);
@@ -38,7 +38,7 @@ public sealed class TelegramBotProfileTests
     [Fact]
     public void UnknownGroup_DoesNotExposeAdminControlsToRegularUser()
     {
-        var entry = TelegramGroupEntryPresentation.Build(null, null, false, "RuntimeBot");
+        var entry = TelegramGroupEntryPresentation.Build(null, null, false, "RuntimeBot", -100123);
 
         Assert.Contains("пока не подключён", entry.Text);
         Assert.Null(entry.ButtonText);
@@ -46,12 +46,12 @@ public sealed class TelegramBotProfileTests
     }
 
     [Fact]
-    public void UnknownGroup_OffersAdminPathOnlyToGlobalAdministrator()
+    public void UnknownGroup_LinksToSetupOfThisGroup()
     {
-        var entry = TelegramGroupEntryPresentation.Build(null, null, true, "RuntimeBot");
+        var entry = TelegramGroupEntryPresentation.Build(null, null, true, "RuntimeBot", -100123);
 
-        Assert.Equal("Открыть админ-панель", entry.ButtonText);
-        Assert.Equal("https://t.me/RuntimeBot?start=menu", entry.ButtonUrl);
+        Assert.Equal("Подключить группу", entry.ButtonText);
+        Assert.Equal("https://t.me/RuntimeBot?startapp=setup-100123", entry.ButtonUrl);
     }
 
     [Fact]

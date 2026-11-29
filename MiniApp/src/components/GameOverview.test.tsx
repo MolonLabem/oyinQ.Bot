@@ -15,7 +15,7 @@ it("uses inline catalog metadata and only looks up shared text for an opened sna
   try {
     await act(async () => root.render(<GameDescription game={{ ...game, shortDescriptionRu: "Игроки строят города." }} />));
     expect(host.querySelector("section p")?.textContent).toBe("Игроки строят города.");
-    expect(host.querySelector("details summary")?.textContent).toBe("Полное описание");
+    expect(host.querySelector("details summary")?.textContent).toBe("Описание из источника");
     expect(api).not.toHaveBeenCalled();
     vi.mocked(api).mockResolvedValue({ shortDescriptionRu: game.description });
     await act(async () => root.render(<GameDescription game={game} />));
@@ -26,4 +26,23 @@ it("uses inline catalog metadata and only looks up shared text for an opened sna
     expect(host.querySelector("details p")?.textContent).toBe("Другая игра.");
     expect(host.textContent).not.toContain(game.description);
   } finally { await act(async () => root.unmount()); }
+});
+
+it("replaces a pending snapshot translation in the open card using only read requests after the first visit", async () => {
+  vi.useFakeTimers();
+  vi.mocked(api).mockReset().mockResolvedValueOnce({ pending: true })
+    .mockResolvedValueOnce({ shortDescriptionRu: "Игроки исследуют планеты.", pending: false });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<GameDescription game={{ bggId: 42, name: "Игра", description: "Players explore planets." }} snapshot={{ community: "club" }} />));
+    expect(host.querySelector("section p")).toBeNull();
+    expect(host.querySelector("details")?.open).toBe(false);
+    expect(api).toHaveBeenNthCalledWith(1, "/games/42/summary?community=club", expect.objectContaining({ method: "POST" }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(host.querySelector("section p")?.textContent).toBe("Игроки исследуют планеты.");
+    expect(api).toHaveBeenNthCalledWith(2, "/games/42/summary", expect.objectContaining({ method: undefined }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(api).toHaveBeenCalledTimes(2);
+  } finally { await act(async () => root.unmount()); vi.useRealTimers(); }
 });

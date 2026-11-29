@@ -46,6 +46,6 @@ export function CommunityDemand({ communityKey, timeZone, create, open }: WishPl
         <ClubWishPlanning game={game} communityKey={communityKey} timeZone={timeZone} planning={planning} canPropose={Boolean(demand)} create={create} open={open} />
       </ClubWishActions>
     </Card>)}</div>
-    {viewedGame && <GameSnapshotDialog game={viewedGame} close={() => setViewedGame(undefined)} />}
+    {viewedGame && <GameSnapshotDialog game={viewedGame} community={communityKey} close={() => setViewedGame(undefined)} />}
   </section>;
 }

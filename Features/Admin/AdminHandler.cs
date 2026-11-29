@@ -16,7 +16,7 @@ public sealed class AdminHandler(
         if (!await authorization.CanOpenAdminPanelAsync(telegramUserId, cancellationToken))
         {
             await botClient.SendMessage(message.Chat.Id,
-                "Чтобы подключить группу, добавьте в неё бота и отправьте в группе /oiynq. Затем откройте /admin как владелец или администратор этой группы.",
+                "Добавьте бота в группу и нажмите «Подключить группу» в его сообщении. Это может сделать владелец или администратор группы.",
                 cancellationToken: cancellationToken);
             return;
         }

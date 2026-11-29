@@ -20,14 +20,14 @@ public sealed record CampWishPage(IReadOnlyList<CampWishGame> Items, int Total, 
     bool CanAct, bool ShareCollection, bool ShareWishes, DateOnly[] MyDates, DateTimeOffset UpdatedAt);
 public sealed record CampWishDetails(CampWishGame Item, IReadOnlyList<CampWishPerson> Interested,
     int AnonymousCount, IReadOnlyList<CampWishOwner> Owners, bool CanAct, DateOnly[] MyDates, IReadOnlyList<CampOutgoing> Requests,
-    IReadOnlyList<CampWishPerson> AskedMe);
+    IReadOnlyList<CampWishPerson> AskedMe, string? ShortDescriptionRu = null);
 public sealed record CampIncoming(long BggId, string Name, IReadOnlyList<CampWishPerson> Requesters, string State);
 public sealed record CampOutgoing(long BggId, string Name, CampWishPerson Owner, DateOnly[] Dates, string State, bool CanCancel);
 public sealed record CampProfileSettings(bool CanAct, bool ShareCollection, bool ShareWishes,
     DateOnly[] MyDates, long[] DeclinedGameIds, long[] SuggestedGameIds);
 
 // Request-local projection only. Ownership and availability remain in their canonical stores.
-public sealed class CampWishlistService(AppDbContext db, CampContributionSelectionService contributions, TimeProvider clock)
+public sealed class CampWishlistService(AppDbContext db, CampContributionSelectionService contributions, TimeProvider clock, GameSummaryService? summaries = null)
 {
     private sealed record Context(Camp Camp, CampRegistration Me, CampRegistration[] Registrations,
         GameWish[] Wishes, ParticipantCollectionItem[] Owned, CampGameContribution[] Contributions,
@@ -168,7 +168,8 @@ public sealed class CampWishlistService(AppDbContext db, CampContributionSelecti
         var askedMe = c.Requests.Where(x => x.OwnerParticipantId == actor && x.BggId == id).SelectMany(x => x.Requesters)
             .Where(x => x.Active && c.Registrations.Any(r => r.ParticipantId == x.ParticipantId))
             .Select(x => c.Person(c.Registrations.Single(r => r.ParticipantId == x.ParticipantId)) with { Dates = x.Dates }).ToArray();
-        return new(Project(c, id), interested, interestedIds.Count - interested.Length, owners, c.CanAct(clock.GetUtcNow()), c.Person(c.Me).Dates, Outgoing(c).Where(x => x.BggId == id).ToArray(), askedMe);
+        return new(Project(c, id), interested, interestedIds.Count - interested.Length, owners, c.CanAct(clock.GetUtcNow()), c.Person(c.Me).Dates, Outgoing(c).Where(x => x.BggId == id).ToArray(), askedMe,
+            summaries is null ? null : await summaries.DemandAsync(id, ct));
     }
 
     private static CampOutgoing[] Outgoing(Context c) => c.Requests.Where(x => x.Requesters.Any(r => r.ParticipantId == c.Me.ParticipantId))

@@ -58,15 +58,16 @@ public sealed record TelegramGroupEntry(string Text, string? ButtonText, string?
 public static class TelegramGroupEntryPresentation
 {
     public static TelegramGroupEntry Build(string? communityKey, string? communityName,
-        bool isAdministrator, string? runtimeUsername)
+        bool offerSetup, string? runtimeUsername, long groupChatId)
     {
         if (string.IsNullOrWhiteSpace(communityKey))
         {
-            var adminUrl = isAdministrator && !string.IsNullOrWhiteSpace(runtimeUsername)
-                ? TelegramBotDeepLinks.BuildStart(runtimeUsername, "menu")
+            var adminUrl = offerSetup && !string.IsNullOrWhiteSpace(runtimeUsername)
+                ? TelegramBotDeepLinks.BuildMainMiniApp(runtimeUsername, FormattableString.Invariant($"setup{groupChatId}"))
                 : null;
-            return new(TelegramEntryText.GroupUnknown,
-                adminUrl is null ? null : "Открыть админ-панель", adminUrl);
+            return adminUrl is null ? new(TelegramEntryText.GroupUnknown, null, null)
+                : new("Чтобы начать пользоваться OyinQ, подключите эту группу как клуб или кэмп. Это может сделать владелец или администратор группы.",
+                    "Подключить группу", adminUrl);
         }
 
         var url = string.IsNullOrWhiteSpace(runtimeUsername)

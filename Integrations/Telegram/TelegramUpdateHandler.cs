@@ -31,6 +31,13 @@ public sealed class TelegramUpdateHandler(
     public async Task HandleAsync(Update update, CancellationToken cancellationToken)
     {
         await TrackKnownChatAsync(update, cancellationToken);
+        if (update.MyChatMember is { } membership)
+        {
+            if (membership.Chat.Type is ChatType.Group or ChatType.Supergroup
+                && !IsPresent(membership.OldChatMember) && IsPresent(membership.NewChatMember))
+                await SendGroupEntryPointAsync(membership.Chat.Id, membership.From.Id, cancellationToken, membership.Date);
+            return;
+        }
         if (update.Message is { } observedMessage)
             await postingTopics.ObserveAsync(observedMessage, cancellationToken);
         var departure = update switch
@@ -263,6 +270,15 @@ public sealed class TelegramUpdateHandler(
         var now = DateTimeOffset.UtcNow;
         var known = await dbContext.KnownTelegramChats.SingleOrDefaultAsync(
             x => x.TelegramChatId == chat.Id, cancellationToken);
+        if (known is null && dbContext.Database.IsNpgsql())
+        {
+            // A group service message and my_chat_member may discover the same chat concurrently.
+            await dbContext.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO "KnownTelegramChats" ("TelegramChatId", "IsBotPresent", "IsForum", "FirstSeenAt", "UpdatedAt")
+                VALUES ({chat.Id}, TRUE, {chat.IsForum}, {now}, {now}) ON CONFLICT ("TelegramChatId") DO NOTHING
+                """, cancellationToken);
+            known = await dbContext.KnownTelegramChats.SingleAsync(x => x.TelegramChatId == chat.Id, cancellationToken);
+        }
         if (known is null)
         {
             known = new KnownTelegramChat { TelegramChatId = chat.Id, FirstSeenAt = now };
@@ -273,8 +289,7 @@ public sealed class TelegramUpdateHandler(
         known.IsForum = chat.IsForum;
         if (update.Message?.NewChatPhoto is { Length: > 0 } || update.Message?.DeleteChatPhoto == true)
             known.TelegramPhotoUpdatedAt = null;
-        known.IsBotPresent = update.MyChatMember is not { } membership
-            || membership.NewChatMember.Status is not ChatMemberStatus.Left and not ChatMemberStatus.Kicked;
+        known.IsBotPresent = update.MyChatMember is not { } membership || IsPresent(membership.NewChatMember);
         known.UpdatedAt = now;
         if (!known.IsForum)
         {
@@ -328,13 +343,18 @@ public sealed class TelegramUpdateHandler(
         }
     }
 
+    private static bool IsPresent(ChatMember member) => member.Status is not (ChatMemberStatus.Left or ChatMemberStatus.Kicked)
+        && member is not ChatMemberRestricted { IsMember: false };
+
     private async Task SendGroupEntryPointAsync(long groupChatId, long telegramUserId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, DateTimeOffset? addedAt = null)
     {
         var community = await dbContext.OyinQCommunities.AsNoTracking()
             .SingleOrDefaultAsync(value => value.TelegramChatId == groupChatId
                 && value.DeletedAt == null, cancellationToken);
-        var isAdministrator = community is null && await adminAuthorization.CanInitializeChatAsync(telegramUserId, groupChatId, cancellationToken);
+        if (addedAt.HasValue && community is not null) return;
+        var offerSetup = community is null && (addedAt.HasValue
+            || await adminAuthorization.CanInitializeChatAsync(telegramUserId, groupChatId, cancellationToken));
         string? runtimeUsername = null;
         try
         {
@@ -347,7 +367,7 @@ public sealed class TelegramUpdateHandler(
         }
 
         var entry = TelegramGroupEntryPresentation.Build(community?.Key, community?.Name,
-            isAdministrator, runtimeUsername);
+            offerSetup, runtimeUsername, groupChatId);
         var keyboard = entry.ButtonUrl is not null && entry.ButtonText is not null
             ? new InlineKeyboardMarkup([[
                 InlineKeyboardButton.WithUrl(entry.ButtonText, entry.ButtonUrl)
@@ -357,8 +377,15 @@ public sealed class TelegramUpdateHandler(
             await groupMessageSender.SendMessageAsync(community.Key, entry.Text, ParseMode.None, keyboard,
                 cancellationToken);
         else
+        {
+            // Telegram can replay a membership update. Reserve its send before contacting Telegram.
+            if (addedAt is { } joined && await dbContext.KnownTelegramChats.Where(x => x.TelegramChatId == groupChatId
+                    && x.IsBotPresent && (x.LastSetupInvitationAt == null || x.LastSetupInvitationAt < joined)
+                    && !dbContext.OyinQCommunities.Any(c => c.TelegramChatId == groupChatId && c.DeletedAt == null))
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.LastSetupInvitationAt, joined), cancellationToken) == 0) return;
             await botClient.SendMessage(groupChatId, entry.Text, replyMarkup: keyboard,
                 cancellationToken: cancellationToken);
+        }
     }
 
     private Task SendPrivacyAsync(long privateChatId, CancellationToken cancellationToken) =>

@@ -189,7 +189,6 @@ public sealed class GameSummaryProcessor(AppDbContext db, OpenAiGameDescriptionC
             else if (result.Failure is GameDescriptionFailure.Temporary or GameDescriptionFailure.Timeout
                 or GameDescriptionFailure.RateLimited or GameDescriptionFailure.InvalidResponse)
             {
-                if (result.Failure == GameDescriptionFailure.InvalidResponse) game.Attempts = MaxAttempts;
                 // Exhaustion needs another real detail/creation request after cooldown.
                 game.NextAttemptAt = game.Attempts < MaxAttempts ? retryAt : now + FailedCooldown;
             }

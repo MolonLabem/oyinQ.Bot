@@ -26,7 +26,7 @@ type Owner = { person: Person; status: string; dates: string[]; requestState: st
 export type WishGame = { game: ClubGame; interestedParticipants: number; otherInterested: number; isWished: boolean; isOwned: boolean; confirmed: boolean; boxSummary: string; scheduledGatherings: number; myStatus?: string; myAllAttendanceDays?: boolean; myAvailableDates?: string[] };
 type ListResult = { items: WishGame[]; total: number; suggestions: number; hasMore: boolean; canAct: boolean; shareCollection: boolean; shareWishes: boolean; myDates: string[]; updatedAt: string };
 type Outgoing = { bggId: number; name: string; owner: Person; dates: string[]; state: string; canCancel: boolean };
-type Detail = { item: WishGame; interested: Person[]; anonymousCount: number; owners: Owner[]; canAct: boolean; myDates: string[]; requests: Outgoing[]; askedMe?: Person[] };
+type Detail = { item: WishGame; interested: Person[]; anonymousCount: number; owners: Owner[]; canAct: boolean; myDates: string[]; requests: Outgoing[]; askedMe?: Person[]; shortDescriptionRu?: string | null };
 type Frame = { type: "game" | "profile" | "participants"; id?: string; scroll: number; section?: string };
 type Props = { personal?: boolean; community: Community; bggAvailable: boolean; initialGameId?: number; initialPersonId?: string; back?: () => void; create?: (id: number) => void; openGathering?: (id: string) => void };
 type Selection = { mode: string; search: string; needsBox: boolean; withoutGathering: boolean; owned: boolean; sort: string; minInterested: number; page: number; showDeclined: boolean };
@@ -135,7 +135,7 @@ function WishDetail({ community, id, create, openGathering, openProfile, section
     <div data-wish-section="gatherings">{openGathering && <GameGatherings preserveScroll communityKey={community.key} bggId={id} open={openGathering} />}</div>
     <section data-wish-section="owners"><h3>Кто может привезти</h3>{!data.owners.length && <p>Коробку пока не нашли.</p>}{data.owners.slice(0, ownerLimit).map(owner => <OwnerRow key={owner.person.id} community={community} id={id} gameName={item.game.name} owner={owner} canAct={data.canAct} myDates={data.myDates} openProfile={openProfile} changed={state.reload} />)}{data.owners.length > ownerLimit && <button onClick={() => setOwnerLimit(ownerLimit + 12)}>Показать ещё</button>}</section>
     <section data-wish-section="interested"><h3>Кто хочет сыграть · {item.interestedParticipants}</h3>{data.interested.slice(0, limit).map(p => <button className="person-link" key={p.id} onClick={() => openProfile(p.id)}>{p.name}</button>)}{data.anonymousCount > 0 && <p className="muted">Ещё {data.anonymousCount} анонимно.</p>}{data.interested.length > limit && <button onClick={() => setLimit(limit + 12)}>Показать ещё</button>}</section>
-    <GameDescription game={item.game} />
+    <GameDescription game={{ ...item.game, shortDescriptionRu: data.shortDescriptionRu }} />
   </div>;
 }
 

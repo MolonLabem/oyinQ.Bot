@@ -1,5 +1,5 @@
-using System.Security.Cryptography;
-using System.Text;
+using oyinQ.Bot.Integrations.BoardGameGeek;
+using System.Xml;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using oyinQ.Bot.Common.Options;
@@ -10,58 +10,46 @@ using oyinQ.Bot.Integrations.OpenAI;
 namespace oyinQ.Bot.Features.Catalog;
 
 public sealed class GameSummaryService(AppDbContext db, IOptions<OpenAiOptions> options, TimeProvider clock,
-    ILogger<GameSummaryService>? logger = null)
+    ILogger<GameSummaryService>? logger = null, IBoardGameGeekClient? bgg = null, IOptions<BggOptions>? bggOptions = null)
 {
-    // This entry point accepts provider detail responses. Collection, gathering and participant names
-    // are not authoritative game metadata and must never be supplied by their respective adapters.
-    public Task RecordBggSourceAsync(long bggId, string title, string? description, CancellationToken ct) =>
-        StoreAsync(bggId, GameDescriptionSource.BoardGameGeek, title, description, ct);
-
-    // The caller verifies the global administrator and the right to process/share this specific text.
-    public Task SetLicensedSourceAsync(long bggId, string title, string description, CancellationToken ct)
-    {
-        if (bggId <= 0 || string.IsNullOrWhiteSpace(title) || title.Length > 300 ||
-            string.IsNullOrWhiteSpace(description) || description.Length > 20_000 ||
-            description.Contains('\0') ||
-            string.IsNullOrWhiteSpace(GameDescriptionText.CleanSource(title, 300)) ||
-            string.IsNullOrWhiteSpace(GameDescriptionText.CleanSource(description, 20_000)))
-            throw new ArgumentException("Укажите название игры и исходное описание до 20 000 символов.");
-        if (GameDescriptionText.HasPrivateMarkers(title) || GameDescriptionText.HasPrivateMarkers(description))
-            throw new ArgumentException("Проверьте, что в тексте нет контактных данных, ссылок или ключей доступа.");
-        return StoreAsync(bggId, GameDescriptionSource.Licensed, title, description, ct);
-    }
-
-    private async Task StoreAsync(long bggId, GameDescriptionSource source, string title, string? description, CancellationToken ct)
-    {
-        if (bggId <= 0 || string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(description)) return;
-        var cleanTitle = GameDescriptionText.CleanSource(title, 300);
-        var cleanDescription = GameDescriptionText.CleanSource(description, 20_000);
-        if (string.IsNullOrWhiteSpace(cleanTitle) || string.IsNullOrWhiteSpace(cleanDescription)) return;
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{(int)source}\n{cleanTitle}\n{cleanDescription}")));
-        var now = clock.GetUtcNow();
-        // Preserve the complete provider text for verbatim display. Never reset an in-flight lease:
-        // its API request continues to occupy a concurrency slot until completion or expiry.
-        await db.Database.ExecuteSqlInterpolatedAsync($$"""
-            INSERT INTO "GameSummaries" ("BggId", "Source", "Title", "Description", "SourceHash", "Attempts")
-            VALUES ({{bggId}}, {{(int)source}}, {{cleanTitle}}, {{description}}, {{hash}}, 0)
-            ON CONFLICT ("BggId") DO UPDATE SET
-                "Source" = EXCLUDED."Source", "Title" = EXCLUDED."Title", "Description" = EXCLUDED."Description",
-                "NextAttemptAt" = CASE WHEN "GameSummaries"."LeaseUntil" > {{now}} THEN {{now}}
-                    WHEN "GameSummaries"."Attempts" >= {{GameSummaryProcessor.MaxAttempts}} THEN NULL
-                    ELSE "GameSummaries"."NextAttemptAt" END,
-                "SourceHash" = EXCLUDED."SourceHash", "Attempts" = 0
-            WHERE "GameSummaries"."SourceHash" <> EXCLUDED."SourceHash"
-              AND (EXCLUDED."Source" <> {{(int)GameDescriptionSource.BoardGameGeek}}
-                   OR "GameSummaries"."Source" = EXCLUDED."Source")
-            """, ct);
-    }
+    internal GameSummarySources Sources { get; } = new(db, clock);
 
     public async Task<string?> ReadAsync(long bggId, CancellationToken ct) =>
         Display(await db.GameSummaries.AsNoTracking().SingleOrDefaultAsync(x => x.BggId == bggId, ct));
 
+    public async Task<GameSummaryView> ReadViewAsync(long bggId, CancellationToken ct)
+    {
+        var game = await db.GameSummaries.AsNoTracking().SingleOrDefaultAsync(x => x.BggId == bggId, ct);
+        var now = clock.GetUtcNow();
+        return new(Display(game), game is not null && Eligible(game) && (game.LeaseUntil > now ||
+            game.Attempts < GameSummaryProcessor.MaxAttempts && game.NextAttemptAt <= now.AddMinutes(1)));
+    }
+
     public async Task<string?> DemandAsync(long bggId, CancellationToken ct)
     {
         var game = await db.GameSummaries.AsNoTracking().SingleOrDefaultAsync(x => x.BggId == bggId, ct);
+        if (game is null && bggId > 0 && options.Value.IsAvailable && options.Value.AllowBggContent
+            && bggOptions?.Value.IsAvailable == true && bgg is not null)
+        {
+            // Older collections predate the shared source cache. Fetch just this base game,
+            // without expanding its catalogue or trusting the participant's saved text.
+            using var lookup = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            lookup.CancelAfter(TimeSpan.FromSeconds(4));
+            try
+            {
+                var items = await bgg.GetItemsByIdsAsync([bggId], lookup.Token);
+                var source = items.FirstOrDefault(x => !x.IsExpansion && x.Game.BggId == bggId)?.Game;
+                if (source is not null && !string.IsNullOrWhiteSpace(source.Description))
+                {
+                    await Sources.RecordBggSourceAsync(bggId, source.Name, source.Description, ct);
+                    game = await db.GameSummaries.AsNoTracking().SingleOrDefaultAsync(x => x.BggId == bggId, ct);
+                }
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException or InvalidDataException or XmlException)
+            {
+                logger?.LogDebug("BGG description unavailable for game {BggId}", bggId);
+            }
+        }
         var now = clock.GetUtcNow();
         if (game is null || !Eligible(game))
         {
@@ -110,8 +98,11 @@ public sealed class GameSummaryService(AppDbContext db, IOptions<OpenAiOptions> 
             (game.SummarySource != GameDescriptionSource.BoardGameGeek || options.Value.AllowBggContent))
             return game.ShortDescriptionRu;
         int limit = options.Value.MaxDescriptionLength is > 0 and <= 2000 ? options.Value.MaxDescriptionLength : 300;
-        return game.Source == GameDescriptionSource.BoardGameGeek && !options.Value.AllowBggContent
+        var fallback = game.Source == GameDescriptionSource.BoardGameGeek && !options.Value.AllowBggContent
             ? GameDescriptionText.FullFallback(game.Description, limit)
             : GameDescriptionText.Fallback(game.Description, limit);
+        return GameDescriptionText.IsValidRussian(fallback, limit) ? fallback : null;
     }
 }
+
+public sealed record GameSummaryView(string? ShortDescriptionRu, bool Pending);

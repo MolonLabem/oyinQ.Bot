@@ -16,7 +16,7 @@ public sealed class BoardGameGeekClient(
     HttpClient httpClient,
     IOptions<BggOptions> options,
     IMemoryCache? cache = null,
-    ILogger<BoardGameGeekClient>? logger = null, GameSummaryService? summaries = null)
+    ILogger<BoardGameGeekClient>? logger = null, GameSummarySources? summaries = null)
     : IBoardGameGeekClient, IBggRatingSource
 {
     private const int CollectionAcceptedAttempts = 5;
