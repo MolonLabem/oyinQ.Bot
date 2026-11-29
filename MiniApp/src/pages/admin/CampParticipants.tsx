@@ -74,7 +74,7 @@ function CampRoster({ campId, back }: Props) {
           {(data?.availableDates ?? []).map(value => <option key={value} value={value}>{formatDate(value)}</option>)}
         </select></Field>
         <Field label="Жильё"><select value={accommodation} onChange={event => setAccommodation(event.target.value)}>
-          <option value="">Все варианты</option><option value="needed">Нужно</option><option value="not-needed">Не нужно</option><option value="unanswered">Не указано</option>
+          <option value="">Любое</option><option value="needed">Нужно</option><option value="not-needed">Не нужно</option><option value="unanswered">Не указано</option>
         </select></Field>
       </div>
       <div className="row"><span role="status">{current && data ? `Показано ${data.participants.length} из ${data.totalCount}` : "Обновляем список…"}</span>
@@ -114,7 +114,7 @@ function CampRoster({ campId, back }: Props) {
             <td className="camp-roster-wide"><ContactLink url={person.contactUrl}>{person.telegramUsername ? `@${person.telegramUsername}` : "Открыть профиль"}</ContactLink></td>
             <td>{person.selectedDates.length ? person.selectedDates.map(value => <time className="camp-roster-date" dateTime={value} title={formatDate(value)} key={value}>{formatShortDate(value)}</time>) : "Не указаны"}
               <span className="camp-roster-secondary">Дней: {person.dayCount}</span></td>
-            <td><span className={person.needsAccommodation === true ? "camp-roster-needed" : undefined}>{person.accommodationText}</span></td>
+            <td><span className={person.needsAccommodation === true ? "camp-roster-needed" : undefined}>{person.needsAccommodation === true ? "Нужно" : person.needsAccommodation === false ? "Не нужно" : "Не указано"}</span></td>
           </tr>)}</tbody>
         </table>
       </div>}

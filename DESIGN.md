@@ -103,5 +103,6 @@ Do:
 - Do show seat counts, commitment and difficulty in words or numbers alongside their color cues.
 - Do reuse the game card and its missing-cover fallback across browse and selection flows.
 - Do keep the active community visible and honor Telegram’s content safe areas.
+- Do put routine actions in the Mini App and explain any Telegram handoff at the point of use.
 Map: MiniApp/src/app/styles.css
 Full: .impeccable/design-full.md (read a section when you need its detail)

@@ -461,7 +461,7 @@ public sealed class TelegramUpdateHandler(
             communities = [];
         }
 
-        if (communities.Count == 0 && !isAdministrator && entryMessage is null)
+        if (communities.Count == 0 && !isAdministrator && entryMessage is null && startContext is not null)
         {
             await botClient.SendMessage(privateChatId, "Не удалось подтвердить доступ к сообществу OyinQ. Откройте бота кнопкой из нужного группового чата.", replyMarkup: new ReplyKeyboardRemove(), cancellationToken: cancellationToken);
             return;
@@ -474,32 +474,15 @@ public sealed class TelegramUpdateHandler(
             await dbContext.SaveChangesAsync(cancellationToken);
         }
 
-        var rows = communities.Select(community => (IEnumerable<InlineKeyboardButton>)[
-            InlineKeyboardButton.WithWebApp(
-                communities.Count == 1 ? "Открыть OyinQ" : community.Name,
-                new WebAppInfo { Url = startContext is not null ? links.FromStartContext(startContext) : links.Community(community.Key) })
-        ]).ToList();
-        if (entryMessage is not null && rows.Count == 0)
-        {
-            rows.Add([
-                InlineKeyboardButton.WithWebApp("Открыть OyinQ",
-                    new WebAppInfo { Url = links.App() })
-            ]);
-        }
-        if (isAdministrator)
-        {
-            rows.Add([
-                InlineKeyboardButton.WithWebApp("Админ-панель",
-                    new WebAppInfo { Url = links.Admin() })
-            ]);
-        }
-        var text = entryMessage?.Text ?? (communities.Count == 0
-                ? "Управление OyinQ доступно в админ-панели."
-                : communities.Count == 1
-                    ? $"🎲 {communities[0].Name}\n\nОткройте OyinQ кнопкой ниже."
-                    : "Выберите сообщество:");
+        var appUrl = startContext is not null && communities.Count != 0
+            ? links.FromStartContext(startContext)
+            : communities.Count == 1 ? links.Community(communities[0].Key) : links.App();
+        var keyboard = new InlineKeyboardMarkup(InlineKeyboardButton.WithWebApp("Открыть OyinQ", new WebAppInfo { Url = appUrl }));
+        var text = entryMessage?.Text ?? (startContext is not null && communities.Count == 1
+            ? $"🎲 {communities[0].Name}\n\nОткройте OyinQ кнопкой ниже."
+            : "Откройте OyinQ, чтобы выбрать сообщество и посмотреть сборы.");
         await botClient.SendMessage(privateChatId, text, parseMode: entryMessage?.ParseMode ?? ParseMode.None,
-            replyMarkup: new InlineKeyboardMarkup(rows), cancellationToken: cancellationToken);
+            replyMarkup: keyboard, cancellationToken: cancellationToken);
     }
 
     private async Task EnsurePrivateMenuButtonAsync(long privateChatId, CancellationToken cancellationToken)

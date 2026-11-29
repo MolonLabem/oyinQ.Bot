@@ -97,6 +97,7 @@ function ActiveApp({ launchContext }: { launchContext: ReturnType<typeof miniApp
   useEffect(() => { if (!communityKey && bootstrap?.communities.length === 1) setCommunityKey(bootstrap.communities[0].key); }, [bootstrap]);
   useEffect(() => { if (communityKey) localStorage.setItem("oyinq-community", communityKey); }, [communityKey]);
   const community = useMemo(() => bootstrap?.communities.find(x => x.key === communityKey), [bootstrap, communityKey]);
+  const adminHref = bootstrap?.canOpenAdminPanel ? `?admin=1${community ? `&adminCommunity=${encodeURIComponent(community.key)}` : ""}` : undefined;
   const activeTab = mainTab(tab);
   const sectionTitle = adminMode ? "Администрирование" : profileVisit || activeTab === "profile" ? "Профиль"
     : tab === "calendar" ? "Календарь" : community ? tabs.find(item => item.id === activeTab)?.label : "Сообщества";
@@ -143,7 +144,7 @@ function ActiveApp({ launchContext }: { launchContext: ReturnType<typeof miniApp
     return <GlobalProfileShell active={section} select={setTab}>
       {section === "calendar" ? calendar : section === "profile" ? <>
         {discovery.error && <Notice kind="warning">Доступ к сообществам временно не проверен. <button className="ghost" onClick={discovery.reload}>Повторить проверку</button></Notice>}
-        <ProfilePage bggAvailable={capabilities.boardGameGeekAvailable} openGathering={openProfileGathering} />
+        <ProfilePage bggAvailable={capabilities.boardGameGeekAvailable} openGathering={openProfileGathering} adminHref={adminHref} />
       </> : bootstrap ? <CommunityPickerPage communities={bootstrap.communities} choose={key => { setCommunityKey(key); setTab("gatherings"); }} admin={bootstrap.canOpenAdminPanel} /> : unavailable}
     </GlobalProfileShell>;
   }
@@ -182,7 +183,7 @@ function ActiveApp({ launchContext }: { launchContext: ReturnType<typeof miniApp
     : activeTab === "games" ? <GamesPage community={community} bggAvailable={capabilities.boardGameGeekAvailable}
       createGathering={startGathering} openGathering={id => { setInitialGatheringId(id); setTab("gatherings"); }}
       initialGameId={initialCollectionGameId} onInitialConsumed={() => setInitialCollectionGameId(undefined)} backToGathering={backToGathering} />
-    : <ProfilePage community={community} bggAvailable={capabilities.boardGameGeekAvailable} createGathering={startGathering}
+    : <ProfilePage community={community} bggAvailable={capabilities.boardGameGeekAvailable} createGathering={startGathering} adminHref={adminHref}
       openGathering={openProfileGathering} editRequest={registrationEditRequest} onEditRequestConsumed={() => setRegistrationEditRequest(0)} />;
   const gatedContent = community.mode === "Camp" && activeTab !== "profile" && tab !== "calendar" ? <CampRegistrationGate community={community}
     canOpenAdminPanel={bootstrap.canOpenAdminPanel} fallbackNavigation={activeTab === "gatherings" && <GatheringTabs active={listView} select={selectGatheringSection} />}>{content}</CampRegistrationGate> : content;
@@ -198,5 +199,8 @@ export function GlobalProfileShell({ active, select, children }: {
 }
 
 function CommunityPickerPage({ communities, choose, admin }: { communities: Community[]; choose: (key: string) => void; admin: boolean }) {
-  return <Page title="Выберите сообщество" subtitle="Переключиться можно в любой момент">{communities.length === 0 ? <Notice kind="warning">У вас пока нет доступа ни к одному активному сообществу.{admin && <> Откройте <a href="?admin=1">раздел управления</a>.</>}</Notice> : <CommunityPicker communities={communities} choose={choose} />}</Page>;
+  return <Page title="Выберите сообщество">
+    {communities.length === 0 ? <Notice kind="warning">У вас пока нет доступа ни к одному активному сообществу.</Notice> : <CommunityPicker communities={communities} choose={choose} />}
+    {admin && <a className="button secondary-link" href="?admin=1">Управление сообществами</a>}
+  </Page>;
 }

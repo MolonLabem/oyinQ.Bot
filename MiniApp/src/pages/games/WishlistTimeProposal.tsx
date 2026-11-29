@@ -51,7 +51,8 @@ export function ProposeTimes({ communityKey, timeZone, game, saved, close }: Act
     <Field label="Комментарий (необязательно)"><textarea value={comment} maxLength={240} disabled={busy} rows={2}
       onChange={event => setComment(event.target.value)} /></Field>
     {error && <Notice kind="danger">{error}</Notice>}
-    <div className="row"><button className="primary" disabled={busy} type="submit">{busy ? "Сохраняем…" : "Опубликовать в Telegram"}</button>
+    <p className="muted">Голосование откроется в OyinQ, а бот отправит его в группу Telegram.</p>
+    <div className="row"><button className="primary" disabled={busy} type="submit">{busy ? "Создаём…" : "Создать голосование"}</button>
       <button type="button" disabled={busy} onClick={close}>Отмена</button></div>
   </form>;
 }

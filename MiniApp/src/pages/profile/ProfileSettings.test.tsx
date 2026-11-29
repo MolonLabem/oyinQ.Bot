@@ -47,7 +47,8 @@ async function back() { await act(async () => nativeBack.onClick.mock.calls.at(-
 
 it("shows current values in a short overview and loads only the selected editor", async () => {
   await act(async () => root.render(<CampProfileProvider community={camp}><Settings community={camp} /></CampProfileProvider>));
-  expect(host.querySelectorAll(".settings-row")).toHaveLength(7);
+  expect(host.querySelectorAll(".settings-row")).toHaveLength(8);
+  expect(host.querySelector('[data-setting="help"]')?.textContent).toContain("Как пользоваться OyinQ");
   expect(host.querySelector('[data-setting="registration"]')!.textContent).toContain("24 октября · без жилья");
   expect(host.querySelector('[data-setting="privacy"]')!.textContent).toContain("Коллекция скрыта");
   expect(host.querySelector("form")).toBeNull(); expect(host.querySelector("input")).toBeNull();
@@ -67,7 +68,8 @@ it("shows current values in a short overview and loads only the selected editor"
 
 it("keeps global settings available without requesting Camp data", async () => {
   await act(async () => root.render(<Settings />));
-  expect(host.querySelectorAll(".settings-row")).toHaveLength(4);
+  expect(host.querySelectorAll(".settings-row")).toHaveLength(5);
+  expect(host.querySelector('[data-setting="help"]')?.textContent).toContain("Как пользоваться OyinQ");
   expect(vi.mocked(api).mock.calls).toHaveLength(0);
   await openSetting("identity");
   expect(host.querySelector<HTMLInputElement>('input')!.value).toBe("Игрок");

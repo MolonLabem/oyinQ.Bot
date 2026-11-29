@@ -19,9 +19,11 @@ public sealed record CampBggImportView(
     DateTimeOffset UpdatedAt,
     DateTimeOffset ExpiresAt,
     CampImportOverrideResolution? OverrideResolution,
-    bool HasSelectedOverridableItems);
+    bool HasSelectedOverridableItems,
+    IReadOnlyList<string>? ProfileRemovals = null,
+    string? ProfileRemovalToken = null);
 public sealed record CampImportConfirmationResult(int Added, IReadOnlyDictionary<CampImportSkipReason, int> Skipped,
-    bool HasOverridableItems, bool WasAlreadyConfirmed = false);
+    bool HasOverridableItems, bool WasAlreadyConfirmed = false, int? Removed = null);
 public sealed record ProfileBggImportSource(string BggUsername, DateTimeOffset LastImportedAt);
 
 public sealed class CampBggImportCoordinator(
@@ -84,22 +86,26 @@ public sealed class CampBggImportCoordinator(
         CancellationToken cancellationToken)
     {
         var import = await RequireOwnedAsync(publicId, campId, participantId, cancellationToken);
+        var draft = import.Status is CampBggImportStatus.Completed or CampBggImportStatus.Confirmed
+            ? CampBggImportDraftSerializer.Deserialize(import.DraftJson) : null;
+        var profileRemovals = campId is null && import.Status == CampBggImportStatus.Completed && draft is not null
+            ? await new ProfileBggCollectionSync(dbContext, timeProvider).PreviewRemovalsForConfirmationAsync(
+                participantId, draft, import.BggUsername, cancellationToken) : null;
         return new CampBggImportView(import.PublicId, import.Status, import.BggUsername,
             import.Stage, import.FoundGames, import.FoundExpansions, import.ProgressCurrent, import.ProgressTotal,
-            import.Status is CampBggImportStatus.Completed or CampBggImportStatus.Confirmed
-                ? CampBggImportDraftSerializer.Deserialize(import.DraftJson) with { ProfileOwnership = null } : null,
+            draft is null ? null : draft with { ProfileOwnership = null },
             import.Status == CampBggImportStatus.Failed
                 ? "Не удалось загрузить коллекцию BGG. Сохранённые игры не изменены; попробуйте ещё раз позже."
                 : null,
             import.UpdatedAt, import.ExpiresAt, import.OverrideResolution,
             import.ConfirmationJson is not null
                 && CampBggImportConfirmationSerializer.Deserialize(import.ConfirmationJson)
-                    .SelectedOverridableItems.Count > 0);
+                    .SelectedOverridableItems.Count > 0, profileRemovals?.Names, profileRemovals?.Token);
     }
 
     public async Task<CampImportConfirmationResult> ConfirmAsync(Guid publicId, long? campId, long participantId,
         IReadOnlyCollection<long> selectedBaseGameIds, IReadOnlyCollection<long> selectedExpansionIds,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, string? reviewedRemovals = null)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         // Confirmation can remove a promised box and invalidate gatherings. Match
@@ -137,13 +143,12 @@ public sealed class CampBggImportCoordinator(
             throw new InvalidOperationException("Нельзя импортировать элементы, которые BGG не подтвердил как поддерживаемые игры.");
         if (campId is { } contributionCampId) await contributionService.ConfirmImportAsync(contributionCampId, participantId, draft,
             selectedBaseGameIds, selectedExpansionIds, timeProvider.GetUtcNow(), cancellationToken);
-        if (campId is null)
-            await new ProfileBggCollectionSync(dbContext, timeProvider).StageRemovalsForConfirmationAsync(
-                participantId, draft, import.BggUsername, cancellationToken);
+        int? removed = campId is null ? await new ProfileBggCollectionSync(dbContext, timeProvider)
+            .StageRemovalsForConfirmationAsync(participantId, draft, import.BggUsername, reviewedRemovals, cancellationToken) : null;
         await new ParticipantCollectionService(dbContext).UpsertAsync(participantId, selected,
             CollectionItemSource.BggImport, timeProvider.GetUtcNow(), cancellationToken,
             bggSourceUsername: import.BggUsername);
-        var confirmation = BuildConfirmation(draft, selectedBaseGameIds, selectedExpansionIds);
+        var confirmation = BuildConfirmation(draft, selectedBaseGameIds, selectedExpansionIds) with { Removed = removed };
         import.Status = CampBggImportStatus.Confirmed;
         import.ConfirmationJson = CampBggImportConfirmationSerializer.Serialize(confirmation);
         import.UpdatedAt = timeProvider.GetUtcNow();
@@ -207,7 +212,7 @@ public sealed class CampBggImportCoordinator(
     }
 
     private static CampImportConfirmationResult Result(CampBggImportConfirmation confirmation) =>
-        new(confirmation.Added, confirmation.Skipped, confirmation.SelectedOverridableItems.Count > 0);
+        new(confirmation.Added, confirmation.Skipped, confirmation.SelectedOverridableItems.Count > 0, Removed: confirmation.Removed);
 
     private async Task<CampBggImportConfirmation> RecoverConfirmationAsync(CampBggImport import,
         CampBggImportDraft draft, CancellationToken cancellationToken)

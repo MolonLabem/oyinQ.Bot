@@ -19,6 +19,7 @@ public sealed class PrivacyPolicyPageTests
         Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
         Assert.Equal("text/html; charset=utf-8", context.Response.ContentType);
         Assert.Contains("Политика конфиденциальности", html);
+        Assert.Contains($"href=\"{PrivacyPolicyPage.OpenMiniAppPath}\"", html);
         Assert.DoesNotContain("initData", context.Request.QueryString.Value ?? string.Empty);
     }
 

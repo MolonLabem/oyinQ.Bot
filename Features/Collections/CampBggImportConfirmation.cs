@@ -11,7 +11,8 @@ public sealed record CampBggImportConfirmation(
     IReadOnlyList<long> SelectedExpansionIds,
     IReadOnlyList<CampImportItemKey> SelectedOverridableItems,
     int Added,
-    IReadOnlyDictionary<CampImportSkipReason, int> Skipped)
+    IReadOnlyDictionary<CampImportSkipReason, int> Skipped,
+    int? Removed = null)
 {
     public const int CurrentVersion = 1;
 }
@@ -45,7 +46,7 @@ public static class CampBggImportConfirmationSerializer
     {
         if (value.Version != CampBggImportConfirmation.CurrentVersion)
             throw new InvalidOperationException($"Версия подтверждения импорта {value.Version} не поддерживается.");
-        if (value.Added < 0 || value.SelectedBaseGameIds.Any(x => x <= 0)
+        if (value.Added < 0 || value.Removed is < 0 || value.SelectedBaseGameIds.Any(x => x <= 0)
             || value.SelectedExpansionIds.Any(x => x <= 0)
             || value.SelectedOverridableItems.Any(x => x.BggId <= 0))
             throw new InvalidOperationException("Результат подтверждения импорта некорректен.");

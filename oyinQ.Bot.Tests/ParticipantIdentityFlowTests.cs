@@ -128,8 +128,8 @@ public sealed class ParticipantIdentityFlowTests
         var parameter = MiniAppStartParameter.ForGathering("club-a", id);
         Assert.Equal(new MiniAppStartContext("club-a", id), MiniAppStartParameter.Parse($"/start {parameter}"));
         Assert.StartsWith("https://t.me/RuntimeBot?start=", TelegramBotDeepLinks.BuildStart("RuntimeBot", parameter));
-        Assert.Contains("/oiynq", TelegramEntryText.CommunityOnboarding);
-        Assert.DoesNotContain("/oyinq", TelegramEntryText.CommunityOnboarding);
+        Assert.Contains(TelegramBotProfile.GroupCommands, command => command.Command == "oiynq");
+        Assert.Contains("Откройте приложение", TelegramEntryText.CommunityOnboarding);
     }
 
     [Fact]

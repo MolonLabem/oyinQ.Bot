@@ -212,13 +212,28 @@ public sealed class TelegramGroupMessageSenderTests
     }
 
     [Fact]
+    public async Task NewCommunityOnboardingOpensItsMiniAppFromTheAssignedTopic()
+    {
+        await using var fixture = new Fixture();
+        ITelegramCommunityOnboardingService onboarding = new TelegramCommunityOnboardingService(fixture.Bot,
+            NullLogger<TelegramCommunityOnboardingService>.Instance);
+
+        var result = await onboarding.SendAsync(-1001, 42, "club", default);
+
+        Assert.True(result.Sent);
+        var body = Assert.Single(fixture.Handler.Bodies);
+        Assert.Contains("\"message_thread_id\":42", body);
+        Assert.Contains("https://t.me/test_oyinq_bot?startapp=community-club", body);
+    }
+
+    [Fact]
     public async Task NewCampOnboardingAttemptsOnlyItsAssignedTopicEvenWhenClosed()
     {
         await using var fixture = new Fixture(failFirstAsMissingThread: true, threadError: "TOPIC_CLOSED");
         ITelegramCommunityOnboardingService onboarding = new TelegramCommunityOnboardingService(fixture.Bot,
             NullLogger<TelegramCommunityOnboardingService>.Instance);
 
-        var result = await onboarding.SendAsync(-1001, 42, default);
+        var result = await onboarding.SendAsync(-1001, 42, "camp", default);
 
         Assert.False(result.Sent);
         Assert.NotNull(result.Warning);
@@ -297,6 +312,8 @@ public sealed class TelegramGroupMessageSenderTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
+            if (request.RequestUri?.AbsolutePath.EndsWith("/getMe", StringComparison.OrdinalIgnoreCase) == true)
+                return Json(HttpStatusCode.OK, "{\"ok\":true,\"result\":{\"id\":123,\"is_bot\":true,\"first_name\":\"OyinQ\",\"username\":\"test_oyinq_bot\"}}");
             Bodies.Add(request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken));
             if (failFirst && Bodies.Count == 1)
             {

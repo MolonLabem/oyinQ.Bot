@@ -7,6 +7,10 @@ describe("Mini App launch context", () => {
     for (const invalid of ["setup123", "setup-0", "setup-999999999999999999", "setup-100123abc"])
       expect(miniAppLaunchContext("", invalid).setupChatId).toBeUndefined();
   });
+  it("returns to participant screens even when Telegram retains the original setup parameter", () => {
+    expect(miniAppLaunchContext("?participant=1&tab=profile&community=club", "setup-1001234567890"))
+      .toEqual({ communityKey: "club", gatheringId: undefined });
+  });
   it("resolves group vote details and the organizer's private slot link", () => {
     const id = "1b67be1d-caba-41d0-855d-04bc29bd042d";
     const group = "w-Hb5nG7rK0EGFXQS8Kb0ELQ-club";

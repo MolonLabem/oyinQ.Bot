@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-29T10:18:07.226Z",
+  "generatedAt": "2026-11-29T21:46:00.000Z",
   "title": "OyinQ Design System",
   "extensions": {
     "colorMeta": {
@@ -315,7 +315,8 @@
     "dos": [
       "Do show seat counts, commitment and difficulty in words or numbers alongside their color cues.",
       "Do reuse the game card and its missing-cover fallback across browse and selection flows.",
-      "Do keep the active community visible and honor Telegram’s content safe areas."
+      "Do keep the active community visible and honor Telegram’s content safe areas.",
+      "Do put routine actions in the Mini App and explain any Telegram handoff at the point of use."
     ],
     "donts": [
       "Don’t give an informational notice the appearance of a primary action.",

@@ -13,11 +13,12 @@ import { CampPrivacy, useCampProfile } from "./CampProfileContext";
 import { NotificationSettings } from "./NotificationSettings";
 import { ProfileDeletion } from "./ProfileDeletion";
 
-export type ProfileSettingSection = "sharing" | "identity" | "registration" | "privacy" | "notifications" | "cancel-registration" | "deletion";
+export type ProfileSettingSection = "sharing" | "identity" | "registration" | "privacy" | "notifications" | "cancel-registration" | "deletion" | "help";
 
-export function ProfileSettings({ community, profile, reloadProfile, section, open }: {
+export function ProfileSettings({ community, profile, reloadProfile, section, open, adminHref }: {
   community?: Community; profile: Profile; reloadProfile: () => Promise<boolean>;
   section?: ProfileSettingSection; open: (section?: ProfileSettingSection) => void;
+  adminHref?: string;
 }) {
   const camp = community?.mode === "Camp" ? community : undefined;
   const campProfile = useCampProfile();
@@ -49,6 +50,7 @@ export function ProfileSettings({ community, profile, reloadProfile, section, op
     {section === "cancel-registration" && camp && <CampRegistrationCancellation community={camp}
       registered={Boolean(registration.data?.registration?.registered)} done={() => { void registration.reload(); void campProfile?.reload(); }} />}
     {section === "deletion" && <ProfileDeletion />}
+    {section === "help" && <ProfileHelp camp={Boolean(camp)} />}
   </div>;
 
   const saved = registration.data?.registration;
@@ -67,10 +69,26 @@ export function ProfileSettings({ community, profile, reloadProfile, section, op
       <SettingsRow id="registration" title="Регистрация на кэмп" summary={registrationSummary} open={open} />
       <SettingsRow id="privacy" title="Видимость в этом кэмпе" summary={privacySummary} open={open} />
     </div>}
+    <div className="settings-group"><h2>{adminHref ? "Помощь и управление" : "Помощь"}</h2>
+      <SettingsRow id="help" title="Как пользоваться OyinQ" summary="Создание сбора, запись и игры" open={open} />
+      {adminHref && <a className="settings-row" href={adminHref}><span><strong>Управление сообществами</strong><small>Настройки клуба или кэмпа</small></span><span className="settings-chevron" aria-hidden="true">›</span></a>}
+    </div>
     <div className="settings-group"><h2>Управление данными</h2>
     {camp && saved?.registered && <SettingsRow id="cancel-registration" title="Отменить регистрацию" summary="Выход из кэмпа и отмена ваших будущих сборов" open={open} danger />}
     <SettingsRow id="deletion" title="Удалить профиль" summary="Личные данные во всех сообществах" open={open} danger />
     </div>
+  </section>;
+}
+
+function ProfileHelp({ camp }: { camp: boolean }) {
+  return <section className="profile-help">
+    <h2>Как пользоваться OyinQ</h2>
+    <h3>Записаться на игру</h3>
+    <p>В разделе «Сборы» откройте игру и нажмите «Записаться». Если мест нет, можно встать в лист ожидания.</p>
+    <h3>Организовать игру</h3>
+    <p>Нажмите «Создать сбор», выберите игру, дату и число игроков. Объявление появится в Telegram.</p>
+    <h3>{camp ? "Привезти коробку на кэмп" : "Добавить игру в хотелки"}</h3>
+    <p>{camp ? "Откройте «Профиль» → «Игры» и выберите, какую игру вы готовы привезти на кэмп." : "Откройте игру в каталоге и добавьте её в хотелки. Вы сможете найти её в разделе «Игры» → «Хотелки»."}</p>
   </section>;
 }
 

@@ -451,6 +451,14 @@ describe("persistent admin community context", () => {
     expect(host.textContent).toContain("Кэмп из ссылки недоступен");
     expect(vi.mocked(api).mock.calls.some(([path]) => path.endsWith("/participants"))).toBe(false);
   });
+  it("asks the admin to choose when a participant link points to an unmanaged community", async () => {
+    vi.stubGlobal("location", { search: "?admin=1&adminCommunity=member-only" });
+    await mount();
+    expect(title()).toBe("Управление этим сообществом недоступно");
+    expect(vi.mocked(api).mock.calls.some(([path]) => path.startsWith("/admin/gatherings"))).toBe(false);
+    await switchTo("camp-3");
+    expect(title()).toBe(data.camps[0].name);
+  });
   it.each(["club", "camp"])("keeps unavailable %s management and deletion accessible", async kind => {
     data.clubs[0].isBotUnavailable = true;
     data.camps[0].isBotUnavailable = true;
@@ -622,7 +630,7 @@ describe("persistent admin community context", () => {
   it("stops a native Telegram selection after switching context", async () => {
     const pending = deferred<boolean>(); vi.mocked(telegram.requestPeer).mockReturnValue(pending.promise);
     intercept = path => path === "/admin/peer-selections" ? Promise.resolve({ publicId: "ticket-a", preparedButtonId: "button-a" }) : undefined;
-    await mount(); await click("Настройки"); await click("Администраторы"); await click("Добавить администратора");
+    await mount(); await click("Настройки"); await click("Администраторы"); await click("Выбрать в Telegram");
     await switchTo("camp-3");
     await act(async () => pending.resolve(false));
     expect(writes().map(([path]) => path)).toEqual(["/admin/peer-selections"]);

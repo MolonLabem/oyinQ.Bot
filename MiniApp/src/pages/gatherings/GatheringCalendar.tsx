@@ -35,6 +35,7 @@ export function GatheringCalendar({ communities, timeZoneId, contextKey = "globa
   const state = useAsync(() => api<ProfileGathering[]>("/profile/gatherings", { cache: "no-store" }), []);
   useRefresh(state.reload);
   return <section className="profile-calendar" aria-label="Календарь сборов">
+    <p className="calendar-scope">Мои сборы во всех сообществах</p>
     {!state.data ? state.error ? <ErrorState message={state.error} retry={state.reload} /> : <Loading /> : <>
       {state.error && <ErrorState message={state.error} retry={state.reload} />}
       <CalendarMonth items={state.data} communities={communities} timeZoneId={timeZoneId} contextKey={contextKey} open={open} />

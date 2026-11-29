@@ -351,8 +351,8 @@ internal static class AdminEndpoints
         if (identity is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try
         {
-            await selections.SendFallbackAsync(publicId, identity.TelegramUserId, cancellationToken);
-            return Results.NoContent();
+            var botUrl = await selections.SendFallbackAsync(publicId, identity.TelegramUserId, cancellationToken);
+            return Results.Ok(new { botUrl });
         }
         catch (Exception exception) { return MiniAppEndpointSupport.FromException(exception); }
     }
@@ -416,7 +416,7 @@ internal static class AdminEndpoints
                 chat.TelegramChatId, body.TimeZoneId, identity.TelegramUserId,
                 RequireCreatorTelegramAdmin: !authorization.IsSuperAdmin(identity.TelegramUserId),
                 ManagedMessageThreadId: body.ManagedMessageThreadId, ExpectedCompanionCommunityKey: companion), cancellationToken);
-            var delivery = await onboarding.SendAsync(chat.TelegramChatId, club.BotChat.ManagedMessageThreadId, cancellationToken);
+            var delivery = await onboarding.SendAsync(chat.TelegramChatId, club.BotChat.ManagedMessageThreadId, club.BotChatKey, cancellationToken);
             return Results.Created($"/api/miniapp/admin/clubs/{club.Id}", new
             {
                 club.Id,
@@ -492,7 +492,7 @@ internal static class AdminEndpoints
                 chat.TelegramChatId, timeZone, identity.TelegramUserId, body.SourceClubId,
                 start, end, RequireCreatorTelegramAdmin: !authorization.IsSuperAdmin(identity.TelegramUserId), Configuration: configuration,
                 ManagedMessageThreadId: body.ManagedMessageThreadId, ExpectedCompanionCommunityKey: companion), cancellationToken);
-            var delivery = await onboarding.SendAsync(chat.TelegramChatId, camp.BotChat.ManagedMessageThreadId, cancellationToken);
+            var delivery = await onboarding.SendAsync(chat.TelegramChatId, camp.BotChat.ManagedMessageThreadId, camp.BotChatKey, cancellationToken);
             return Results.Created($"/api/miniapp/admin/camps/{camp.Id}", new
             {
                 camp.Id,

@@ -95,6 +95,7 @@ builder.Services.AddScoped<CampParticipantAdminService>();
 builder.Services.AddScoped<CommunityDeletionService>();
 builder.Services.AddScoped<TelegramCommunityPhotoService>();
 builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<PublicMiniAppLink>();
 builder.Services.AddScoped<PostingTopicService>();
 builder.Services.AddScoped<CommunityContextResolver>();
 builder.Services.AddScoped<ManagedCommunityService>();
@@ -321,6 +322,7 @@ app.MapGet("/ready", async (AppDbContext dbContext, CancellationToken cancellati
     }
 });
 app.MapGet(PrivacyPolicyPage.Path, PrivacyPolicyPage.HandleAsync);
+app.MapGet(PrivacyPolicyPage.OpenMiniAppPath, PrivacyPolicyPage.OpenMiniAppAsync);
 
 app.MapPost(
     "/telegram/webhook/{secret}",

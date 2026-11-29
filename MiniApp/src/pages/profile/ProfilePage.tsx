@@ -13,14 +13,16 @@ import { useAsync } from "../../hooks/useAsync";
 import { BotStartNotice } from "../../components/BotStartNotice";
 import { ProfileCollectionPage } from "./ProfileCollectionPage";
 
-type ProfileProps = { createGathering?: WishPlanningActions["create"]; initialTab?: string; initialGameId?: number; back?: () => void; community?: Community; bggAvailable: boolean; editRequest?: number; onEditRequestConsumed?: () => void; openGathering: (communityKey: string, gatheringId: string) => void };
+type ProfileProps = { createGathering?: WishPlanningActions["create"]; initialTab?: string; initialGameId?: number; back?: () => void; community?: Community; bggAvailable: boolean; editRequest?: number; onEditRequestConsumed?: () => void; openGathering: (communityKey: string, gatheringId: string) => void; adminHref?: string };
 export function ProfilePage(props: ProfileProps) {
   return props.community?.mode === "Camp" ? <CampProfileProvider key={props.community.key} community={props.community}><ProfileContent {...props} /></CampProfileProvider> : <ProfileContent key={props.community?.key ?? "global"} {...props} />;
 }
-function ProfileContent({ community, openGathering, createGathering, bggAvailable, editRequest = 0, onEditRequestConsumed, initialTab, initialGameId, back }: ProfileProps) {
+function ProfileContent({ community, openGathering, createGathering, bggAvailable, editRequest = 0, onEditRequestConsumed, initialTab, initialGameId, back, adminHref }: ProfileProps) {
   const profile = useAsync(() => api<Profile>("/profile"), [community?.key]);
   const [tab, setTab] = useState<string>(() => {
-    const requested = initialTab ?? new URLSearchParams(location.search).get("profileTab") ?? sessionStorage.getItem(`oyinq-profile-tab:${community?.key ?? "global"}`);
+    const query = new URLSearchParams(location.search);
+    const linkedImport = query.get("profileImport") || query.get("import");
+    const requested = initialTab ?? (linkedImport ? "collection" : query.get("profileTab") ?? sessionStorage.getItem(`oyinq-profile-tab:${community?.key ?? "global"}`));
     return requested === "settings" || requested === "wishes" ? requested : "collection";
   });
   useBackButton(Boolean(back), () => back?.());
@@ -39,7 +41,7 @@ function ProfileContent({ community, openGathering, createGathering, bggAvailabl
     <ProfileTabs active={tab} select={next => { setSetting(undefined); setTab(next); }} showUpdates={() => setShowChangelog(true)} />
     <div hidden={tab !== "collection"}><BackButtonScope active={tab === "collection"}><ProfileCollectionPage key={`collection-${community?.key ?? "global"}`} community={community} bggAvailable={bggAvailable} initialGameId={initialGameId} editRegistration={() => { setSetting("registration"); setTab("settings"); }} /></BackButtonScope></div>
     {tab === "wishes" && (community ? community.mode === "Camp" ? <CampPersonalWishes key={community.key} community={community} bggAvailable={bggAvailable} openGathering={id => openGathering(community.key, id)} /> : <WishlistPanel community={community} bggAvailable={bggAvailable} create={createGathering} open={id => openGathering(community.key, id)} /> : <Empty>Выберите сообщество, чтобы посмотреть свои хотелки. <a href="?tab=communities">Выбрать сообщество</a></Empty>)}
-    {tab === "settings" && <ProfileSettings community={community} profile={profile.data} reloadProfile={profile.reload} section={setting} open={setSetting} />}
+    {tab === "settings" && <ProfileSettings community={community} profile={profile.data} reloadProfile={profile.reload} section={setting} open={setSetting} adminHref={adminHref} />}
     <ProductFooter />
   </Page></div></BackButtonScope>;
 }

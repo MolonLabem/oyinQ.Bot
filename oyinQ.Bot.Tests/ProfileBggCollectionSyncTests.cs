@@ -112,9 +112,24 @@ public sealed class ProfileBggCollectionSyncTests
         await db.SaveChangesAsync();
         var policy = new CampParticipationPolicy(db, TimeProvider.System);
         var coordinator = new CampBggImportCoordinator(db, new(db, policy, TimeProvider.System), policy, TimeProvider.System);
-        await coordinator.ConfirmAsync(job.PublicId, null, 1, [4], [], default);
-        var replay = await coordinator.ConfirmAsync(job.PublicId, null, 1, [5], [], default);
+        db.Camps.Add(new Camp { Id = 7, Status = CampStatus.Active });
+        var protectedBox = new CampGameContribution { CampId = 7, ParticipantId = 1, BggId = 1 };
+        db.CampGameContributions.Add(protectedBox);
+        await db.SaveChangesAsync();
+        var protectedReview = await coordinator.GetAsync(job.PublicId, null, 1, default);
+        Assert.Empty(protectedReview.ProfileRemovals!);
+        Assert.NotNull(protectedReview.ProfileRemovalToken);
+        db.CampGameContributions.Remove(protectedBox);
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.ConfirmAsync(job.PublicId, null, 1, [4], [], default, protectedReview.ProfileRemovalToken));
+        var review = await coordinator.GetAsync(job.PublicId, null, 1, default);
+        Assert.Equal(["Игра 1"], review.ProfileRemovals);
+        Assert.Equal(3, await db.ParticipantCollectionItems.CountAsync());
+        var confirmed = await coordinator.ConfirmAsync(job.PublicId, null, 1, [4], [], default, review.ProfileRemovalToken);
+        var replay = await coordinator.ConfirmAsync(job.PublicId, null, 1, [5], [], default, review.ProfileRemovalToken);
         Assert.True(replay.WasAlreadyConfirmed);
+        Assert.Equal(1, confirmed.Removed);
+        Assert.Equal(1, replay.Removed);
         Assert.Equal(new long[] { 2, 3, 4 }, await db.ParticipantCollectionItems.OrderBy(x => x.BggId).Select(x => x.BggId).ToArrayAsync());
         Assert.Equal("first", (await db.ParticipantCollectionItems.SingleAsync(x => x.BggId == 4)).BggSourceUsername);
     }

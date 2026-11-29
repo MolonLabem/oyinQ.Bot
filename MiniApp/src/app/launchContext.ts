@@ -10,7 +10,7 @@ export interface MiniAppLaunchContext {
 export function miniAppLaunchContext(search: string, startParameter?: string): MiniAppLaunchContext {
   const query = new URLSearchParams(search);
   const direct = startParameterContext(startParameter);
-  if (direct.sharedProfileId || direct.setupChatId) return direct;
+  if (direct.sharedProfileId || (direct.setupChatId && query.get("participant") !== "1")) return direct;
   const communityKey = nonEmpty(query.get("community")) ?? direct.communityKey;
   const proposalId = nonEmpty(query.get("proposal")) ?? (communityKey === direct.communityKey ? direct.proposalId : undefined);
   if (proposalId && communityKey && !query.has("gathering")) {

@@ -26,7 +26,8 @@ public sealed record TelegramPeerSelectionTicket(
 public sealed class TelegramPeerSelectionService(
     AppDbContext dbContext,
     ITelegramBotClient botClient,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    ILogger<TelegramPeerSelectionService> logger)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -110,15 +111,27 @@ public sealed class TelegramPeerSelectionService(
         return result;
     }
 
-    public async Task SendFallbackAsync(Guid publicId, long administratorId, CancellationToken cancellationToken)
+    public async Task<string?> SendFallbackAsync(Guid publicId, long administratorId, CancellationToken cancellationToken)
     {
         var pending = await RequireOwnedAsync(publicId, administratorId, cancellationToken);
         if (pending.Status != TelegramPeerSelectionStatus.Pending || pending.ExpiresAt <= timeProvider.GetUtcNow())
             throw new InvalidOperationException("Запрос выбора больше не активен.");
-        await botClient.SendMessage(administratorId,
-            "Выберите объект через штатный интерфейс Telegram.",
+        var instruction = pending.Purpose == TelegramPeerSelectionPurpose.AddAdministrator
+            ? "Выберите администратора, затем вернитесь в OyinQ."
+            : "Выберите группу, затем вернитесь в OyinQ.";
+        await botClient.SendMessage(administratorId, instruction,
             replyMarkup: new ReplyKeyboardMarkup([[TelegramPeerSelectionRules.CreateButton(pending.Purpose, pending.RequestId)]])
             { ResizeKeyboard = true, OneTimeKeyboard = true }, cancellationToken: cancellationToken);
+        try
+        {
+            var me = await botClient.GetMe(cancellationToken);
+            return string.IsNullOrWhiteSpace(me.Username) ? null : TelegramBotDeepLinks.BuildChat(me.Username);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(exception, "Telegram selection fallback was sent, but the bot chat link could not be resolved.");
+            return null;
+        }
     }
 
     private async Task<bool> CompleteAsync(int requestId, long senderId,

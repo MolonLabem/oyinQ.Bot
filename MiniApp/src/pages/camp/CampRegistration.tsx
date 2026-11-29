@@ -107,7 +107,7 @@ export function CampRegistrationForm({ community, state, done, cancel }: { commu
         <p className="muted">При изменении дней, жилья или ответов стоимость пересчитается по текущим тарифам. Оплата отдельно.</p>
       </div>}
       {error && <Notice kind="danger"><span className="pre-line">{error}</span></Notice>}
-      <p className="muted">{state.shareCollection !== false && state.shareWishes !== false ? "Вашу коллекцию и хотелки видят участники этого кэмпа. Это можно изменить в настройках." : "Видимость коллекции и хотелок можно изменить в настройках профиля."}</p>
+      <p className="muted">{state.shareCollection !== false && state.shareWishes !== false ? "Участники кэмпа видят ваши игры и хотелки. Видимость меняется в профиле." : "Видимость игр и хотелок можно изменить в профиле."}</p>
       {validated && missing.length > 0 && <div id={summaryId} className="notice danger" role="alert">Заполните: {missing.join(", ")}. Незаполненное поле выделено выше.</div>}
       <button type="submit" className="primary" disabled={busy || state.campStatus !== "Active"} aria-busy={busy}>
         {busy ? "Сохраняем…" : state.registration?.registered ? "Сохранить изменения" : "Зарегистрироваться"}

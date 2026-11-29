@@ -131,7 +131,11 @@ a { color: var(--color-accent-ink); }.app-shell { min-height: 100vh; min-height:
 .gathering-list-empty { padding: var(--space-4) 0; }
 .gathering-list-empty h2 { margin: 0; font-size: 1.25rem; }
 .gathering-list-empty p { margin: var(--space-2) 0 var(--space-4); color: var(--muted); }
-.gathering-add { display: inline-grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; padding: 0; }
+.gathering-add { display: inline-flex; gap: var(--space-1); align-items: center; justify-content: center; flex: none; min-height: var(--touch-target); padding-inline: var(--space-3); white-space: nowrap; }
+@media (max-width: 540px) {
+  .gathering-list-toolbar:has(.gathering-add) { flex-wrap: wrap; }
+  .gathering-list-toolbar:has(.gathering-add) > .page-tabs { flex-basis: 100%; }
+}
 .gathering-days { display: grid; gap: 28px; margin-top: 24px; }
 .gathering-day-heading { display: flex; align-items: center; gap: 14px; margin: 0 0 12px; font-size: 1rem; font-weight: 650; text-transform: capitalize; }
 .gathering-day-heading::after { content: ""; flex: 1; border-top: var(--surface-border); }
@@ -842,6 +846,7 @@ button.collection-delete::before { content: ""; position: absolute; inset: 6px; 
 
 /* Calendar navigation shows one day's agenda without a long introduction. */
 .profile-calendar { min-width: 0; }
+.calendar-scope { color: var(--muted); margin: 0 0 var(--space-3); font-size: var(--font-small); }
 .calendar-month-toolbar { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px 44px; align-items: center; gap: 4px; }
 .calendar-month-toolbar h2 { margin: 0; font-size: 1rem; text-align: center; text-transform: capitalize; }
 .calendar-month-toolbar > button { display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 10px; }
@@ -891,6 +896,13 @@ button.collection-delete::before { content: ""; position: absolute; inset: 6px; 
 .settings-chevron { flex: none; font-size: 1.6rem; color: var(--muted); }
 .profile-settings-overview .settings-row.danger { margin-top: 8px; }
 .profile-settings-editor { margin-top: 16px; }
+.profile-settings-overview a.settings-row { border: var(--surface-border); background: var(--surface); text-decoration: none; color: var(--text); }
+.admin-exit { display: inline-flex; align-items: center; min-height: var(--touch-target); font-size: var(--font-small); }
+.time-zone-search { margin-bottom: var(--space-2); }
+.time-zone-search summary { min-height: var(--touch-target); padding-block: var(--space-2); color: var(--color-accent-ink); cursor: pointer; }
+.profile-help p { max-width: 65ch; }
+.camp-wish-utilities summary { min-height: var(--touch-target); padding: 12px var(--space-2); cursor: pointer; color: var(--color-accent-ink); }
+.camp-wish-utilities > .wish-meta-actions { padding: var(--space-2); }
 .profile-settings-editor > .page-back { margin-bottom: 10px; }
 .profile-settings-editor .camp-registration-screen > .page { padding-top: 0; }
 .profile-collection.stack { gap: 8px; }
@@ -1082,9 +1094,9 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .settings-group h2 { margin: 0 0 var(--space-2); font-size: var(--font-section); }
 .settings-group .settings-row { border-radius: 0; min-height: 62px; padding: var(--space-2) var(--space-3); box-shadow: none; }
 .settings-group .settings-row + .settings-row { border-top: 0; }
-.settings-group .settings-row:first-of-type { border-radius: var(--radius-control) var(--radius-control) 0 0; }
-.settings-group .settings-row:last-of-type { border-radius: 0 0 var(--radius-control) var(--radius-control); }
-.settings-group .settings-row:only-of-type { border-radius: var(--radius-control); }
+.settings-group h2 + .settings-row { border-radius: var(--radius-control) var(--radius-control) 0 0; }
+.settings-group .settings-row:last-child { border-radius: 0 0 var(--radius-control) var(--radius-control); }
+.settings-group h2 + .settings-row:last-child { border-radius: var(--radius-control); }
 .profile-settings-overview .settings-group .settings-row.danger { margin: 0; }
 
 [data-page-size="20"] { --browse-pad: 8px; --browse-gap: 5px; --browse-cover: 42px; --browse-grid-width: 7.4rem; --browse-art-height: 78px; }

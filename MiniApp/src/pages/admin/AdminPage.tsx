@@ -54,15 +54,17 @@ export function AdminPage({ bggAvailable, isSuperAdmin, initialSetupChatId }: { 
   const options = useMemo(() => state.data ? adminCommunityOptions(state.data) : [], [state.data]);
   const missingLinkedCamp = Boolean(linkedCommunity && selection === linkedCommunity && section === "participants"
     && state.data && !options.some(item => item.communityKey === linkedCommunity && item.camp));
+  const missingLinkedCommunity = Boolean(linkedCommunity && selection === linkedCommunity && section !== "global"
+    && state.data && !options.some(item => item.communityKey === linkedCommunity));
   const selected = created ? options.find(item => item.mode === created.mode && (item.club?.id ?? item.camp?.id) === created.id)
-    : missingLinkedCamp ? undefined : resolveAdminCommunity(options, selection);
+    : missingLinkedCamp || missingLinkedCommunity ? undefined : resolveAdminCommunity(options, selection);
   useEffect(() => {
-    if (!state.data || state.loading || state.error || missingLinkedCamp || created && !selected) return;
+    if (!state.data || state.loading || state.error || missingLinkedCamp || missingLinkedCommunity || created && !selected) return;
     setSelection(selected?.id ?? "");
     if (selected) localStorage.setItem(adminCommunityStorageKey, selected.id);
     else localStorage.removeItem(adminCommunityStorageKey);
     if (created) setCreated(undefined);
-  }, [created, selected?.id, state.data, state.loading, state.error, missingLinkedCamp]);
+  }, [created, selected?.id, state.data, state.loading, state.error, missingLinkedCamp, missingLinkedCommunity]);
   const current = adminSectionForCommunity(section, selected);
   useEffect(() => {
     if (selected && selected.id === selection && current === section) rememberAdminPath(selection, path);
@@ -88,6 +90,7 @@ export function AdminPage({ bggAvailable, isSuperAdmin, initialSetupChatId }: { 
   }
   const club = selected?.club, camp = selected?.camp;
   const binding = club ?? camp;
+  const participantHref = `?participant=1&tab=profile&profileTab=settings${selected ? `&community=${encodeURIComponent(selected.communityKey)}` : ""}`;
   const topicSetting = selected && binding && <PostingTopicSetting communityKey={selected.communityKey} mode={selected.mode}
     groupName={binding.telegramTitle} addCompanion={() => setCompanion({
       communityKey: selected.communityKey, mode: selected.mode, telegramChatId: binding.telegramChatId,
@@ -135,7 +138,7 @@ export function AdminPage({ bggAvailable, isSuperAdmin, initialSetupChatId }: { 
       {showCommunityControls ? <div className="admin-context-main"><span className="admin-context-label">{global ? "Общее администрирование" : "Администрирование"}</span>
         <AdminCommunitySwitcher options={options} selected={selected} loading={state.loading} select={switchCommunity} /></div>
         : <strong className="admin-context-title">{companion ? "Настройка Telegram-группы" : "Сообщества OyinQ"}</strong>}
-      <div className="context-actions"><FullscreenButton /></div>
+      <div className="context-actions"><a className="admin-exit" href={participantHref}>К приложению</a><FullscreenButton /></div>
     </header>
     <div className="admin-shell"><div className="admin-main" key={current === "release" ? "announcements" : `${selected?.id ?? "none"}:${current}`}>
       <BackButtonScope>
@@ -146,6 +149,10 @@ export function AdminPage({ bggAvailable, isSuperAdmin, initialSetupChatId }: { 
           : created && !selected ? <Page title="Сообщества"><ErrorState message="Созданное сообщество пока недоступно в управлении." retry={state.reload} />
               {options.length > 0 && <button type="button" onClick={() => setCreated(undefined)}>К другим сообществам</button>}</Page>
           : missingLinkedCamp ? <ErrorState message="Кэмп из ссылки недоступен или у вас нет доступа к его участникам." />
+          : missingLinkedCommunity ? <Page title="Управление этим сообществом недоступно">
+              {options.length ? <p>Выберите доступное сообщество вверху страницы.</p>
+                : <button onClick={() => { setSelection(""); setPath(["global"]); }}>К управлению сообществами</button>}
+            </Page>
           : global || !selected || !community ? directory
           : inspected ? <GatheringDetails readOnly community={community} id={inspected} onBack={() => setInspected(undefined)}
               onCancelled={() => { setInspected(undefined); void state.reload(); }} editRegistration={() => {}} openCollection={() => {}} />
@@ -377,9 +384,8 @@ function EditClub({ club, overview, topicSetting, done, children }: {
         <Field label="Название">
           <input value={name} maxLength={160} onChange={(e) => setName(e.target.value)} />
         </Field>
-        <Field label="Часовой пояс" hint={club.gatherings > 0 ? "Нельзя изменить после создания первого сбора" : "Время сборов будет показано в этом часовом поясе"}>
-          <TimeZoneSelect value={zone} onChange={setZone} disabled={club.gatherings > 0} />
-        </Field>
+        <TimeZoneSelect value={zone} onChange={setZone} disabled={club.gatherings > 0}
+          hint={club.gatherings > 0 ? "Нельзя изменить после создания первого сбора" : "Время сборов будет показано в этом часовом поясе"} />
         <label className="check">
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
           Клуб активен
@@ -478,9 +484,8 @@ function EditCamp({ camp, overview, topicSetting, done, children }: {
         </Field>
         <CampDateRange start={start} end={end} timeZoneId={zone} errors={dateErrors}
           onChange={(start, end) => { setStart(start); setEnd(end); setDateErrors({}); }} />
-        <Field label="Часовой пояс" hint={camp.gatherings > 0 ? "Нельзя изменить после создания первого сбора" : "Выберите город с тем же местным временем"}>
-          <TimeZoneSelect value={zone} onChange={setZone} disabled={camp.gatherings > 0} />
-        </Field>
+        <TimeZoneSelect value={zone} onChange={setZone} disabled={camp.gatherings > 0} day={start}
+          hint={camp.gatherings > 0 ? "Нельзя изменить после создания первого сбора" : "Выберите город с тем же местным временем"} />
         <p className="muted">Новые даты должны включать все существующие регистрации и сборы.</p>
       </FormSection>
       <details className="admin-optional-settings"><summary>Описание, стоимость и вопросы регистрации</summary>
@@ -540,8 +545,8 @@ type CommunityCreationProps = {
   knownChat?: LockedAdminCommunity; companion?: CompanionGroup; done: (result?: CommunityCreated) => void;
 };
 
-function CreationDestination({ groupName, fixed, busy, choose, children }: {
-  groupName?: string; fixed: boolean; busy: boolean; choose: () => void; children?: ReactNode;
+function CreationDestination({ groupName, fixed, busy, choose, peerFallback, children }: {
+  groupName?: string; fixed: boolean; busy: boolean; choose: () => void; peerFallback?: PeerFallback; children?: ReactNode;
 }) {
   return <FormSection title="Telegram">
     {groupName ? <>
@@ -552,6 +557,7 @@ function CreationDestination({ groupName, fixed, busy, choose, children }: {
       <p className="muted">Подключите группу, в которой вы управляете ботом OyinQ.</p>
       <button type="button" className="primary" disabled={busy} onClick={choose}>{busy ? "Ожидаем Telegram…" : "Выбрать группу"}</button>
     </>}
+    {peerFallback && <PeerFallbackNotice fallback={peerFallback} />}
   </FormSection>;
 }
 
@@ -564,6 +570,7 @@ function CreateClub({ knownChat, companion, done }: CommunityCreationProps) {
   const name = explicitName ?? topics.data?.knownTopics.find(topic => topic.messageThreadId === threadId)?.name ?? "";
   const topicReady = !companion || companionTopicReady(topics, "Club", threadId);
   const [selection, setSelection] = useState<PeerTicket>();
+  const [peerFallback, setPeerFallback] = useState<PeerFallback>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const groupName = companion?.groupName ?? knownChat?.name ?? (selection ? selection.result?.chat?.title ?? "Группа выбрана" : undefined);
@@ -572,12 +579,13 @@ function CreateClub({ knownChat, companion, done }: CommunityCreationProps) {
     setBusy(true);
     setError(undefined);
     try {
-      const ticket = await selectPeer(api, "CreateClubChat");
+      const ticket = await selectPeer(api, "CreateClubChat", setPeerFallback);
       setSelection(ticket);
       if (!name.trim() && ticket.result?.chat?.title) setName(ticket.result.chat.title);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      setPeerFallback(undefined);
       setBusy(false);
     }
   }
@@ -611,16 +619,14 @@ function CreateClub({ knownChat, companion, done }: CommunityCreationProps) {
   return (
     <div className="admin-community-editor"><Page title="Новый клуб" subtitle="Клуб доступен круглый год." actions={<BackButton onClick={() => done()} />}>
       <form className="camp-admin-form" onSubmit={event => { event.preventDefault(); void create(); }}>
-        <CreationDestination groupName={groupName} busy={busy} fixed={Boolean(knownChat || companion)} choose={choose}>
+        <CreationDestination groupName={groupName} busy={busy} fixed={Boolean(knownChat || companion)} choose={choose} peerFallback={peerFallback}>
           {companion && <CompanionTopicField state={topics} mode="Club" threadId={threadId} setThreadId={setThreadId} disabled={busy} />}
         </CreationDestination>
         {groupName && <FormSection title="Основное">
             <Field label="Название">
               <input value={name} maxLength={160} onChange={(e) => setName(e.target.value)} />
             </Field>
-            <Field label="Часовой пояс">
-              <TimeZoneSelect value={zone} onChange={setZone} />
-            </Field>
+            <TimeZoneSelect value={zone} onChange={setZone} />
         </FormSection>}
         <div className="admin-submit">
           {error && <Notice kind="danger">{error}</Notice>}
@@ -643,6 +649,7 @@ function CreateCamp({ overview, knownChat, companion, done }: CommunityCreationP
   const [source, setSource] = useState<number | "">("");
   const [zone, setZone] = useState(() => companion?.timeZoneId ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
   const [selection, setSelection] = useState<PeerTicket>();
+  const [peerFallback, setPeerFallback] = useState<PeerFallback>();
   const groupName = companion?.groupName ?? knownChat?.name ?? (selection ? selection.result?.chat?.title ?? "Группа выбрана" : undefined);
   const [threadId, setThreadId] = useState<number | "">("");
   const topics = usePostingTopics(companion?.communityKey);
@@ -665,12 +672,13 @@ function CreateCamp({ overview, knownChat, companion, done }: CommunityCreationP
     setBusy(true);
     setError(undefined);
     try {
-      const ticket = await selectPeer(api, "CreateCampChat");
+      const ticket = await selectPeer(api, "CreateCampChat", setPeerFallback);
       setSelection(ticket);
       if (!name.trim() && ticket.result?.chat?.title) setName(ticket.result.chat.title);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      setPeerFallback(undefined);
       setBusy(false);
     }
   }
@@ -712,13 +720,13 @@ function CreateCamp({ overview, knownChat, companion, done }: CommunityCreationP
   }
   return <div className="camp-admin-screen admin-community-editor"><Page title="Новый кэмп" actions={<BackButton onClick={() => done()} />}>
     <form ref={form} noValidate className="camp-admin-form" onSubmit={event => { event.preventDefault(); create(); }}>
-      <CreationDestination groupName={groupName} busy={busy} fixed={Boolean(knownChat || companion)} choose={choose}>
+      <CreationDestination groupName={groupName} busy={busy} fixed={Boolean(knownChat || companion)} choose={choose} peerFallback={peerFallback}>
         {companion && <CompanionTopicField state={topics} mode="Camp" threadId={threadId} setThreadId={setThreadId} disabled={busy} />}
       </CreationDestination>
       <FormSection title="Название и даты">
         <Field label="Название"><input value={name} maxLength={160} onChange={e => setName(e.target.value)} /></Field>
         <CampDateRange start={start} end={end} timeZoneId={zone} errors={dateErrors} onChange={(start, end) => { setStart(start); setEnd(end); setDateErrors({}); }} />
-        <Field label="Часовой пояс" hint={sourceClub ? "Унаследован от клуба; при необходимости измените" : "Выберите местное время кэмпа"}><TimeZoneSelect value={zone} onChange={setZone} /></Field>
+        <TimeZoneSelect value={zone} onChange={setZone} day={start} hint={sourceClub ? "Унаследован от клуба. При необходимости измените." : "Выберите местное время кэмпа"} />
       </FormSection>
       <details className="admin-optional-settings"><summary>Описание, стоимость и вопросы регистрации</summary>
         <div className="admin-optional-body">
@@ -755,18 +763,20 @@ function Administrators({ communityKey, communityName, back }: { communityKey: s
   const candidates = useAsync(() => api<EligibleAdministrator[]>(`/admin/communities/${communityKey}/administrator-candidates`), [communityKey]);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [peerFallback, setPeerFallback] = useState<PeerFallback>();
   async function add() {
     if (busy) return;
     setBusy(true);
     setError(undefined);
     try {
-      const selection = await selectPeer(api, "AddAdministrator", communityKey);
+      const selection = await selectPeer(api, "AddAdministrator", setPeerFallback, communityKey);
       await api("/admin/administrators/from-selection", json("POST", { selectionId: selection.publicId, communityKey }));
       telegram.success("Администратор добавлен");
       state.reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      setPeerFallback(undefined);
       setBusy(false);
     }
   }
@@ -806,9 +816,6 @@ function Administrators({ communityKey, communityName, back }: { communityKey: s
       actions={
         <div className="row">
           <BackButton onClick={back} />
-          <button className="primary" disabled={busy} onClick={add}>
-            Добавить администратора
-          </button>
         </div>
       }
     >
@@ -837,6 +844,8 @@ function Administrators({ communityKey, communityName, back }: { communityKey: s
           ))}
         </div>
       )}
+      <button className="ghost" disabled={busy} onClick={add}>Выбрать в Telegram</button>
+      {peerFallback && <PeerFallbackNotice fallback={peerFallback} />}
       <h2>Одобренные администраторы</h2>
       {state.loading ? (
         <Loading />
@@ -885,19 +894,50 @@ function Export({ community, back }: { community: AdminCommunityOption; back: ()
   );
 }
 
-async function selectPeer(api: typeof import("../../api/client").api, purpose: "AddAdministrator" | "CreateClubChat" | "CreateCampChat", communityKey?: string): Promise<PeerTicket> {
-  const ticket = await api<PeerTicket>("/admin/peer-selections", json("POST", { purpose, communityKey }));
-  const opened = ticket.preparedButtonId ? await telegram.requestPeer(ticket.preparedButtonId) : false;
-  if (!opened)
-    await api(`/admin/peer-selections/${ticket.publicId}/fallback`, {
-      method: "POST",
-    });
+type PeerPurpose = "AddAdministrator" | "CreateClubChat" | "CreateCampChat";
+type PeerFallback = { botUrl?: string; purpose: PeerPurpose };
+
+function PeerFallbackNotice({ fallback }: { fallback: PeerFallback }) {
+  const action = fallback.purpose === "AddAdministrator" ? "выберите администратора" : "выберите группу";
+  const { botUrl } = fallback;
+  return <Notice kind="warning">
+    <p>Бот отправил кнопку выбора в личный чат. Откройте чат, {action} и вернитесь в OyinQ.</p>
+    {botUrl && <a className="button secondary-link" href={botUrl} onClick={event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault(); telegram.openContact(botUrl);
+    }}>Открыть чат с ботом</a>}
+    <p>Если OyinQ закроется, вернитесь сюда и снова нажмите кнопку выбора.</p>
+  </Notice>;
+}
+
+async function selectPeer(api: typeof import("../../api/client").api, purpose: PeerPurpose, onFallback: (fallback: PeerFallback) => void, communityKey?: string): Promise<PeerTicket> {
+  const key = `oyinq-peer-fallback:${purpose}:${communityKey ?? ""}`;
+  let previous: { publicId: string; botUrl?: string; expiresAt: string } | undefined;
+  try { previous = JSON.parse(localStorage.getItem(key) ?? "null") ?? undefined; } catch { /* Storage is optional. */ }
+  function clear() { try { localStorage.removeItem(key); } catch { /* Storage is optional. */ } }
+  let ticket: PeerTicket | undefined;
+  if (previous?.publicId && Date.parse(previous.expiresAt) > Date.now()) {
+    ticket = await api<PeerTicket>(`/admin/peer-selections/${encodeURIComponent(previous.publicId)}`);
+    if (ticket.status === "Completed") { clear(); return ticket; }
+    if (ticket.status === "Pending") onFallback({ botUrl: previous.botUrl, purpose });
+    else ticket = undefined;
+  }
+  if (!ticket) {
+    clear();
+    ticket = await api<PeerTicket>("/admin/peer-selections", json("POST", { purpose, communityKey }));
+    const opened = ticket.preparedButtonId ? await telegram.requestPeer(ticket.preparedButtonId) : false;
+    if (!opened) {
+      const fallback = await api<{ botUrl?: string } | undefined>(`/admin/peer-selections/${ticket.publicId}/fallback`, { method: "POST" });
+      try { localStorage.setItem(key, JSON.stringify({ publicId: ticket.publicId, expiresAt: ticket.expiresAt, botUrl: fallback?.botUrl })); } catch { /* Storage is optional. */ }
+      onFallback({ botUrl: fallback?.botUrl, purpose });
+    }
+  }
   for (let attempt = 0; attempt < 100; attempt++) {
     await new Promise((resolve) => setTimeout(resolve, 1500));
     const current = await api<PeerTicket>(`/admin/peer-selections/${ticket.publicId}`);
-    if (current.status === "Completed") return current;
-    if (current.status === "Consumed") throw new Error("Этот запрос выбора уже использован. Начните заново.");
-    if (current.status === "Expired") throw new Error("Запрос выбора Telegram истёк.");
+    if (current.status === "Completed") { clear(); return current; }
+    if (current.status === "Consumed") { clear(); throw new Error("Этот запрос выбора уже использован. Начните заново."); }
+    if (current.status === "Expired") { clear(); throw new Error("Запрос выбора Telegram истёк."); }
   }
-  throw new Error("Telegram не вернул выбранный объект.");
+  throw new Error("Выбор не получен. Начните заново и подтвердите его в Telegram.");
 }

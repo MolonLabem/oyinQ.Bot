@@ -12,7 +12,7 @@ export function CampInformationSummary({ config }: { config: CampConfiguration }
       ? <a href={config.locationUrl} target="_blank" rel="noreferrer">{config.locationName || "Место проведения"}</a>
       : config.locationName}</p>}
     {price && <p><strong>{formatMoney(price.amount, price.currency)}</strong>{price.perDay ? " за день" : " за кэмп"}
-      {Boolean(price.accommodationAmount) && <> · жильё +{formatMoney(price.accommodationAmount!, price.currency)}{price.accommodationPerDay ? " за день" : " за кэмп"}</>}
+      {Boolean(price.accommodationAmount) && <> · жильё +{formatMoney(price.accommodationAmount!, price.currency)}{price.accommodationPerDay ? " за день" : " за кэмп"}</>}
       {price.earlyAmount != null && price.earlyUntil && <><br />Ранняя цена: {formatMoney(price.earlyAmount, price.currency)} до {formatDate(price.earlyUntil)} включительно.</>}
     </p>}
     <details><summary>Программа, стоимость и условия</summary><CampInformation config={config} /></details>

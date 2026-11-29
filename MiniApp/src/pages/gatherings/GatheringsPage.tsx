@@ -75,9 +75,10 @@ export function GatheringList({ community, listState, setListState, open, create
       : <Tabs label="Раздел сборов" className={administration ? "admin-schedule-tabs" : undefined} active={view} onChange={id => id === "proposals" ? showProposals?.() : selectView(id as GatheringListView)}
         items={[{ id: "upcoming", label: "Предстоящие" }, { id: "history", label: "История" }, ...(showProposals ? [{ id: "proposals", label: "Голосования" }] : [])]} />}
     {!emptyUpcoming && create && <button type="button" className="primary gathering-add" aria-label={createLabel} title={createLabel} onClick={create}>
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         {hasDraft ? <path d="m14.5 5.5 4 4M4 20l4.5-1 12-12a2.8 2.8 0 0 0-4-4l-12 12L4 20Z" /> : <path d="M12 5v14M5 12h14" />}
       </svg>
+      {createLabel}
     </button>}
     </div>
     {view === "upcoming" && !emptyUpcoming && <SegmentedControl label="Наличие мест" active={seats} onChange={id => setListState(changeGatheringSeats(listState, id as GatheringSeatFilter))} items={[{ id: "all", label: "Все" }, { id: "available", label: "Есть места" }, { id: "full", label: "Мест нет" }]} />}
@@ -305,16 +306,16 @@ export function CreateGathering({ community, bggAvailable, onDone, onBack, editR
         : currentProposal && currentProposal.status !== "open" ? <Notice kind="warning">Голосование закрыто.</Notice>
         : votesForStart ? <p className="vote-note">Это время выбрали {votesForStart.voteCount} из {currentProposal!.minimumPlayers} необходимых игроков.{!currentProposal!.autoEnrollVoters && " После публикации они смогут записаться."}</p>
         : liveProposal.loading && <p role="status" className="vote-note">Проверяем голоса…</p>)}
+      {chosen && <GameProviderNotice key={`${chosen.bggId}:${starts}`} disabled={busy} mode={community.mode} communityKey={community.key} bggId={chosen.bggId} startsAtLocal={starts} ownership={source === "bgg" || community.mode === "Camp" ? { gameName: chosen.name, canAdd: source === "bgg", add: addToCollection, bring: bringToCamp, camp: community.mode === "Camp", setAdd: value => { setAddToCollection(value); if (!value) setBringToCamp(false); }, setBring: setBringToCamp } : undefined} />}
       {chosen && <GatheringPlayerLimits range={chosenPlayers} value={{ minimum, desired, maximum }} onChange={changeLimits} disabled={busy} />}
       {proposal && currentProposal?.autoEnrollVoters && currentProposal.canManage && eligibleVoters && <ProposalRoster
         voters={eligibleVoters} maximum={maximum} preferred={preferredVoterIds?.slice(0, Math.max(0, maximum - 1)) ?? []} disabled={busy}
         select={ids => setProposal({ ...proposal, preferredVoterIds: ids })} />}
       {(chosen?.playerRangeDefaulted || chosen && chosenPlayers.wasDefaulted) && <Notice kind="warning">В BGG нет полного диапазона игроков. Проверьте значения 1–12.</Notice>}
     </section>
-    {chosen && <details className="content-section gathering-game-options"><summary>Дополнения и коробка{expansions.length ? ` · выбрано дополнений: ${expansions.length}` : ""}</summary>
-      <GameProviderNotice disabled={busy} mode={community.mode} communityKey={community.key} bggId={chosen.bggId} startsAtLocal={starts} ownership={source === "bgg" || community.mode === "Camp" ? { gameName: chosen.name, canAdd: source === "bgg", add: addToCollection, bring: bringToCamp, camp: community.mode === "Camp", setAdd: value => { setAddToCollection(value); if (!value) setBringToCamp(false); }, setBring: setBringToCamp } : undefined} />
-      {expansionLookup.notice}<GatheringExpansionPicker expansions={expansionLookup.expansions} selected={expansions} onChange={changeExpansions} ownership={expansionOwnership} onOwnership={setExpansionOwnership} camp={community.mode === "Camp"} disabled={busy} />
-      <GameMeta game={chosen} />
+    {chosen && <details className="content-section gathering-game-options"><summary>Дополнения{expansions.length ? ` · выбрано: ${expansions.length}` : ""}</summary>
+        {expansionLookup.notice}<GatheringExpansionPicker expansions={expansionLookup.expansions} selected={expansions} onChange={changeExpansions} ownership={expansionOwnership} onOwnership={setExpansionOwnership} camp={community.mode === "Camp"} disabled={busy} />
+        <GameMeta game={chosen} />
     </details>}
     <section className="content-section gathering-create-section form-grid"><Field label="Описание"><textarea disabled={busy} value={description} maxLength={300} placeholder="Необязательно" onChange={e => setDescription(e.target.value)} /></Field><label className="check"><input type="checkbox" disabled={busy} checked={teach} onChange={e => setTeach(e.target.checked)} />Правила объясню</label></section>
     {error && <Notice kind="danger"><p>{error}</p>{attendanceRequired && <button onClick={editRegistration}>Изменить дни участия</button>}</Notice>}

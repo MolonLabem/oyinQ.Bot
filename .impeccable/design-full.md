@@ -132,6 +132,8 @@ Game covers have modest rounded corners. Form fields and buttons share a larger 
 - **Game cards.** The shared card places the cover at the leading edge and the difficulty badge near the upper right. Player count and duration occupy the same positions in different contexts. An absent cover gets a die placeholder. Gathering cards use occupied seats in the player slot.
 - **Navigation.** Player navigation pairs icons with «Сборы», «Игры» and «Профиль». Administration supplies its own destinations using the same bar. Use page tabs for subsections and segmented controls for a short set of filters.
 - **Community administration.** Keep the selected community in the header. The bottom bar contains «Обзор», «Сборы» and «Уведомления». The overview gives the next setup action and contextual links to the Club collection or Camp roster. Place global actions in the community directory.
+- **Mini App entry and handoffs.** The community picker and profile settings link authorized users to management. The administrative header has a return link. If Telegram sends a fallback picker to the bot chat, show the destination and next action in the form.
+- **Review before confirming.** Give the gathering creation action a text label. Show the Camp box next to date and time. In personal BGG reviews, show which previously imported games can be removed and report the applied counts after saving.
 - **Voting for a time.** Reuse the gathering calendar and 24-hour controls. Put the count and minimum beside each proposed time. The creation form shows how many people chose the selected time and lets the organizer confirm the gathering.
 - **Notices.** Use a full border and a tinted surface. Success, warning and error variants keep the same geometry. The message names the outcome and gives a recovery action when one exists.
 
@@ -140,6 +142,7 @@ Game covers have modest rounded corners. Form fields and buttons share a larger 
 - Do show seat counts, commitment and difficulty in words or numbers alongside their color cues.
 - Do reuse the game card and its missing-cover fallback across browse and selection flows.
 - Do keep the active community visible and honor Telegram’s content safe areas.
+- Do put routine actions in the Mini App and explain any Telegram handoff at the point of use.
 - Don’t give an informational notice the appearance of a primary action.
 - Don’t shrink interactive controls to make a long Russian title fit. Let the title and facts wrap.
 - Don’t add decorative depth inside a reading card or nested form.

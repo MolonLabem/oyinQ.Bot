@@ -120,7 +120,7 @@ it("explains Camp visibility during registration without another consent checkbo
     ? { campStatus: "Active", startDate: "2026-09-26", endDate: "2026-09-27", availableDates: settings.myDates, shareCollection: true, shareWishes: true }
     : previous(path, init));
   await act(async () => root.render(<CampRegistrationGate community={camp} canOpenAdminPanel={false}>Готово</CampRegistrationGate>));
-  expect(host.textContent).toContain("Вашу коллекцию и хотелки видят участники этого кэмпа. Это можно изменить в настройках.");
+  expect(host.textContent).toContain("Участники кэмпа видят ваши игры и хотелки. Видимость меняется в профиле.");
   // Two dates and accommodation are the existing registration inputs.
   expect(host.querySelectorAll('input[type="checkbox"]')).toHaveLength(3);
   expect(vi.mocked(api).mock.calls.some(c => c[1]?.method)).toBe(false);

@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using System.Security.Cryptography;
+using System.Text;
 using oyinQ.Bot.Data;
 using oyinQ.Bot.Data.Entities;
 using oyinQ.Bot.Integrations.Telegram;
@@ -99,31 +101,55 @@ public sealed class ProfileBggCollectionSync(AppDbContext db, TimeProvider timeP
             accounts.Length == 0 ? null : new(accounts, previous.Length, otherOwned.ToArray(), revision));
     }
 
-    public async Task StageRemovalsForConfirmationAsync(long participantId, CampBggImportDraft draft,
+    public async Task<(IReadOnlyList<string> Names, string Token)?> PreviewRemovalsForConfirmationAsync(long participantId, CampBggImportDraft draft,
         string username, CancellationToken ct)
     {
+        var plan = await PlanConfirmationRemovalsAsync(participantId, draft, username, ct);
+        return plan is { } current
+            ? (current.Removals.Select(item => item.ReadSnapshot().Name).Order(StringComparer.CurrentCultureIgnoreCase).ToArray(), RemovalToken(current.Removals))
+            : null;
+    }
+
+    public async Task<int> StageRemovalsForConfirmationAsync(long participantId, CampBggImportDraft draft,
+        string username, string? reviewedRemovals, CancellationToken ct)
+    {
         await ParticipantWriteStore.RequireActiveAsync(db, participantId, ct);
+        var (removals, revision) = await PlanConfirmationRemovalsAsync(participantId, draft, username, ct)
+            ?? throw StaleOwnership();
+        if (reviewedRemovals is not null && !StringComparer.Ordinal.Equals(reviewedRemovals, RemovalToken(removals)))
+            throw new InvalidOperationException("Список удаляемых игр изменился. Проверьте обновлённый список и подтвердите сверку ещё раз.");
+        if (draft.ProfileOwnership is null) return 0;
+        db.RemoveRange(removals);
+        await AdvanceRevisionAsync(participantId, revision, ct);
+        return removals.Count;
+    }
+
+    private static string RemovalToken(IEnumerable<ParticipantCollectionItem> removals)
+    {
+        var orderedKeys = removals.OrderBy(item => item.BggId).ThenBy(item => item.ItemType)
+            .Select(item => FormattableString.Invariant($"{item.BggId}:{(int)item.ItemType}"));
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join(',', orderedKeys))));
+    }
+
+    private async Task<(List<ParticipantCollectionItem> Removals, long Revision)?> PlanConfirmationRemovalsAsync(
+        long participantId, CampBggImportDraft draft, string username, CancellationToken ct)
+    {
         var revision = await ReadRevisionAsync(participantId, ct);
-        if (draft.ProfileOwnership is not { } proof)
-        {
-            if (revision != 0) throw StaleOwnership();
-            return;
-        }
-        if (proof.OwnershipRevision != revision) throw StaleOwnership();
+        if (draft.ProfileOwnership is not { } proof) return revision == 0 ? ([], revision) : null;
+        if (proof.OwnershipRevision != revision) return null;
         var previous = await ConfirmedImports.Where(x => x.ParticipantId == participantId)
             .Select(x => new { x.BggUsername, LegacyConfirmation = x.CampId == null ? x.ConfirmationJson : null }).ToArrayAsync(ct);
         var accounts = Accounts(previous.Select(x => x.BggUsername).Append(username)).ToHashSet(AccountComparer);
         if (!AccountComparer.Equals(draft.BggUsername, username) || previous.Length != proof.ConfirmedImportCount
             || accounts.Count == 0 || !accounts.SetEquals(proof.Accounts))
-            throw new InvalidOperationException("После загрузки коллекции был подтверждён другой импорт. Загрузите коллекцию заново.");
+            return null;
         var owned = draft.Items.Select(x => (x.BggId, x.ItemType))
             .Concat(proof.OtherOwned.Select(x => (x.BggId, x.ItemType))).ToHashSet();
         var rows = await db.ParticipantCollectionItems.Where(x => x.ParticipantId == participantId)
             .ToDictionaryAsync(x => (x.BggId, x.ItemType), ct);
         var (removals, _, _) = await PlanRemovalsAsync(participantId, accounts, previous.Select(x => x.LegacyConfirmation),
             rows, owned, ct);
-        db.RemoveRange(removals);
-        await AdvanceRevisionAsync(participantId, revision, ct);
+        return (removals, revision);
     }
 
     private Task<long> ReadRevisionAsync(long participantId, CancellationToken ct) =>

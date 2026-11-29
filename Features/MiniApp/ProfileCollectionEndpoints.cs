@@ -11,7 +11,7 @@ namespace oyinQ.Bot.Features.MiniApp;
 internal sealed record ProfileImportRequest(string? BggInput);
 internal sealed record ProfileManualRequest(string BggInput, IReadOnlyCollection<long>? ExpansionBggIds);
 internal sealed record ProfileImportSelection(IReadOnlyCollection<long> SelectedBaseGameIds,
-    IReadOnlyCollection<long> SelectedExpansionIds);
+    IReadOnlyCollection<long> SelectedExpansionIds, string? ReviewedRemovals = null);
 
 internal static class ProfileCollectionEndpoints
 {
@@ -113,7 +113,7 @@ internal static class ProfileCollectionEndpoints
         TelegramMiniAppAuthenticator authenticator, AppDbContext db, CampBggImportCoordinator coordinator, CancellationToken ct)
     {
         try { return Results.Ok(await coordinator.ConfirmAsync(publicId, null, await OwnerAsync(request, authenticator, db, ct),
-            body.SelectedBaseGameIds, body.SelectedExpansionIds, ct)); }
+            body.SelectedBaseGameIds, body.SelectedExpansionIds, ct, body.ReviewedRemovals)); }
         catch (Exception exception) { return MiniAppEndpointSupport.FromException(exception); }
     }
 

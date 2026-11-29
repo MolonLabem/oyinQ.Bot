@@ -66,8 +66,16 @@ function CampWishBrowser(props: Props) {
         <BrowseFilterButton open={() => setFiltersOpen(true)} expanded={filtersOpen} active={hasFilters} text={hasFilters ? "Фильтры •" : "Фильтры"} />
       </div>
       <div className="wish-list-meta"><span role="status" aria-live="polite">{state.loading ? "Обновляем…" : result ? `Игры: ${result.total}` : ""}</span>
-        <div className="wish-meta-actions">{!props.personal && <button className="person-link" onClick={() => push("participants")}>Участники</button>}
-        <button disabled={!result?.canAct} onClick={() => setAdding(true)}>Добавить</button><RefreshButton busy={state.loading} title={result ? `Обновлено ${formatTime(result.updatedAt)}` : "Обновить список"} onClick={state.reload} /></div>
+        <div className="wish-meta-actions">
+          <button className="primary" disabled={!result?.canAct} onClick={() => setAdding(true)}>Добавить игру</button>
+          <details className="camp-wish-utilities">
+            <summary>Ещё</summary>
+            <div className="wish-meta-actions">
+              {!props.personal && <button className="person-link" onClick={() => push("participants")}>Участники</button>}
+              <RefreshButton busy={state.loading} title={result ? `Обновлено ${formatTime(result.updatedAt)}` : "Обновить список"} onClick={state.reload} />
+            </div>
+          </details>
+        </div>
       </div>
       {hasFilters && <div className="wish-filters">{Object.entries(filterLabels).filter(([key]) => selection[key as keyof typeof filterLabels]).map(([key, label]) => <button className="filter-chip active" key={key} aria-label={`Убрать: ${label}`} onClick={() => change({ [key]: false })}>{label} ×</button>)}
         {selection.minInterested > 0 && <button className="filter-chip active" onClick={() => change({ minInterested: 0 })}>От {selection.minInterested} желающих ×</button>}

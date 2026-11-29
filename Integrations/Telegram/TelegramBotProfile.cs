@@ -28,20 +28,20 @@ public static class TelegramBotProfile
 
 public static class TelegramBotDeepLinks
 {
+    public static string BuildChat(string runtimeUsername) => $"https://t.me/{NormalizeUsername(runtimeUsername)}";
+
     public static string BuildStart(string runtimeUsername, string startParameter)
     {
-        var username = NormalizeUsername(runtimeUsername);
         if (string.IsNullOrWhiteSpace(startParameter))
             throw new ArgumentException("Параметр запуска Telegram обязателен.", nameof(startParameter));
-        return $"https://t.me/{username}?start={Uri.EscapeDataString(startParameter)}";
+        return $"{BuildChat(runtimeUsername)}?start={Uri.EscapeDataString(startParameter)}";
     }
 
     public static string BuildMainMiniApp(string runtimeUsername, string startParameter)
     {
-        var username = NormalizeUsername(runtimeUsername);
         if (string.IsNullOrWhiteSpace(startParameter))
             throw new ArgumentException("Параметр запуска Telegram обязателен.", nameof(startParameter));
-        return $"https://t.me/{username}?startapp={Uri.EscapeDataString(startParameter)}";
+        return $"{BuildChat(runtimeUsername)}?startapp={Uri.EscapeDataString(startParameter)}";
     }
 
     private static string NormalizeUsername(string runtimeUsername)

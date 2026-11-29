@@ -1,8 +1,12 @@
+using oyinQ.Bot.Integrations.Telegram;
+using Telegram.Bot;
+
 namespace oyinQ.Bot.Features.PublicSite;
 
 public static class PrivacyPolicyPage
 {
     public const string Path = "/privacy";
+    public const string OpenMiniAppPath = "/privacy/open";
     public const string LastUpdated = "27 ноября 2026 года";
 
     public static async Task HandleAsync(HttpContext context)
@@ -10,6 +14,14 @@ public static class PrivacyPolicyPage
         context.Response.StatusCode = StatusCodes.Status200OK;
         context.Response.ContentType = "text/html; charset=utf-8";
         await context.Response.WriteAsync(BuildHtml(), context.RequestAborted);
+    }
+
+    public static async Task<IResult> OpenMiniAppAsync(PublicMiniAppLink link, CancellationToken cancellationToken)
+    {
+        var url = await link.GetAsync(cancellationToken);
+        return url is not null ? Results.Redirect(url) : Results.Content(
+            "Не удалось открыть OyinQ автоматически. Откройте бота в Telegram и нажмите «Открыть OyinQ».",
+            "text/plain; charset=utf-8", statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 
     public static string BuildHtml() => $$"""
@@ -21,14 +33,14 @@ public static class PrivacyPolicyPage
           <meta name="color-scheme" content="light dark">
           <title>Политика конфиденциальности — OyinQ</title>
           <style>
-            :root { color-scheme: light dark; --bg:#f4f6f8; --surface:#fff; --text:#18202b; --muted:#637083; --accent:#3978d4; --line:#dce2ea; }
+            :root { color-scheme: light dark; --bg:#f4f6f8; --surface:#fff; --text:#18202b; --muted:#637083; --accent:#2b66ba; --line:#dce2ea; }
             @media (prefers-color-scheme:dark) { :root { --bg:#111318; --surface:#1b1f27; --text:#f2f4f7; --muted:#aab3c1; --accent:#78aaf0; --line:#303744; } }
             * { box-sizing:border-box; }
             body { margin:0; background:var(--bg); color:var(--text); font:16px/1.62 system-ui,-apple-system,"Segoe UI",sans-serif; }
             main { width:min(820px,calc(100% - 28px)); margin:28px auto 64px; padding:clamp(22px,5vw,48px); background:var(--surface); border:1px solid var(--line); border-radius:20px; box-shadow:0 18px 55px rgb(0 0 0 / .08); }
-            h1 { margin:0 0 6px; font-size:clamp(1.75rem,5vw,2.55rem); line-height:1.15; }
+            h1 { margin:0 0 6px; font-size:clamp(1.5rem,5vw,2.55rem); line-height:1.15; overflow-wrap:anywhere; text-wrap:balance; }
             h2 { margin:32px 0 8px; font-size:1.2rem; line-height:1.3; }
-            p,ul { margin:8px 0; } li+li { margin-top:5px; }
+            p,ul { margin:8px 0; } p { text-wrap:pretty; } li+li { margin-top:5px; }
             .brand { color:var(--accent); font-weight:800; letter-spacing:.02em; }
             .updated { color:var(--muted); }
             a { color:var(--accent); }
@@ -70,9 +82,43 @@ public static class PrivacyPolicyPage
             <p>Общая история партий сохраняется с обезличенным участником «Удалённый профиль», без имени и контактов пользователя. Для соблюдения выбора об удалении отдельно сохраняются только Telegram ID и дата удаления: открытие приложения и сообщения боту не создают профиль заново. Новый пустой профиль создаётся только по явному подтверждению пользователя; прежние данные и связь с обезличенной историей не восстанавливаются.</p>
             <p>Ранее отправленные сообщения Telegram, скачанные файлы и резервные копии не изменяются автоматически. Для дополнительных запросов и вопросов о конфиденциальности обратитесь к администраторам вашего сообщества OyinQ или к администратору бота. Отдельный публичный адрес для таких обращений сейчас не настроен.</p>
 
-            <p><a href="/app/">Открыть OyinQ</a></p>
+            <p><a href="{{OpenMiniAppPath}}">Открыть OyinQ в Telegram</a></p>
           </main>
         </body>
         </html>
         """;
+}
+
+public sealed class PublicMiniAppLink(ITelegramBotClient bot, TimeProvider clock, ILogger<PublicMiniAppLink> logger) : IDisposable
+{
+    private readonly SemaphoreSlim refresh = new(1, 1);
+    private string? url;
+    private DateTimeOffset refreshAfter;
+
+    public async Task<string?> GetAsync(CancellationToken cancellationToken)
+    {
+        await refresh.WaitAsync(cancellationToken);
+        try
+        {
+            var now = clock.GetUtcNow();
+            if (now < refreshAfter) return url;
+            refreshAfter = now.AddMinutes(1);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(3));
+            try
+            {
+                var me = await bot.GetMe(timeout.Token);
+                url = TelegramBotDeepLinks.BuildMainMiniApp(me.Username!, "menu");
+                refreshAfter = now.AddHours(6);
+            }
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                logger.LogWarning(exception, "Could not resolve the public Mini App entry link.");
+            }
+            return url;
+        }
+        finally { refresh.Release(); }
+    }
+
+    public void Dispose() => refresh.Dispose();
 }

@@ -6,6 +6,7 @@ import { Notice } from "./Ui";
 export function GameProviderNotice({ communityKey, bggId, startsAtLocal, ownership, mode = "Camp", disabled = false }: { disabled?: boolean; mode?: CommunityMode; communityKey: string; bggId?: number; startsAtLocal?: string; ownership?: { gameName: string; canAdd?: boolean; add: boolean; bring: boolean; camp: boolean; setAdd: (value: boolean) => void; setBring: (value: boolean) => void } }) {
   const state = useAsync(() => bggId ? api<GameProvider>(`/catalog/${bggId}/provider?community=${encodeURIComponent(communityKey)}${startsAtLocal ? `&startsAtLocal=${encodeURIComponent(startsAtLocal)}` : ""}`) : Promise.resolve(null), [communityKey, bggId, startsAtLocal]);
   if (!bggId) return null;
+  if (state.loading) return <p className="muted" role="status">Проверяем, у кого есть коробка…</p>;
   if (state.error) return <Notice kind="warning">Не удалось проверить коробку: {state.error}</Notice>;
   return state.data ? <>{mode === "Club" ? <p className={`gathering-box-status availability${state.data.isConfirmed || state.data.isOwned ? " success" : (state.data.providers?.length ?? 0) > 1 ? " warning" : ""}`}>Коробка · {state.data.summary}{state.data.isOwned && " · Есть у вас"}</p> : <Notice kind={state.data.isConfirmed ? "success" : "warning"}>Коробка: {state.data.summary}{state.data.isOwned && <p>Есть у вас</p>}</Notice>}
     {ownership && (ownership.canAdd !== false || state.data.isOwned) && <fieldset disabled={disabled}><legend>Ваша коробка</legend>

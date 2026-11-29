@@ -46,6 +46,24 @@ async function profileTab(label: string) {
   await act(async () => tab.click());
 }
 
+it.each([true, false])("shows administration in the Mini App only with the server capability (%s)", async canOpenAdminPanel => {
+  history.replaceState({}, "", "/?community=club&tab=profile&profileTab=settings");
+  discovery = async () => ({ communities: [{ key: "club", name: "Клуб", mode: "Club", timeZoneId: "UTC" }], canOpenAdminPanel, isSuperAdmin: false });
+  await act(async () => root.render(<App />));
+  const link = host.querySelector('a[href="?admin=1&adminCommunity=club"]');
+  expect(Boolean(link)).toBe(canOpenAdminPanel);
+  expect(host.textContent).toContain("Как пользоваться OyinQ");
+});
+
+it("opens a linked BGG import even when profile settings was the last tab", async () => {
+  sessionStorage.setItem("oyinq-profile-tab:club", "settings");
+  history.replaceState({}, "", "/?community=club&tab=profile&profileImport=review-job");
+  discovery = async () => ({ communities: [{ key: "club", name: "Клуб", mode: "Club", timeZoneId: "UTC" }], canOpenAdminPanel: false, isSuperAdmin: false });
+  await act(async () => root.render(<App />));
+  expect(host.querySelector('.profile-tabs [aria-selected="true"]')?.textContent).toBe("Игры");
+  expect(api).toHaveBeenCalledWith("/profile/collection/imports/review-job?community=club");
+});
+
 it("unmounts profile data and navigation after deletion, including an already open session", async () => {
   discovery = async () => ({ communities: [], canOpenAdminPanel: false, isSuperAdmin: false });
   await act(async () => root.render(<App />));

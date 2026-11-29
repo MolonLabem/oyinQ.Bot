@@ -1,4 +1,5 @@
 using Telegram.Bot;
+using Telegram.Bot.Types.ReplyMarkups;
 
 namespace oyinQ.Bot.Integrations.Telegram;
 
@@ -6,30 +7,27 @@ public sealed record TelegramCommunityOnboardingResult(bool Sent, string? Warnin
 
 public interface ITelegramCommunityOnboardingService
 {
-    Task<TelegramCommunityOnboardingResult> SendAsync(long telegramChatId,
-        CancellationToken cancellationToken);
-
     Task<TelegramCommunityOnboardingResult> SendAsync(long telegramChatId, int? messageThreadId,
-        CancellationToken cancellationToken) => messageThreadId is null
-            ? SendAsync(telegramChatId, cancellationToken)
-            : Task.FromResult(new TelegramCommunityOnboardingResult(false,
-                "Сообщество создано. Отправьте команду /oiynq в его теме Telegram."));
+        string communityKey, CancellationToken cancellationToken);
 }
 
 public sealed class TelegramCommunityOnboardingService(
     ITelegramBotClient botClient,
     ILogger<TelegramCommunityOnboardingService> logger) : ITelegramCommunityOnboardingService
 {
-    public Task<TelegramCommunityOnboardingResult> SendAsync(long telegramChatId,
-        CancellationToken cancellationToken) => SendAsync(telegramChatId, null, cancellationToken);
-
     public async Task<TelegramCommunityOnboardingResult> SendAsync(long telegramChatId, int? messageThreadId,
-        CancellationToken cancellationToken)
+        string communityKey, CancellationToken cancellationToken)
     {
         if (messageThreadId is <= 1) throw new ArgumentOutOfRangeException(nameof(messageThreadId));
         var result = await TelegramCommunityOnboardingDelivery.TrySendAsync(
-            async token => await botClient.SendMessage(telegramChatId,
-                TelegramEntryText.CommunityOnboarding, messageThreadId: messageThreadId, cancellationToken: token), cancellationToken,
+            async token =>
+            {
+                var bot = await botClient.GetMe(token);
+                var url = TelegramBotDeepLinks.BuildMainMiniApp(bot.Username!, MiniAppStartParameter.ForCommunity(communityKey));
+                var entry = new InlineKeyboardMarkup(InlineKeyboardButton.WithUrl("Открыть OyinQ", url));
+                await botClient.SendMessage(telegramChatId, TelegramEntryText.CommunityOnboarding,
+                    messageThreadId: messageThreadId, replyMarkup: entry, cancellationToken: token);
+            }, cancellationToken,
             exception => logger.LogWarning(exception,
                 "Community was created, but Telegram onboarding could not be sent to chat {TelegramChatId}.",
                 telegramChatId));
