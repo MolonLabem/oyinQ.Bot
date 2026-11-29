@@ -169,15 +169,15 @@ a { color: var(--color-accent-ink); }.app-shell { min-height: 100vh; min-height:
 /* Gathering details */
 .gathering-detail-screen { max-width: 820px; margin-inline: auto; }
 .gathering-detail-screen .card { border-radius: 14px; box-shadow: none; }
-.gathering-detail-nav, .gathering-feedback, .gathering-context-note, .gathering-overview, .gathering-players, .gathering-provider, .gathering-play-section, .gathering-game-info { max-width: var(--reading-max); margin-inline: auto; }
-.gathering-detail-nav { margin-bottom: var(--space-2); }
-.gathering-detail-nav button { min-height: var(--touch-target); padding: var(--space-2) var(--space-3); box-shadow: none; }
+.gathering-feedback, .gathering-context-note, .gathering-overview, .gathering-players, .gathering-provider, .gathering-play-section, .gathering-game-info { max-width: var(--reading-max); margin-inline: auto; }
 .card.gathering-overview { container: gathering-overview / inline-size; padding: var(--space-4); }
-.gathering-overview-top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-3); }
+.gathering-overview-top { display: flex; align-items: center; gap: var(--space-1); margin-bottom: var(--space-3); }
+.gathering-overview-top > .page-back { flex: none; margin-inline-start: calc(0px - var(--space-2)); border-color: transparent; background: transparent; color: var(--text); }
+.gathering-overview-top > .page-back + .gathering-date .game-fact-icon { display: none; }
 .gathering-overview-header .complexity-badge { margin-top: var(--space-2); }
 .gathering-overview-header { min-width: 0; }
 .gathering-overview-header h1 { margin: 0 0 var(--space-2); font-size: clamp(1.28rem, 4vw, 1.65rem); line-height: 1.2; letter-spacing: -.02em; overflow-wrap: anywhere; }
-.gathering-date { margin: 0; font-size: var(--font-small); font-weight: 650; }
+.gathering-overview-top .gathering-date { min-width: 0; margin: 0; font-size: var(--font-small); font-weight: 650; }
 .gathering-detail-hero { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 20px; align-items: start; }
 .gathering-detail-hero > .cover { width: 110px; height: auto; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 8px; }
 .gathering-summary { min-width: 0; margin-top: var(--space-4); padding-top: var(--space-4); border-top: var(--surface-border); font-size: var(--font-small); }
@@ -205,7 +205,7 @@ a { color: var(--color-accent-ink); }.app-shell { min-height: 100vh; min-height:
 .gathering-game-info summary::after { content: ""; width: 8px; height: 8px; flex-shrink: 0; margin: -4px 4px 0; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); }
 .gathering-game-info details[open] > summary::after { margin-top: var(--space-1); transform: rotate(225deg); }
 .gathering-game-info summary:focus-visible { outline: 3px solid var(--color-focus); outline-offset: -3px; border-radius: var(--radius-small); }
-button.gathering-tools-trigger { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--touch-target); margin-inline-start: auto; padding: 0 var(--space-3); border-radius: var(--radius-control); background: transparent; box-shadow: none; font-size: var(--font-small); }
+button.gathering-tools-trigger { display: inline-flex; flex: none; align-items: center; gap: var(--space-2); min-height: var(--touch-target); max-width: 50%; margin-inline-start: auto; padding: 0 var(--space-2); border-radius: var(--radius-control); background: transparent; box-shadow: none; font-size: var(--font-small); }
 .gathering-tools-chevron { width: 7px; height: 7px; margin: -3px 1px 0; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 .gathering-actions-dialog .catalog-dialog-scroll { padding-bottom: max(var(--space-3), env(safe-area-inset-bottom), var(--tg-content-safe-area-inset-bottom, 0px)); }
 .gathering-action-list { display: grid; }

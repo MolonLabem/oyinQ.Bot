@@ -364,9 +364,9 @@ export function GatheringDetails({ community, id, onBack, onCancelled, editRegis
     : value.gathering.typeName ? [value.gathering.typeName] : [];
   const canManage = (!readOnly && (value.canEdit || value.canClose || value.canReopen || value.canCancel || value.canRequestRecruitment)) || value.canRetryPublication;
   return <div className="gathering-detail-screen"><Page>
-    {!telegram.hasBackButton && <div className="gathering-detail-nav"><BackButton onClick={onBack} /></div>}
     <Card className="gathering-overview">
       <div className="gathering-overview-top">
+        <BackButton onClick={onBack} />
         <p className="gathering-date"><GameFact kind="date" label="Начало">{value.startsAtLocal ? formatLocalDateTime(value.startsAtLocal) : value.gathering.localDateTime}</GameFact></p>
         {!readOnly && <GatheringActions value={value} busy={working} error={error} change={action} recruit={requestRecruitment}
           edit={() => setEditing(true)} copy={value.canCopy && onCopy ? () => onCopy(value) : undefined}
