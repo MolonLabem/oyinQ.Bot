@@ -268,7 +268,8 @@ await using (var scope = app.Services.CreateAsyncScope())
     var configuredChats = await dbContext.OyinQCommunities.AsNoTracking()
         .Where(value => value.DeletedAt == null && !knownChatIds.Contains(value.TelegramChatId))
         .Select(value => new { value.TelegramChatId, value.Name }).ToArrayAsync();
-    dbContext.KnownTelegramChats.AddRange(configuredChats.Select(value => new KnownTelegramChat
+    dbContext.KnownTelegramChats.AddRange(configuredChats.GroupBy(value => value.TelegramChatId)
+        .Select(group => group.OrderBy(value => value.Name, StringComparer.Ordinal).First()).Select(value => new KnownTelegramChat
     {
         TelegramChatId = value.TelegramChatId,
         Title = value.Name,

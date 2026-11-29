@@ -2,7 +2,7 @@ import { useState, type KeyboardEvent } from "react";
 import type { Community } from "../api/types";
 import { CommunityAvatar } from "./CommunityAvatar";
 
-export type CommunityPickerItem = Pick<Community, "key" | "name" | "mode" | "avatarUrl"> & { statusLabel?: string };
+export type CommunityPickerItem = Pick<Community, "key" | "name" | "mode" | "avatarUrl"> & { statusLabel?: string; topicLabel?: string };
 
 // Shared by the main community screen and the persistent admin switcher.
 export function CommunityPicker({ communities, choose, selectedKey, id, className = "", onKeyDown }: {
@@ -28,6 +28,7 @@ export function CommunityPicker({ communities, choose, selectedKey, id, classNam
       <CommunityAvatar community={community} />
       <span className="community-option-label"><strong>{community.name}</strong>
         <small>{community.mode === "Club" ? "Клуб" : "Кэмп"}{community.statusLabel && ` · ${community.statusLabel}`}</small>
+        {community.topicLabel && <small>{community.topicLabel}</small>}
       </span>
       {community.key === selectedKey && <span className="community-option-check" aria-hidden>✓</span>}
     </button>)}

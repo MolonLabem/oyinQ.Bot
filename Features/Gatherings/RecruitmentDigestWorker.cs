@@ -91,6 +91,7 @@ public sealed class RecruitmentDigestDispatcher(AppDbContext db, TimeProvider cl
                     (locked.GatheringId == null && locked.WeekendStart == null && row.RequestedAt.AddHours(36) <= clock.GetUtcNow()))
                 { locked.State = RecruitmentDigestState.Expired; }
                 else if (freshMessage.Text != message.Text || !Links(freshMessage).SequenceEqual(Links(message))
+                    || current.ManagedMessageThreadId != community.ManagedMessageThreadId
                     || current.PostingMessageThreadId != community.PostingMessageThreadId
                     || (locked.GatheringId != null && current.RecruitmentTopicOverride != community.RecruitmentTopicOverride))
                 { locked.State = RecruitmentDigestState.Pending; locked.LeaseExpiresAt = null; }
@@ -117,10 +118,15 @@ public sealed class RecruitmentDigestDispatcher(AppDbContext db, TimeProvider cl
         catch (Exception e)
         {
             logger.LogWarning(e, "Recruitment digest {DigestId} failed at {Stage}", row.Id, sendStarted ? "send" : "preparation");
-            var state = sendStarted && e is not ApiRequestException { ErrorCode: >= 400 and < 500 }
+            var state = sendStarted && !TelegramGroupMessageSender.IsDefinitiveSendFailure(e)
                 ? RecruitmentDigestState.DeliveryUnknown : RecruitmentDigestState.Failed;
-            var error = !sendStarted ? "Не удалось подготовить публикацию." :
-                e is ApiRequestException api ? $"Telegram сообщил об ошибке {api.ErrorCode}." : "Telegram не подтвердил доставку.";
+            var error = e switch
+            {
+                TelegramGroupDestinationException destination => destination.Message,
+                TelegramGroupDestinationCanceledException => "Публикация прервана до отправки.",
+                ApiRequestException api when sendStarted => $"Telegram сообщил об ошибке {api.ErrorCode}.",
+                _ => sendStarted ? "Telegram не подтвердил доставку." : "Не удалось подготовить публикацию."
+            };
             await FinishAsync(row.Id, attempt, state, null, CancellationToken.None, error);
         }
         return true;

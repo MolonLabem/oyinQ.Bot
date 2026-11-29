@@ -181,6 +181,37 @@ public sealed class ReleaseAnnouncementTests
     }
 
     [Fact]
+    public async Task TopicClosingAfterPreparationAllowsExplicitReleaseRetryAfterReopening()
+    {
+        await using var f = new Fixture();
+        var community = await f.Data.Db.OyinQCommunities.SingleAsync(x => x.Key == "a");
+        community.ManagedMessageThreadId = community.PostingMessageThreadId;
+        community.PostingMessageThreadId = null;
+        var topic = new TelegramForumTopic { TelegramChatId = community.TelegramChatId, MessageThreadId = 42 };
+        f.Data.Db.TelegramForumTopics.Add(topic);
+        await f.Data.Db.SaveChangesAsync();
+        await f.Service.QueueAsync(f.Data.Me.TelegramUserId, ReleaseContent.Id, ["a"], true, false, default);
+        var dispatch = f.NewService(async ct =>
+        {
+            Assert.Equal(ReleaseDeliveryState.Delivering, (await f.Data.Db.ReleaseAnnouncementDeliveries.SingleAsync(ct)).State);
+            topic.IsClosed = true;
+            await f.Data.Db.SaveChangesAsync(ct);
+        });
+
+        Assert.True(await dispatch.DispatchOneAsync(default));
+
+        var row = await f.Data.Db.ReleaseAnnouncementDeliveries.SingleAsync();
+        Assert.Equal(ReleaseDeliveryState.Failed, row.State);
+        Assert.Empty(f.Handler.Sends);
+        topic.IsClosed = false;
+        await f.Data.Db.SaveChangesAsync();
+        await f.Service.QueueAsync(f.Data.Me.TelegramUserId, ReleaseContent.Id, ["a"], true, true, default);
+        Assert.True(await f.Service.DispatchOneAsync(default));
+        Assert.Equal(ReleaseDeliveryState.Delivered, row.State);
+        Assert.Contains("\"message_thread_id\":42", Assert.Single(f.Handler.Sends));
+    }
+
+    [Fact]
     public void ReleaseTextAndDescription_AreBoundedAndProductFacing()
     {
         Assert.InRange(ReleaseContent.Text.Length, 1, 3500);
@@ -208,12 +239,12 @@ public sealed class ReleaseAnnouncementTests
             Data.Db.KnownTelegramChats.Add(new() { TelegramChatId = -9999, Title = "Только известный чат", IsBotPresent = true });
             Data.Db.SaveChanges();
         }
-        public ReleaseAnnouncementService NewService()
+        public ReleaseAnnouncementService NewService(Func<CancellationToken, Task>? beforeSend = null)
         {
             var options = Options.Create(new AdministrationOptions { SuperAdminTelegramUserIds = new HashSet<long> { Data.Me.TelegramUserId } });
             var auth = new AdminAuthorizationService(Data.Db, null!, options, Data.Clock);
             var sender = new TelegramGroupMessageSender(Data.Db, bot, options, new NotificationService(Data.Db, Data.Clock), Data.Clock, NullLogger<TelegramGroupMessageSender>.Instance);
-            return new(Data.Db, auth, bot, sender, Data.Clock);
+            return new(Data.Db, auth, bot, beforeSend is null ? sender : new BeforeTelegramGroupDispatch(sender, beforeSend), Data.Clock);
         }
         public ValueTask DisposeAsync() => Data.DisposeAsync();
     }

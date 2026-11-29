@@ -20,13 +20,17 @@ export function rememberAdminPath(communityKey: string, path: AdminSection[]) {
 }
 export type AdminCommunityOption = CommunityPickerItem & { id: string; communityKey: string; mode: CommunityMode; label: string; club?: AdminClub; camp?: AdminCamp };
 
+function managedTopic(binding: AdminClub | AdminCamp) {
+  return binding.managedMessageThreadId ? `Тема «${binding.managedTopicName ?? `#${binding.managedMessageThreadId}`}»` : undefined;
+}
+
 export function adminCommunityOptions(overview: AdminOverview): AdminCommunityOption[] {
   return [
     ...overview.clubs.map(club => ({ key: club.communityKey, id: club.communityKey, communityKey: club.communityKey, name: club.name, mode: "Club" as const, club,
-      avatarUrl: club.avatarUrl, statusLabel: club.isActive ? undefined : "Архив",
+      avatarUrl: club.avatarUrl, statusLabel: club.isActive ? undefined : "Архив", topicLabel: managedTopic(club),
       label: `${club.name} · Клуб${club.isActive ? "" : " · Архив"}` })),
     ...overview.camps.map(camp => ({ key: camp.communityKey, id: camp.communityKey, communityKey: camp.communityKey, name: camp.name, mode: "Camp" as const, camp,
-      avatarUrl: camp.avatarUrl, statusLabel: camp.status === "Active" ? undefined : campStatusLabel(camp.status),
+      avatarUrl: camp.avatarUrl, statusLabel: camp.status === "Active" ? undefined : campStatusLabel(camp.status), topicLabel: managedTopic(camp),
       label: `${camp.name} · Кэмп${camp.status === "Active" ? "" : ` · ${campStatusLabel(camp.status)}`}` })),
   ];
 }

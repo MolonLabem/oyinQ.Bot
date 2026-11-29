@@ -47,16 +47,14 @@ public sealed class CommunityContextResolver(
         CancellationToken cancellationToken)
     {
         var authorized = new List<BotCommunity>();
+        var membershipByChat = new Dictionary<long, bool>();
         var communities = await communityStore.ListActiveAsync(cancellationToken);
         foreach (var community in communities)
         {
-            if (await membershipVerifier.IsMemberAsync(
-                    community.TelegramChatId,
-                    telegramUserId,
-                    cancellationToken))
-            {
-                authorized.Add(community);
-            }
+            if (!membershipByChat.TryGetValue(community.TelegramChatId, out var isMember))
+                membershipByChat[community.TelegramChatId] = isMember = await membershipVerifier.IsMemberAsync(
+                    community.TelegramChatId, telegramUserId, cancellationToken);
+            if (isMember) authorized.Add(community);
         }
 
         return authorized;

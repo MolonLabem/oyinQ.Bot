@@ -42,3 +42,20 @@ it("previews the selected gathering, waits for confirmation and displays the per
     expect(host.textContent).not.toContain("Отправить объявление");
   } finally { await act(async () => root.unmount()); host.remove(); }
 });
+
+it("shows the bound topic without offering another announcement destination", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  vi.mocked(api).mockResolvedValueOnce({
+    settings: { enabled: true, leadHours: 12, topicOverride: null }, destination: "Игры клуба",
+    isForum: true, topicBound: true, topics: [], games: [], moreGames: false, history: [], moreHistory: false,
+  });
+  try {
+    await act(async () => root.render(<AutoRecruitmentSettings communityKey="club" />));
+    expect(host.textContent).toContain("Тема для объявлений · Игры клуба");
+    expect(host.textContent).not.toContain("Общая тема");
+    expect(host.querySelector("select")).toBeNull();
+  } finally { await act(async () => root.unmount()); host.remove(); }
+});

@@ -1435,6 +1435,9 @@ namespace oyinQ.Bot.Data.Migrations
                     b.Property<DateTimeOffset?>("LastRecruitmentDigestAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int?>("ManagedMessageThreadId")
+                        .HasColumnType("integer");
+
                     b.Property<int>("Mode")
                         .HasColumnType("integer");
 
@@ -1486,7 +1489,11 @@ namespace oyinQ.Bot.Data.Migrations
                     b.HasIndex("NextWeeklyDigestAt")
                         .HasFilter("\"NextWeeklyDigestAt\" IS NOT NULL");
 
-                    b.HasIndex("TelegramChatId")
+                    b.HasIndex("TelegramChatId", "ManagedMessageThreadId")
+                        .IsUnique()
+                        .HasFilter("\"DeletedAt\" IS NULL AND \"ManagedMessageThreadId\" IS NOT NULL");
+
+                    b.HasIndex("TelegramChatId", "Mode")
                         .IsUnique()
                         .HasFilter("\"DeletedAt\" IS NULL");
 
@@ -1497,6 +1504,8 @@ namespace oyinQ.Bot.Data.Migrations
                             t.HasCheckConstraint("CK_Community_RecruitmentCooldown", "\"RecruitmentCooldownHours\" BETWEEN 1 AND 24");
 
                             t.HasCheckConstraint("CK_Community_WeeklyDigestSchedule", "\"WeeklyDigestDay\" BETWEEN 0 AND 6 AND \"WeeklyDigestMinute\" BETWEEN 0 AND 1439");
+
+                            t.HasCheckConstraint("CK_OyinQCommunities_ManagedMessageThreadId", "\"ManagedMessageThreadId\" IS NULL OR \"ManagedMessageThreadId\" > 1");
                         });
                 });
 
@@ -1813,6 +1822,9 @@ namespace oyinQ.Bot.Data.Migrations
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
+
+                    b.Property<int?>("LastLifecycleMessageId")
+                        .HasColumnType("integer");
 
                     b.Property<DateTimeOffset>("LastSeenAt")
                         .HasColumnType("timestamp with time zone");

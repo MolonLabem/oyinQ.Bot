@@ -14,17 +14,17 @@ namespace oyinQ.Bot.Features.MiniApp;
 internal sealed record CreatePeerSelectionRequest(string Purpose, string? CommunityKey);
 internal sealed record PeerSelectionTokenRequest(Guid SelectionId, string CommunityKey);
 internal sealed record CreateClubRequest(Guid? SelectionId, long? KnownTelegramChatId, string? Name,
-    string TimeZoneId);
+    string TimeZoneId, int? ManagedMessageThreadId = null);
 internal sealed record CreateCampRequest(Guid? SelectionId, long? KnownTelegramChatId, string? Name,
     string StartsAtLocal, string EndsAtLocal,
-    long? SourceClubId, string? TimeZoneId, CampConfiguration? Configuration = null);
+    long? SourceClubId, string? TimeZoneId, CampConfiguration? Configuration = null, int? ManagedMessageThreadId = null);
 internal sealed record UpdateCommunityRequest(string Name, string TimeZoneId, bool IsActive);
 internal sealed record UpdateCampRequest(string Name, string TimeZoneId, string StartsAtLocal, string EndsAtLocal,
     CampConfiguration? Configuration = null);
 internal sealed record ChangeCampStatusRequest(string Status);
 internal sealed record CopyClubCollectionRequest(long SourceClubId, long ExpectedRevision);
 internal sealed record CopyCampCollectionRequest(long SourceClubId);
-internal sealed record UpdatePostingTopicRequest(int? MessageThreadId);
+internal sealed record UpdatePostingTopicRequest(int? MessageThreadId, bool? TopicScoped = null);
 
 internal static class AdminEndpoints
 {
@@ -199,7 +199,7 @@ internal static class AdminEndpoints
         try
         {
             await postingTopics.SetAsync(identity.TelegramUserId, communityKey, body.MessageThreadId,
-                cancellationToken);
+                cancellationToken, body.TopicScoped);
             return Results.NoContent();
         }
         catch (Exception exception) { return MiniAppEndpointSupport.FromException(exception); }
@@ -218,14 +218,20 @@ internal static class AdminEndpoints
         var unavailableKeys = access.Where(x => x.IsBotUnavailable).Select(x => x.CommunityKey).ToHashSet();
         var clubs = await dbContext.Clubs.AsNoTracking().Include(x => x.BotChat)
             .Where(x => approvedKeys.Contains(x.BotChatKey)).OrderBy(x => x.Name)
-            .Select(x => new { x.Id, x.BotChatKey, x.Name, TelegramTitle = x.BotChat.Name, x.BotChat.TimeZoneId,
+            .Select(x => new { x.Id, x.BotChatKey, x.Name, x.BotChat.TimeZoneId, x.BotChat.ManagedMessageThreadId,
+                TelegramTitle = dbContext.KnownTelegramChats.Where(chat => chat.TelegramChatId == x.BotChat.TelegramChatId)
+                    .Select(chat => chat.Title).FirstOrDefault() ?? x.BotChat.Name,
+                ManagedTopicName = dbContext.TelegramForumTopics
+                    .Where(t => t.TelegramChatId == x.BotChat.TelegramChatId && t.MessageThreadId == x.BotChat.ManagedMessageThreadId)
+                    .Select(t => t.Name).FirstOrDefault(),
                 x.BotChat.TelegramChatId, x.BotChat.IsActive, CanEditCollection = x.SourceClubId == null, x.CollectionRevision, x.UpdatedAt,
                 Gatherings = x.BotChat.Gatherings.Count })
             .ToArrayAsync(cancellationToken);
         var clubViews = new List<object>();
         foreach (var club in clubs)
             clubViews.Add(new { club.Id, CommunityKey = club.BotChatKey,
-                club.Name, club.TelegramTitle, club.TelegramChatId, club.TimeZoneId, club.IsActive, IsApproved = true,
+                club.Name, club.TelegramTitle, club.TelegramChatId, club.TimeZoneId, club.IsActive,
+                club.ManagedMessageThreadId, club.ManagedTopicName, IsApproved = true,
                 IsBotUnavailable = unavailableKeys.Contains(club.BotChatKey),
                 GameCount = (await new SharedCollectionReader(dbContext).SourceAsync(club.Id, cancellationToken)).ReadCollection().Games.Count,
                 club.CanEditCollection, club.CollectionRevision, club.UpdatedAt, club.Gatherings,
@@ -234,7 +240,12 @@ internal static class AdminEndpoints
             .Where(x => approvedKeys.Contains(x.BotChatKey))
             .OrderByDescending(x => x.StartsAtUtc).Select(x => new
             {
-                x.Id, CommunityKey = x.BotChatKey, x.Name, TelegramTitle = x.BotChat.Name,
+                x.Id, CommunityKey = x.BotChatKey, x.Name, x.BotChat.ManagedMessageThreadId,
+                TelegramTitle = dbContext.KnownTelegramChats.Where(chat => chat.TelegramChatId == x.BotChat.TelegramChatId)
+                    .Select(chat => chat.Title).FirstOrDefault() ?? x.BotChat.Name,
+                ManagedTopicName = dbContext.TelegramForumTopics
+                    .Where(t => t.TelegramChatId == x.BotChat.TelegramChatId && t.MessageThreadId == x.BotChat.ManagedMessageThreadId)
+                    .Select(t => t.Name).FirstOrDefault(),
                 x.BotChat.TelegramChatId, x.BotChat.TimeZoneId, IsApproved = true,
                 Status = x.Status.ToString(), x.StartsAtUtc, x.EndsAtUtc, x.ConfigurationJson,
                 SourceClubId = x.SourceClub != null && approvedKeys.Contains(x.SourceClub.BotChatKey)
@@ -248,6 +259,7 @@ internal static class AdminEndpoints
         foreach (var camp in camps)
             campViews.Add(new { camp.Id, camp.CommunityKey, camp.Name, camp.TelegramTitle, camp.TelegramChatId,
                 camp.TimeZoneId, camp.IsApproved, camp.Status, camp.StartsAtUtc, camp.EndsAtUtc,
+                camp.ManagedMessageThreadId, camp.ManagedTopicName,
                 Configuration = CampConfigurationRules.Read(camp.ConfigurationJson),
                 IsBotUnavailable = unavailableKeys.Contains(camp.CommunityKey),
                 camp.SourceClubId, camp.SourceClubName, camp.Registrations, camp.Contributions, camp.Gatherings,
@@ -396,14 +408,15 @@ internal static class AdminEndpoints
         if (identity is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         try
         {
-            var chat = await ResolveSelectedChatAsync(body.SelectionId, body.KnownTelegramChatId,
+            var (chat, companion) = await ResolveSelectedChatAsync(body.SelectionId, body.KnownTelegramChatId,
                 identity.TelegramUserId, TelegramPeerSelectionPurpose.CreateClubChat, dbContext, selections, authorization,
-                cancellationToken);
+                cancellationToken, body.ManagedMessageThreadId);
             var club = await communities.CreateClubAsync(new(
                 string.IsNullOrWhiteSpace(body.Name) ? chat.Title ?? "Новый клуб" : body.Name.Trim(),
                 chat.TelegramChatId, body.TimeZoneId, identity.TelegramUserId,
-                RequireCreatorTelegramAdmin: !authorization.IsSuperAdmin(identity.TelegramUserId)), cancellationToken);
-            var delivery = await onboarding.SendAsync(chat.TelegramChatId, cancellationToken);
+                RequireCreatorTelegramAdmin: !authorization.IsSuperAdmin(identity.TelegramUserId),
+                ManagedMessageThreadId: body.ManagedMessageThreadId, ExpectedCompanionCommunityKey: companion), cancellationToken);
+            var delivery = await onboarding.SendAsync(chat.TelegramChatId, club.BotChat.ManagedMessageThreadId, cancellationToken);
             return Results.Created($"/api/miniapp/admin/clubs/{club.Id}", new
             {
                 club.Id,
@@ -471,14 +484,15 @@ internal static class AdminEndpoints
             var start = CommunityTime.ParseLocal(body.StartsAtLocal, timeZone);
             var end = CommunityTime.ParseLocal(body.EndsAtLocal, timeZone);
             CampOperatingWindow.Validate(start, end);
-            var chat = await ResolveSelectedChatAsync(body.SelectionId, body.KnownTelegramChatId,
+            var (chat, companion) = await ResolveSelectedChatAsync(body.SelectionId, body.KnownTelegramChatId,
                 identity.TelegramUserId, TelegramPeerSelectionPurpose.CreateCampChat, dbContext, selections, authorization,
-                cancellationToken);
+                cancellationToken, body.ManagedMessageThreadId);
             var camp = await communities.CreateCampAsync(new(
                 string.IsNullOrWhiteSpace(body.Name) ? chat.Title ?? "Новый кэмп" : body.Name.Trim(),
                 chat.TelegramChatId, timeZone, identity.TelegramUserId, body.SourceClubId,
-                start, end, RequireCreatorTelegramAdmin: !authorization.IsSuperAdmin(identity.TelegramUserId), Configuration: configuration), cancellationToken);
-            var delivery = await onboarding.SendAsync(chat.TelegramChatId, cancellationToken);
+                start, end, RequireCreatorTelegramAdmin: !authorization.IsSuperAdmin(identity.TelegramUserId), Configuration: configuration,
+                ManagedMessageThreadId: body.ManagedMessageThreadId, ExpectedCompanionCommunityKey: companion), cancellationToken);
+            var delivery = await onboarding.SendAsync(chat.TelegramChatId, camp.BotChat.ManagedMessageThreadId, cancellationToken);
             return Results.Created($"/api/miniapp/admin/camps/{camp.Id}", new
             {
                 camp.Id,
@@ -490,30 +504,38 @@ internal static class AdminEndpoints
         catch (Exception exception) { return MiniAppEndpointSupport.FromException(exception); }
     }
 
-    private static async Task<SelectedTelegramChat> ResolveSelectedChatAsync(Guid? selectionId,
+    private static async Task<(SelectedTelegramChat Chat, string? CompanionKey)> ResolveSelectedChatAsync(Guid? selectionId,
         long? knownTelegramChatId, long actorId, TelegramPeerSelectionPurpose purpose,
         AppDbContext dbContext, TelegramPeerSelectionService selections, IAdminAuthorizationService authorization,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, int? managedMessageThreadId)
     {
         if (knownTelegramChatId is { } chatId)
         {
-            if (!authorization.IsSuperAdmin(actorId) && !await authorization.CanInitializeChatAsync(actorId, chatId, cancellationToken))
-                throw new UnauthorizedAccessException("Настроить группу может её действующий администратор.");
             if (selectionId is not null)
                 throw new InvalidOperationException("Укажите один источник Telegram-группы.");
+            var existing = await dbContext.OyinQCommunities.AsNoTracking()
+                .Where(x => x.TelegramChatId == chatId && x.DeletedAt == null).Select(x => x.Key)
+                .ToArrayAsync(cancellationToken);
+            if (!authorization.IsSuperAdmin(actorId))
+            {
+                var canCreate = existing.Length == 0
+                    ? await authorization.CanInitializeChatAsync(actorId, chatId, cancellationToken)
+                    : existing.Length == 1 && managedMessageThreadId.HasValue
+                        && await authorization.CanAdministerCommunityAsync(actorId, existing[0], cancellationToken);
+                if (!canCreate) throw new UnauthorizedAccessException("Настроить группу может её действующий администратор OyinQ.");
+            }
+            if (existing.Length > 1 || existing.Length == 1 && managedMessageThreadId is null)
+                throw new InvalidOperationException("Эта Telegram-группа уже настроена в OyinQ.");
             var known = await dbContext.KnownTelegramChats.AsNoTracking()
                 .SingleOrDefaultAsync(x => x.TelegramChatId == chatId && x.IsBotPresent, cancellationToken)
                 ?? throw new InvalidOperationException("Бот больше не состоит в выбранной Telegram-группе.");
-            if (await dbContext.OyinQCommunities.AsNoTracking()
-                    .AnyAsync(x => x.TelegramChatId == chatId && x.DeletedAt == null, cancellationToken))
-                throw new InvalidOperationException("Эта Telegram-группа уже настроена в OyinQ.");
-            return new SelectedTelegramChat(known.TelegramChatId, known.Title, known.Username);
+            return (new SelectedTelegramChat(known.TelegramChatId, known.Title, known.Username), existing.SingleOrDefault());
         }
         if (!authorization.IsSuperAdmin(actorId)) throw new UnauthorizedAccessException("Выберите свою группу из списка.");
         if (selectionId is null) throw new InvalidOperationException("Выберите Telegram-группу.");
         var selected = await selections.ConsumeAsync(selectionId.Value, actorId, purpose,
             cancellationToken);
-        return selected.Chat ?? throw new InvalidOperationException("Telegram не вернул группу.");
+        return (selected.Chat ?? throw new InvalidOperationException("Telegram не вернул группу."), null);
     }
 
     private static async Task<IResult> CopyClubCollectionAsync(HttpRequest request, long clubId,
@@ -561,7 +583,7 @@ internal static class AdminEndpoints
         catch (Exception exception) { return MiniAppEndpointSupport.FromException(exception); }
     }
 
-    private static async Task<IResult> ChangeCampStatusAsync(HttpRequest request, long campId,
+    internal static async Task<IResult> ChangeCampStatusAsync(HttpRequest request, long campId,
         ChangeCampStatusRequest body, TelegramMiniAppAuthenticator authenticator,
         AppDbContext dbContext, IAdminAuthorizationService authorization, ManagedCommunityService communities,
         GatheringPublicationService publication,
@@ -573,9 +595,9 @@ internal static class AdminEndpoints
                 authenticator, authorization, cancellationToken) is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         if (!Enum.TryParse<CampStatus>(body.Status, true, out var status))
             return MiniAppEndpointSupport.Problem("validation", "Неизвестный статус кэмпа.");
-        if (status is not CampStatus.Active and not CampStatus.Cancelled)
+        if (status is not (CampStatus.Active or CampStatus.Closed or CampStatus.Cancelled))
             return MiniAppEndpointSupport.Problem("validation",
-                "Завершение кэмпа происходит автоматически после даты окончания. Вручную можно только активировать или отменить проведение.");
+                "Кэмп можно активировать, закрыть или отменить.");
         try
         {
             var result = await communities.SetCampStatusAsync(campId, status, cancellationToken);

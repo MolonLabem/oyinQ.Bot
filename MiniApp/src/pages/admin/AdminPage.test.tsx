@@ -134,6 +134,57 @@ describe("setup from the Telegram group invitation", () => {
   });
 });
 
+describe("separate club and camp topics in one Telegram group", () => {
+  const settings = {
+    isForum: true, messageThreadId: 21, topicName: "Игры клуба", needsSelection: false,
+    topicScoped: true, canUseChatWide: true, canAddCompanion: true,
+    knownTopics: [
+      { messageThreadId: 1, name: "General", isClosed: false },
+      { messageThreadId: 21, name: "Игры клуба", isClosed: false },
+      { messageThreadId: 22, name: "Зимний кэмп", isClosed: true },
+      { messageThreadId: 23, name: "Игры по выходным", isClosed: false },
+    ],
+  };
+
+  it("keeps the assigned topic visible when the Telegram group has disabled topics", async () => {
+    intercept = path => path === "/admin/communities/club-1/posting-topic"
+      ? Promise.resolve({ ...settings, isForum: false, canAddCompanion: false, knownTopics: [] }) : undefined;
+    await mount(); await click("Настройки");
+    expect([...host.querySelectorAll('[role="status"]')].map(element => element.textContent))
+      .toContain("Сообщество закреплено за темой «Игры клуба». Публикации возобновятся, когда в группе снова будут доступны темы.");
+    expect(host.textContent).not.toContain("Публикации отправляются в группу");
+  });
+
+  it("adds a camp draft to an unused named topic, including a closed topic", async () => {
+    intercept = path => path === "/admin/communities/club-1/posting-topic" ? Promise.resolve(settings) : undefined;
+    await mount(); await click("Настройки"); await click("Добавить кэмп в этой группе");
+    expect(host.textContent).toContain("Группа 1");
+    expect(host.querySelector(".admin-community-trigger")).toBeNull();
+    expect(writes()).toHaveLength(0);
+    const select = [...host.querySelectorAll("label")].find(label => label.firstElementChild?.textContent === "Тема кэмпа")!.querySelector("select")!;
+    expect([...select.options].map(option => option.value)).toEqual(["", "22", "23"]);
+    await act(async () => { select.value = "22"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(host.textContent).toContain("Откройте тему в Telegram перед публикацией");
+    await changeDate(0, "2026-12-10T18:30"); await changeDate(1, "2026-12-12T11:45");
+    await click("Создать кэмп");
+    expect(JSON.parse(String(writes().find(([path]) => path === "/admin/camps")![1]?.body))).toMatchObject({
+      knownTelegramChatId: data.clubs[0].telegramChatId, managedMessageThreadId: 22,
+    });
+  });
+
+  it("offers only a different open named topic for a club", async () => {
+    intercept = path => path === "/admin/communities/camp-3/posting-topic" ? Promise.resolve(settings) : undefined;
+    await mount(); await switchTo("camp-3"); await click("Настройки"); await click("Добавить клуб в этой группе");
+    const select = [...host.querySelectorAll("label")].find(label => label.firstElementChild?.textContent === "Тема клуба")!.querySelector("select")!;
+    expect([...select.options].map(option => option.value)).toEqual(["", "23"]);
+    await act(async () => { select.value = "23"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    await click("Создать клуб");
+    expect(JSON.parse(String(writes().find(([path]) => path === "/admin/clubs")![1]?.body))).toMatchObject({
+      knownTelegramChatId: data.camps[0].telegramChatId, managedMessageThreadId: 23,
+    });
+  });
+});
+
 describe("first gathering", () => {
   it("selects the Club just created and returns to that Club after opening the standard form", async () => {
     intercept = path => {

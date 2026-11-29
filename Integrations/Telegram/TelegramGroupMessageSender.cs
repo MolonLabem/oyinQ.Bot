@@ -31,6 +31,12 @@ public interface ITelegramGroupMessageSender
         ReplyMarkup? replyMarkup, CancellationToken cancellationToken);
 }
 
+internal sealed class TelegramGroupDestinationException(string message, Exception? inner = null)
+    : InvalidOperationException(message, inner);
+
+internal sealed class TelegramGroupDestinationCanceledException(OperationCanceledException inner, CancellationToken cancellationToken)
+    : OperationCanceledException(inner.Message, inner, cancellationToken);
+
 public sealed class TelegramGroupMessageSender(
     AppDbContext dbContext,
     ITelegramBotClient botClient,
@@ -42,8 +48,8 @@ public sealed class TelegramGroupMessageSender(
     public async Task<Func<CancellationToken, Task<Message>>> PreparePhotoAsync(string communityKey, InputFile photo, string caption,
         ParseMode parseMode, ReplyMarkup? replyMarkup, CancellationToken cancellationToken)
     {
-        var destination = await ResolveAsync(communityKey, cancellationToken);
-        return ct => SendResolvedAsync(communityKey, destination,
+        await ResolveAsync(communityKey, cancellationToken);
+        return ct => SendWithFallbackAsync(communityKey,
             (target, token) => botClient.SendPhoto(target.ChatId, photo, caption: caption, parseMode: parseMode, replyMarkup: replyMarkup,
                 messageThreadId: target.MessageThreadId, cancellationToken: token), ct);
     }
@@ -59,10 +65,10 @@ public sealed class TelegramGroupMessageSender(
     private async Task<Func<CancellationToken, Task<Message>>> PrepareTextAsync(string key, string text,
         ParseMode parseMode, ReplyMarkup? markup, int? topicOverride, CancellationToken ct)
     {
-        var target = await ResolveAsync(key, ct, topicOverride);
-        return token => SendResolvedAsync(key, target, (destination, sendToken) =>
+        await ResolveAsync(key, ct, topicOverride);
+        return token => SendWithFallbackAsync(key, (destination, sendToken) =>
             botClient.SendMessage(destination.ChatId, text, parseMode: parseMode, replyMarkup: markup,
-                messageThreadId: destination.MessageThreadId, cancellationToken: sendToken), token);
+                messageThreadId: destination.MessageThreadId, cancellationToken: sendToken), token, topicOverride);
     }
     public Task<Message> SendMessageAsync(string communityKey, string text, ParseMode parseMode,
         ReplyMarkup? replyMarkup, CancellationToken cancellationToken) => SendWithFallbackAsync(
@@ -82,9 +88,10 @@ public sealed class TelegramGroupMessageSender(
 
     private async Task<Message> SendWithFallbackAsync(string communityKey,
         Func<TelegramChatDestination, CancellationToken, Task<Message>> send,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, int? topicOverride = null)
     {
-        var destination = await ResolveAsync(communityKey, cancellationToken);
+        // A queued send may have been prepared before this community became topic-bound.
+        var destination = await ResolveAsync(communityKey, cancellationToken, topicOverride);
         return await SendResolvedAsync(communityKey, destination, send, cancellationToken);
     }
 
@@ -98,57 +105,127 @@ public sealed class TelegramGroupMessageSender(
         catch (ApiRequestException exception) when (destination.MessageThreadId is { } threadId
                                                     && IsUnavailableThread(exception))
         {
-            await InvalidateAsync(communityKey, destination.ChatId, threadId, exception, cancellationToken);
-            return await send(destination with { MessageThreadId = null }, cancellationToken);
+            bool canRetryInGeneral;
+            try
+            {
+                canRetryInGeneral = await InvalidateAsync(communityKey, destination, threadId, exception, cancellationToken);
+            }
+            catch (OperationCanceledException error) when (cancellationToken.IsCancellationRequested)
+            {
+                throw new TelegramGroupDestinationCanceledException(error, cancellationToken);
+            }
+            catch (Exception saveError)
+            {
+                // The Bot API definitively rejected the send even if saving the unavailable state failed.
+                logger.LogWarning(saveError, "Could not record unavailable topic for {CommunityKey}.", communityKey);
+                canRetryInGeneral = false;
+            }
+            if (!canRetryInGeneral) throw;
+            var fallback = await ResolveAsync(communityKey, cancellationToken, topicOverride: 0);
+            if (fallback.IsTopicBound || fallback.ChatId != destination.ChatId) throw;
+            return await send(fallback, cancellationToken);
         }
     }
 
     private async Task<TelegramChatDestination> ResolveAsync(string communityKey,
         CancellationToken cancellationToken, int? topicOverride = null)
     {
-        var community = await dbContext.OyinQCommunities.AsNoTracking()
-            .Where(x => x.Key == communityKey)
-            .Select(x => new { x.TelegramChatId, x.PostingMessageThreadId })
-            .SingleAsync(cancellationToken);
-        var isForum = await dbContext.KnownTelegramChats.AsNoTracking()
-            .Where(x => x.TelegramChatId == community.TelegramChatId)
-            .Select(x => x.IsForum).SingleOrDefaultAsync(cancellationToken);
-        var topic = topicOverride ?? community.PostingMessageThreadId;
-        return new(community.TelegramChatId, isForum && topic > 0 ? topic : null);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var community = await (
+                from binding in dbContext.OyinQCommunities.AsNoTracking()
+                where binding.Key == communityKey && binding.DeletedAt == null
+                join topic in dbContext.TelegramForumTopics.AsNoTracking()
+                    on new { binding.TelegramChatId, ThreadId = binding.ManagedMessageThreadId }
+                    equals new { topic.TelegramChatId, ThreadId = (int?)topic.MessageThreadId } into topics
+                from topic in topics.DefaultIfEmpty()
+                select new
+                {
+                    binding.TelegramChatId, binding.ManagedMessageThreadId, binding.PostingMessageThreadId,
+                    IsForum = dbContext.KnownTelegramChats.Any(chat => chat.TelegramChatId == binding.TelegramChatId && chat.IsForum),
+                    BoundTopicUnavailable = topic != null && (topic.IsClosed || topic.IsDeleted),
+                    TopicLifecycleMessageId = topic != null ? (int?)topic.LastLifecycleMessageId : null
+                })
+                .SingleOrDefaultAsync(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (community is null)
+                throw new TelegramGroupDestinationException("Сообщество для публикации недоступно.");
+            if (community.ManagedMessageThreadId is { } boundTopic)
+            {
+                if (!community.IsForum)
+                    throw new TelegramGroupDestinationException("Темы в Telegram-группе недоступны. Проверьте настройки группы.");
+                if (community.BoundTopicUnavailable)
+                    throw new TelegramGroupDestinationException("Тема для публикаций в Telegram закрыта или удалена.");
+                return new(community.TelegramChatId, boundTopic, true, community.TopicLifecycleMessageId ?? 0);
+            }
+            var legacyThread = topicOverride ?? community.PostingMessageThreadId;
+            return new(community.TelegramChatId, community.IsForum && legacyThread > 0 ? legacyThread : null, false);
+        }
+        catch (OperationCanceledException error) when (cancellationToken.IsCancellationRequested)
+        {
+            throw new TelegramGroupDestinationCanceledException(error, cancellationToken);
+        }
+        catch (Exception error) when (error is not TelegramGroupDestinationException)
+        {
+            // Resolve runs before a new Bot API send, including after a definitively rejected legacy-topic send.
+            throw new TelegramGroupDestinationException("Не удалось определить, куда отправить публикацию.", error);
+        }
     }
 
-    private async Task InvalidateAsync(string communityKey, long chatId, int threadId,
+    private async Task<bool> InvalidateAsync(string communityKey, TelegramChatDestination destination, int threadId,
         ApiRequestException exception, CancellationToken cancellationToken)
     {
-        logger.LogWarning(exception,
-            "Configured Telegram topic {MessageThreadId} for {CommunityKey}/{TelegramChatId} is unavailable; retrying in the default chat.",
-            threadId, communityKey, chatId);
+        logger.LogWarning(exception, "Configured Telegram topic {MessageThreadId} for {CommunityKey}/{TelegramChatId} is unavailable.",
+            threadId, communityKey, destination.ChatId);
         await using var transaction = dbContext.Database.IsRelational()
             ? await dbContext.Database.BeginTransactionAsync(cancellationToken) : null;
+        await CommunityTopicBinding.LockChatAsync(dbContext, destination.ChatId, cancellationToken);
         var current = await CommunityMutationLock.AcquireAsync(dbContext, communityKey, cancellationToken);
+        if (current.TelegramChatId != destination.ChatId || current.DeletedAt != null) return false;
+        var canRetryInGeneral = !destination.IsTopicBound && current.ManagedMessageThreadId is null;
+        var isBoundTopic = current.ManagedMessageThreadId == threadId;
+        if (!isBoundTopic && current.PostingMessageThreadId != threadId && current.RecruitmentTopicOverride != threadId)
+            return canRetryInGeneral;
+        var topic = dbContext.TelegramForumTopics.Local.SingleOrDefault(x =>
+            x.TelegramChatId == destination.ChatId && x.MessageThreadId == threadId);
+        if (topic is null)
+            topic = await dbContext.TelegramForumTopics.SingleOrDefaultAsync(x =>
+                x.TelegramChatId == destination.ChatId && x.MessageThreadId == threadId, cancellationToken);
+        else
+        {
+            var entry = dbContext.Entry(topic);
+            await entry.ReloadAsync(cancellationToken);
+            if (entry.State == EntityState.Detached) topic = null;
+        }
+        var closed = IsClosedThread(exception);
+        if (isBoundTopic && closed && (topic?.LastLifecycleMessageId ?? 0) > destination.TopicLifecycleMessageId)
+            return false;
         var community = await dbContext.OyinQCommunities.SingleAsync(x => x.Key == communityKey, cancellationToken);
         dbContext.Entry(community).OriginalValues.SetValues(current);
         dbContext.Entry(community).CurrentValues.SetValues(current);
-        if (community.PostingMessageThreadId != threadId && community.RecruitmentTopicOverride != threadId) return;
         var now = timeProvider.GetUtcNow();
-        if (community.PostingMessageThreadId == threadId)
+        var notify = !isBoundTopic || community.PostingTopicInvalidatedAt is null;
+        if (isBoundTopic)
+            community.PostingTopicInvalidatedAt ??= now;
+        else if (community.PostingMessageThreadId == threadId)
         {
             community.PostingMessageThreadId = null;
             community.PostingTopicInvalidatedAt = now;
         }
-        if (community.RecruitmentTopicOverride == threadId) community.RecruitmentTopicOverride = 0;
+        if (community.ManagedMessageThreadId is not null) community.RecruitmentTopicOverride = null;
+        else if (community.RecruitmentTopicOverride == threadId) community.RecruitmentTopicOverride = 0;
         community.UpdatedAt = now;
-        var topic = await dbContext.TelegramForumTopics.SingleOrDefaultAsync(x =>
-            x.TelegramChatId == chatId && x.MessageThreadId == threadId, cancellationToken);
         if (topic is not null)
         {
-            if (IsClosedThread(exception)) topic.IsClosed = true;
+            if (closed) topic.IsClosed = true;
             else topic.IsDeleted = true;
             topic.LastSeenAt = timeProvider.GetUtcNow();
         }
         await dbContext.SaveChangesAsync(cancellationToken);
         if (transaction != null) await transaction.CommitAsync(cancellationToken);
-        await NotifyAdministratorsAsync(community, now, cancellationToken);
+        if (notify) await NotifyAdministratorsAsync(community, now, cancellationToken);
+        return canRetryInGeneral;
     }
 
     private async Task NotifyAdministratorsAsync(Data.Entities.OyinQCommunity community, DateTimeOffset invalidatedAt,
@@ -158,13 +235,16 @@ public sealed class TelegramGroupMessageSender(
             .Where(x => x.CommunityKey == community.Key && x.RevokedAt == null)
             .Select(x => x.TelegramUserId).ToArrayAsync(cancellationToken);
         var recipients = approved.Concat(administrationOptions.Value.SuperAdminTelegramUserIds).Distinct();
+        var recovery = community.ManagedMessageThreadId is not null
+            ? "Откройте тему в Telegram или назначьте другую в настройках сообщества."
+            : "Выберите тему в настройках сообщества.";
         foreach (var telegramUserId in recipients)
         {
             try
             {
                 await notifications.EnqueueAsync(new(telegramUserId, NotificationKind.PostingTopicUnavailable,
                     $"{community.Key}:{invalidatedAt.UtcTicks}",
-                    $"Тема для публикаций недоступна\n{community.Name}\n\nВыберите тему в настройках сообщества.",
+                    $"Тема для публикаций недоступна\n{community.Name}\n\n{recovery}",
                     community.Key), cancellationToken);
             }
             catch (Exception notifyException) when (!cancellationToken.IsCancellationRequested)
@@ -175,6 +255,9 @@ public sealed class TelegramGroupMessageSender(
             }
         }
     }
+
+    internal static bool IsDefinitiveSendFailure(Exception error) => error is TelegramGroupDestinationException
+        or TelegramGroupDestinationCanceledException or ApiRequestException { ErrorCode: >= 400 and < 500 };
 
     public static bool IsUnavailableThread(ApiRequestException exception)
     {
@@ -190,5 +273,5 @@ public sealed class TelegramGroupMessageSender(
     private static bool IsClosedThread(ApiRequestException exception) =>
         exception.Message.Contains("closed", StringComparison.OrdinalIgnoreCase);
 
-    private sealed record TelegramChatDestination(long ChatId, int? MessageThreadId);
+    private sealed record TelegramChatDestination(long ChatId, int? MessageThreadId, bool IsTopicBound, int TopicLifecycleMessageId = 0);
 }

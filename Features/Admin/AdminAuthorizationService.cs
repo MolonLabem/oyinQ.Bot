@@ -141,6 +141,7 @@ public sealed class AdminAuthorizationService(
         var knownPresence = await dbContext.KnownTelegramChats.AsNoTracking()
             .Where(x => configuredIds.Contains(x.TelegramChatId))
             .ToDictionaryAsync(x => x.TelegramChatId, x => x.IsBotPresent, cancellationToken);
+        var telegramAccess = new Dictionary<long, bool>();
         foreach (var chat in chats.Where(chat => superAdmin || !knownPresence.TryGetValue(chat.TelegramChatId, out var present)
                      || present))
         {
@@ -150,8 +151,13 @@ public sealed class AdminAuthorizationService(
                     true, true, knownPresence.TryGetValue(chat.TelegramChatId, out var present) && !present));
                 continue;
             }
-            if (!await telegramVerifier.IsAdministratorAsync(chat.TelegramChatId, telegramUserId,
-                    cancellationToken)) continue;
+            if (!telegramAccess.TryGetValue(chat.TelegramChatId, out var isAdministrator))
+            {
+                isAdministrator = await telegramVerifier.IsAdministratorAsync(chat.TelegramChatId, telegramUserId,
+                    cancellationToken);
+                telegramAccess.Add(chat.TelegramChatId, isAdministrator);
+            }
+            if (!isAdministrator) continue;
             result.Add(new(chat.Key, chat.Name, chat.TelegramChatId, chat.Mode, chat.IsActive,
                 chat.Approved, false));
         }

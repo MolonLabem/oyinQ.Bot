@@ -466,9 +466,11 @@ body.game-picker-open { overflow: hidden; }.game-picker { position: relative; }.
 .admin-context { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); }
 .admin-context-main { min-width: 0; display: grid; gap: var(--space-1); }
 .admin-context-label { color: var(--muted); font-size: var(--font-xs); }
+.admin-context-title { align-self: center; min-width: 0; overflow-wrap: anywhere; }
 .admin-community-select { position: relative; display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .admin-community-trigger { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; text-align: left; padding-inline: var(--space-2); border-color: transparent; background: transparent; color: var(--text); }
-.admin-community-trigger .context-name { flex: 1; }
+.admin-community-identity { flex: 1; min-width: 0; display: grid; gap: var(--space-1); }
+.admin-community-identity small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .admin-community-kind { flex: none; color: var(--muted); font-size: var(--font-xs); }
 .admin-community-trigger .community-avatar, .admin-community-trigger .mode-icon { width: 32px; height: 32px; flex-basis: 32px; }
 .admin-community-menu { position: absolute; inset: calc(100% + var(--space-1)) 0 auto; z-index: 1; display: grid; gap: var(--space-1); max-height: min(360px, 60dvh); overflow-y: auto; overscroll-behavior: contain; padding: var(--space-2); border: var(--surface-border); border-radius: var(--radius-control); background: var(--surface); color: var(--text); box-shadow: var(--elevation-floating); }
@@ -491,6 +493,20 @@ body.game-picker-open { overflow: hidden; }.game-picker { position: relative; }.
 .admin-community-summary { display: grid; grid-template-columns: 1fr auto; gap: var(--space-2); align-items: center; padding-bottom: var(--space-4); }
 .admin-community-summary h2 { margin: 0; font-size: var(--font-page); }
 .admin-community-summary p { grid-column: 1 / -1; margin: 0; color: var(--muted); }
+.admin-bound-topic { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: 0; }
+.admin-bound-topic strong { color: var(--text); }
+.admin-community-editor .page { display: grid; gap: var(--space-4); }
+.admin-community-editor .page > * { min-width: 0; margin-block: 0; }
+.admin-community-editor .form-section { margin: 0; }
+.admin-optional-settings { padding-inline: var(--space-3); border: var(--surface-border); border-radius: var(--radius-control); }
+.admin-optional-settings > summary, .admin-settings-note > summary { min-height: var(--touch-target); padding-block: var(--space-3); cursor: pointer; }
+.admin-optional-settings > summary { font-weight: 650; }
+.admin-optional-body { display: grid; gap: var(--space-3); padding-block-end: var(--space-3); }
+.admin-optional-body .card { padding: 0; border: 0; background: transparent; }
+.admin-optional-body .card + .card { border-top: var(--surface-border); border-radius: 0; padding-block-start: var(--space-3); }
+.admin-topic-fields, .admin-submit, .admin-camp-lifecycle { display: grid; gap: var(--space-2); }
+.admin-topic-fields p, .admin-submit p, .admin-camp-lifecycle p { margin: 0; }
+.admin-submit:empty { display: none; }
 .admin-task-list { display: grid; border-block: var(--surface-border); margin-block: var(--space-4); }
 .admin-task-list button { display: flex; align-items: center; justify-content: space-between; min-height: var(--touch-target); padding: var(--space-3) var(--space-1); gap: var(--space-3); text-align: left; background: transparent; border: 0; box-shadow: none; border-radius: 0; }
 .admin-task-list button + button { border-top: var(--surface-border); }

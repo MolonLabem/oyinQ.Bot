@@ -112,6 +112,7 @@ public sealed class GatheringPublicationService(
         if (!GroupPublicationAttempt.Finish(row, attempt, revision, message, error is not null, unknown)) return;
         row.PublicationError = error is null ? null : unknown
             ? "Не удалось подтвердить отправку объявления. Проверьте сообщения в группе; повторная отправка отключена."
+            : error is TelegramGroupDestinationException destination ? destination.Message
             : "Не удалось подготовить или обновить объявление. Повторите публикацию.";
         if (error != null && snapshot.TelegramMessageId.HasValue && row.TelegramInlineMessageId != snapshot.TelegramInlineMessageId)
         {

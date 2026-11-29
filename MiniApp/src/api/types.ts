@@ -36,14 +36,21 @@ export type CampConfiguration = { version: 1; description?: string; locationName
 export type CampRegistrationQuote = { currency: string; total: number; lines: { label: string; quantity: number; unitAmount: number; amount: number }[]; calculatedAtUtc: string };
 export type AdminOverview = { clubs: AdminClub[]; camps: AdminCamp[]; lockedCommunities: LockedAdminCommunity[]; isSuperAdmin: boolean };
 export type LockedAdminCommunity = { communityKey?: string; telegramChatId: number; name: string; mode: CommunityMode; isActive: boolean; isApproved: false; canInitialize?: boolean };
-export type AdminClub = { isBotUnavailable?: boolean; id: number; communityKey: string; name: string; avatarUrl?: string; telegramTitle: string; telegramChatId: number; timeZoneId: string; isActive: boolean; isApproved: true; gameCount: number; canEditCollection: boolean; collectionRevision: number; updatedAt: string; gatherings: number };
-export type AdminCamp = { configuration?: CampConfiguration; isBotUnavailable?: boolean; id: number; communityKey: string; name: string; avatarUrl?: string; telegramTitle: string; telegramChatId: number; timeZoneId: string; isApproved: true; status: string; startsAtUtc?: string; endsAtUtc?: string; startDate?: string; endDate?: string; sourceClubId?: number; sourceClubName?: string; registrations: number; contributions: number; gatherings: number };
+type AdminTelegramDestination = {
+  telegramTitle: string; telegramChatId: number; managedMessageThreadId?: number | null; managedTopicName?: string | null;
+};
+export type AdminClub = AdminTelegramDestination & { isBotUnavailable?: boolean; id: number; communityKey: string; name: string; avatarUrl?: string; timeZoneId: string; isActive: boolean; isApproved: true; gameCount: number; canEditCollection: boolean; collectionRevision: number; updatedAt: string; gatherings: number };
+export type AdminCamp = AdminTelegramDestination & { configuration?: CampConfiguration; isBotUnavailable?: boolean; id: number; communityKey: string; name: string; avatarUrl?: string; timeZoneId: string; isApproved: true; status: string; startsAtUtc?: string; endsAtUtc?: string; startDate?: string; endDate?: string; sourceClubId?: number; sourceClubName?: string; registrations: number; contributions: number; gatherings: number };
 export type CampAdminParticipant = { customAnswers?: Record<string, string>; quote?: CampRegistrationQuote; participantId: number; displayName: string; city?: string; selectedDates: string[]; dayCount: number; datesText: string; accommodationText: string; needsAccommodation: boolean | null; telegramUsername?: string; contactUrl?: string };
 export type CampAdminParticipants = { registrationFields?: CampRegistrationField[]; campId: number; campName: string; participants: CampAdminParticipant[]; totalCount: number; availableDates: string[]; filterDescription: string };
 export type CampParticipantDmResult = { messageCount: number; participantCount: number };
 export type Administrator = { telegramUserId: number; displayName?: string; telegramUsername?: string; grantedByTelegramUserId: number; createdAt: string };
 export type EligibleAdministrator = { telegramUserId: number; displayName?: string; telegramUsername?: string };
-export type PostingTopicSettings = { isForum: boolean; messageThreadId: number | null; topicName: string | null; needsSelection: boolean; knownTopics: { messageThreadId: number; name: string; isClosed: boolean }[] };
+export type PostingTopicSettings = {
+  isForum: boolean; messageThreadId: number | null; topicName: string | null; needsSelection: boolean;
+  topicScoped?: boolean; canUseChatWide?: boolean; canAddCompanion?: boolean;
+  knownTopics: { messageThreadId: number; name: string; isClosed: boolean }[];
+};
 
 export type PersonalCollectionItem = Omit<Contribution, "commitment">;
 

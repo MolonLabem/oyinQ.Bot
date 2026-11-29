@@ -47,6 +47,31 @@ public sealed class ManagedCommunityAuthorizationTests
         Assert.Equal(1, await db.ChatAdminPermissions.CountAsync());
     }
 
+    [Fact]
+    public async Task SameForumRequiresDistinctTopicsAndPreservesClosedCampBinding()
+    {
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        const long chat = -1002001;
+        db.KnownTelegramChats.Add(new() { TelegramChatId = chat, IsBotPresent = true, IsForum = true });
+        db.TelegramForumTopics.AddRange(new() { TelegramChatId = chat, MessageThreadId = 12 },
+            new() { TelegramChatId = chat, MessageThreadId = 34, IsClosed = true });
+        await db.SaveChangesAsync();
+        var service = new ManagedCommunityService(db, new RecordingValidator(), TimeProvider.System);
+        var club = await service.CreateClubAsync(new("Вечера", chat, "UTC", 42, ManagedMessageThreadId: 12), default);
+        var start = DateTimeOffset.UtcNow.AddDays(1);
+        var draft = new CreateCampCommand("Осенний кэмп", chat, "UTC", 42, null, start, start.AddDays(2),
+            ExpectedCompanionCommunityKey: club.BotChatKey);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.CreateCampAsync(draft, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.CreateCampAsync(draft with { ManagedMessageThreadId = 12 }, default));
+        var camp = await service.CreateCampAsync(draft with { ManagedMessageThreadId = 34 }, default);
+        Assert.Equal(12, club.BotChat.ManagedMessageThreadId);
+        Assert.True(club.BotChat.IsActive);
+        Assert.Equal(34, camp.BotChat.ManagedMessageThreadId);
+        Assert.False(camp.BotChat.IsActive);
+        Assert.Equal(2, await db.ChatAdminPermissions.Select(x => x.CommunityKey).Distinct().CountAsync());
+    }
+
     private sealed class RecordingValidator : IManagedChatValidator
     {
         public long RequesterId { get; private set; }

@@ -37,6 +37,47 @@ public sealed class PostingTopicServiceTests
     }
 
     [Fact]
+    public async Task HybridSettingsKeepTopicsDistinctThroughClosureAndReopening()
+    {
+        await using var fixture = CreateFixture(forumA: true);
+        fixture.Authorize(10, "a");
+        var db = fixture.Db;
+        db.KnownTelegramChats.Single(x => x.TelegramChatId == -1001).IsBotPresent = true;
+        fixture.AddTopic(-1001, 42, "Вечера");
+        fixture.AddTopic(-1001, 77, "Кэмп");
+        await db.SaveChangesAsync();
+        await fixture.Service.SetAsync(10, "a", 42, default, topicScoped: true);
+        Assert.True((await fixture.Service.GetAsync(10, "a", default)).CanAddCompanion);
+        db.OyinQCommunities.Add(new() { Key = "camp", TelegramChatId = -1001, Name = "Кэмп",
+            Mode = BotMode.Camp, TimeZoneId = "UTC", ManagedMessageThreadId = 77 });
+        await db.SaveChangesAsync();
+        fixture.Authorize(20, "camp");
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => fixture.Service.SetAsync(10, "camp", 77, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.SetAsync(10, "a", 77, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.SetAsync(10, "a", null, default, topicScoped: false));
+        var club = await fixture.Service.GetAsync(10, "a", default);
+        Assert.True(club.TopicScoped);
+        Assert.False(club.CanUseChatWide);
+        Assert.False(club.CanAddCompanion);
+        Assert.Equal(42, Assert.Single(club.KnownTopics).MessageThreadId);
+
+        var closed = Message(-1001, 77);
+        closed.ForumTopicClosed = new ForumTopicClosed();
+        await fixture.Service.ObserveAsync(closed, default);
+        var camp = await fixture.Service.GetAsync(20, "camp", default);
+        Assert.Equal(77, camp.MessageThreadId);
+        Assert.False(camp.NeedsSelection);
+        Assert.True(Assert.Single(camp.KnownTopics).IsClosed);
+        var reopened = Message(-1001, 77);
+        reopened.Id++;
+        reopened.ForumTopicReopened = new ForumTopicReopened();
+        await fixture.Service.ObserveAsync(reopened, default);
+        await fixture.Service.ObserveAsync(closed, default);
+        Assert.False(Assert.Single((await fixture.Service.GetAsync(20, "camp", default)).KnownTopics).IsClosed);
+        Assert.Equal(42, db.OyinQCommunities.Single(x => x.Key == "a").ManagedMessageThreadId);
+    }
+
+    [Fact]
     public async Task ApprovedGroupAdmin_SelectsKnownTopicForOwnGroupOnly()
     {
         await using var fixture = CreateFixture(forumA: true, forumB: true);

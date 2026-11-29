@@ -10,6 +10,7 @@ export function AdminCommunitySwitcher({ options, selected, loading, select }: {
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menuId = useId();
+  const topicId = useId();
   const expanded = open && !loading && options.length > 1;
   useEffect(() => {
     if (!expanded) return;
@@ -31,12 +32,14 @@ export function AdminCommunitySwitcher({ options, selected, loading, select }: {
   }}>
     {options.length > 1 ? <>
       <button ref={trigger} type="button" className="admin-community-trigger" aria-label="Сообщество для администрирования"
+        aria-describedby={selected?.topicLabel ? topicId : undefined}
         title={selected?.label} aria-haspopup="listbox" aria-expanded={expanded} aria-controls={expanded ? menuId : undefined}
         disabled={loading} onClick={() => setOpen(value => !value)} onKeyDown={event => {
           if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setOpen(true); }
         }}>
         {selected && <CommunityAvatar key={selected.key} community={selected} />}
-        <span className="context-name">{selected?.name}</span>
+        <span className="admin-community-identity"><span className="context-name">{selected?.name}</span>
+          {selected?.topicLabel && <small id={topicId}>{selected.topicLabel}</small>}</span>
         <span className="admin-community-kind">{selected?.mode === "Camp" ? "Кэмп" : "Клуб"}</span>
         <span aria-hidden>⌄</span>
       </button>
@@ -44,7 +47,10 @@ export function AdminCommunitySwitcher({ options, selected, loading, select }: {
         selectedKey={selected?.key} choose={key => { close(); select(key); }} onKeyDown={navigate} />}
     </> : <>
       {selected && <CommunityAvatar key={selected.key} community={selected} />}
-      <strong className="admin-community-current">{selected?.label ?? (loading ? "Загрузка…" : "Нет доступных сообществ")}</strong>
+      <span className="admin-community-current admin-community-identity">
+        <strong>{selected?.label ?? (loading ? "Загрузка…" : "Нет доступных сообществ")}</strong>
+        {selected?.topicLabel && <small>{selected.topicLabel}</small>}
+      </span>
     </>}
   </div>;
 }

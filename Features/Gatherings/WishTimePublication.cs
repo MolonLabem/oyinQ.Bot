@@ -102,6 +102,7 @@ public sealed class WishTimePublication(AppDbContext db, ITelegramGroupMessageSe
                     || row.NextSlotExpiryAt <= boundary || binding.IsActive != community.IsActive
                     || binding.DeletedAt != community.DeletedAt || binding.TimeZoneId != community.TimeZoneId
                     || send is not null && (binding.TelegramChatId != community.TelegramChatId
+                        || binding.ManagedMessageThreadId != community.ManagedMessageThreadId
                         || binding.PostingMessageThreadId != community.PostingMessageThreadId))
                 {
                     GroupPublicationAttempt.Reset(row, GatheringPublicationStatus.Pending);

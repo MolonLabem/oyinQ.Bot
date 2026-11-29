@@ -7,5 +7,6 @@ public sealed class TelegramForumTopic
     public string? Name { get; set; }
     public bool IsClosed { get; set; }
     public bool IsDeleted { get; set; }
+    public int? LastLifecycleMessageId { get; set; }
     public DateTimeOffset LastSeenAt { get; set; }
 }

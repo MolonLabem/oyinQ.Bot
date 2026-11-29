@@ -14,7 +14,7 @@ public sealed record AnnouncementHistory(Guid GatheringId, string Name, string D
 public sealed record AnnouncementTopic(int Id, string Name);
 public sealed record RecruitmentAnnouncementOverview(RecruitmentAnnouncementSettings Settings, string Destination,
     bool IsForum, AnnouncementTopic[] Topics, AnnouncementPreview[] Games, bool MoreGames,
-    AnnouncementHistory[] History, bool MoreHistory);
+    AnnouncementHistory[] History, bool MoreHistory, bool TopicBound = false);
 
 public sealed class RecruitmentAnnouncementService(AppDbContext db, TimeProvider clock)
 {
@@ -121,6 +121,8 @@ public sealed class RecruitmentAnnouncementService(AppDbContext db, TimeProvider
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var current = await CommunityMutationLock.AcquireAsync(db, key, ct);
         if (current.DeletedAt != null) throw new KeyNotFoundException("Сообщество удалено.");
+        if (current.ManagedMessageThreadId is not null && settings.TopicOverride is not null)
+            throw new ArgumentException("Поиск игроков публикуется в теме этого сообщества. Изменить её можно в настройках сообщества.");
         if (settings.TopicOverride is { } topic &&
             (!await db.KnownTelegramChats.AnyAsync(x => x.TelegramChatId == current.TelegramChatId && x.IsForum, ct)
             || (topic != 0 && !await db.TelegramForumTopics.AnyAsync(x => x.TelegramChatId == current.TelegramChatId
@@ -142,11 +144,15 @@ public sealed class RecruitmentAnnouncementService(AppDbContext db, TimeProvider
         if (page is < 1 or > 100000 || historyPage is < 1 or > 100000) throw new ArgumentException("Недопустимый номер страницы.");
         var community = await db.OyinQCommunities.AsNoTracking().SingleAsync(x => x.Key == key && x.DeletedAt == null, ct);
         var isForum = await db.KnownTelegramChats.AnyAsync(x => x.TelegramChatId == community.TelegramChatId && x.IsForum, ct);
-        var topics = isForum ? await db.TelegramForumTopics.AsNoTracking()
+        var topicBound = community.ManagedMessageThreadId is not null;
+        var topics = isForum && !topicBound ? await db.TelegramForumTopics.AsNoTracking()
             .Where(t => t.TelegramChatId == community.TelegramChatId && !t.IsClosed && !t.IsDeleted)
             .OrderBy(t => t.Name).ThenBy(t => t.MessageThreadId)
             .Select(t => new AnnouncementTopic(t.MessageThreadId, t.Name ?? $"Тема №{t.MessageThreadId}")).ToArrayAsync(ct) : [];
-        var destination = topics.FirstOrDefault(t => t.Id == community.PostingMessageThreadId)?.Name ?? (isForum ? "Общая тема" : community.Name);
+        var destination = community.ManagedMessageThreadId is { } boundTopic
+            ? await db.TelegramForumTopics.AsNoTracking().Where(t => t.TelegramChatId == community.TelegramChatId
+                && t.MessageThreadId == boundTopic).Select(t => t.Name).SingleOrDefaultAsync(ct) ?? $"Тема №{boundTopic}"
+            : topics.FirstOrDefault(t => t.Id == community.PostingMessageThreadId)?.Name ?? (isForum ? "Общая тема" : community.Name);
         var games = await Candidates(clock.GetUtcNow(), false)
             .Where(g => g.CommunityKey == key && !db.RecruitmentDigests.Any(r => r.GatheringId == g.Id
                 && (r.State == RecruitmentDigestState.DeliveryUnknown || r.State == RecruitmentDigestState.Delivering
@@ -160,9 +166,10 @@ public sealed class RecruitmentAnnouncementService(AppDbContext db, TimeProvider
                 CanRetry = !x.ExplicitAnnouncement && x.State == RecruitmentDigestState.Failed && eligible.Any(g => g.Id == x.GatheringId) }).ToArrayAsync(ct);
         var history = rows.Take(size).Select(row => new AnnouncementHistory(row.PublicId, GatheringGameSnapshotSerializer.Deserialize(row.GameSnapshotJson).Name,
             GatheringPresentationService.FormatLocalDateTime(row.At, community.TimeZoneId), row.State.ToString(), row.ExplicitAnnouncement, row.Error, row.CanRetry)).ToArray();
-        return new(new(community.AutoRecruitmentEnabled, community.AutoRecruitmentLeadHours, isForum ? community.RecruitmentTopicOverride : null),
+        return new(new(community.AutoRecruitmentEnabled, community.AutoRecruitmentLeadHours,
+            isForum && !topicBound ? community.RecruitmentTopicOverride : null),
             destination, isForum, topics, games.Take(size).Select(g => Preview(g, community.TimeZoneId)).ToArray(),
-            games.Length > size, history, rows.Length > size);
+            games.Length > size, history, rows.Length > size, topicBound);
     }
 
     internal async Task<RecruitmentDigestMessage?> MessageAsync(RecruitmentDigest row, OyinQCommunity community, string username, CancellationToken ct)

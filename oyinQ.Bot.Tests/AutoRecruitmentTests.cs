@@ -135,6 +135,30 @@ public sealed class AutoRecruitmentTests
     }
 
     [Fact]
+    public async Task BoundRecruitmentShowsTheAssignedTopicAndRejectsLegacyOverrides()
+    {
+        await using var f = new PlanningFixture();
+        var g = f.Gathering("club", f.Clock.Now.AddHours(20));
+        var chatId = g.Community.TelegramChatId;
+        g.Community.ManagedMessageThreadId = 42;
+        f.Db.KnownTelegramChats.Add(new() { TelegramChatId = chatId, IsForum = true });
+        f.Db.TelegramForumTopics.AddRange(
+            new TelegramForumTopic { TelegramChatId = chatId, MessageThreadId = 42, Name = "Клуб" },
+            new TelegramForumTopic { TelegramChatId = chatId, MessageThreadId = 71, Name = "Кэмп" });
+        await f.Db.SaveChangesAsync();
+        var service = new RecruitmentAnnouncementService(f.Db, f.Clock);
+
+        var settings = await service.OverviewAsync("club", 1, 1, default);
+        Assert.True(settings.TopicBound);
+        Assert.Equal("Клуб", settings.Destination);
+        Assert.Empty(settings.Topics);
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SetAsync("club", new(true, 12, 0), default));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.SetAsync("club", new(true, 12, 71), default));
+        await service.SetAsync("club", new(false, 24, null), default);
+        Assert.False(g.Community.AutoRecruitmentEnabled);
+    }
+
+    [Fact]
     public async Task EarlyManualSendDoesNotConsumeAutomaticIdentityAndOnlyConfirmedFailuresCanBeRetried()
     {
         await using var f = new PlanningFixture();

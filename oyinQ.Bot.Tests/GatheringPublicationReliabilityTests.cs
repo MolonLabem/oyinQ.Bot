@@ -8,6 +8,7 @@ using oyinQ.Bot.Data.Entities;
 using oyinQ.Bot.Features.Admin;
 using oyinQ.Bot.Features.Communities;
 using oyinQ.Bot.Features.Gatherings;
+using oyinQ.Bot.Features.Notifications;
 using oyinQ.Bot.Integrations.Telegram;
 using Telegram.Bot;
 using Telegram.Bot.Exceptions;
@@ -90,6 +91,37 @@ public sealed class GatheringPublicationReliabilityTests
         Assert.True(await service.PublishAsync(g.PublicId, default)); Assert.Equal(2, sender.Calls);
     }
 
+    [Fact]
+    public async Task TopicClosingAfterPreparationLeavesGatheringPublicationRetryable()
+    {
+        await using var f = new PlanningFixture();
+        var g = f.Gathering("club", f.Clock.Now.AddHours(1));
+        var community = g.Community;
+        community.TelegramChatId = -1001;
+        community.ManagedMessageThreadId = 42;
+        f.Db.KnownTelegramChats.Add(new() { TelegramChatId = community.TelegramChatId, IsForum = true, IsBotPresent = true });
+        var topic = new TelegramForumTopic { TelegramChatId = community.TelegramChatId, MessageThreadId = 42 };
+        f.Db.TelegramForumTopics.Add(topic);
+        await f.Db.SaveChangesAsync();
+        var handler = new BotHandler();
+        using var http = new HttpClient(handler);
+        var bot = new TelegramBotClient("123456:abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNO", http);
+        var group = new TelegramGroupMessageSender(f.Db, bot, Options.Create(new AdministrationOptions()),
+            new NotificationService(f.Db, f.Clock), f.Clock, NullLogger<TelegramGroupMessageSender>.Instance);
+        var sender = new BeforeTelegramGroupDispatch(group, async ct =>
+        {
+            Assert.Equal(GatheringPublicationStatus.Delivering, g.PublicationStatus);
+            topic.IsClosed = true;
+            await f.Db.SaveChangesAsync(ct);
+        });
+
+        Assert.False(await Service(f, sender, bot).PublishAsync(g.PublicId, default));
+
+        Assert.Equal(GatheringPublicationStatus.Failed, g.PublicationStatus);
+        Assert.Null(g.TelegramMessageId);
+        Assert.Equal(0, handler.SendCalls);
+    }
+
     [Theory]
     [InlineData(GatheringPublicationStatus.Preparing, false, GatheringPublicationStatus.Failed)]
     [InlineData(GatheringPublicationStatus.Delivering, false, GatheringPublicationStatus.DeliveryUnknown)]
@@ -126,9 +158,9 @@ public sealed class GatheringPublicationReliabilityTests
         Assert.Equal(GatheringPublicationStatus.Failed, g.PublicationStatus); Assert.Equal(0, sender.Calls);
     }
 
-    private static GatheringPublicationService Service(PlanningFixture f, Sender sender)
+    private static GatheringPublicationService Service(PlanningFixture f, ITelegramGroupMessageSender sender, TelegramBotClient? existingBot = null)
     {
-        var bot = new TelegramBotClient("123456:abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNO", new HttpClient(new BotHandler()));
+        var bot = existingBot ?? new TelegramBotClient("123456:abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNO", new HttpClient(new BotHandler()));
         return new(f.Db, new CommunityStore(f.Db), new(sender, bot, new GatheringPresentationService(), NullLogger<GatheringTelegramPublisher>.Instance),
             f.Clock, NullLogger<GatheringPublicationService>.Instance);
     }
@@ -149,7 +181,15 @@ public sealed class GatheringPublicationReliabilityTests
     }
     private sealed class BotHandler : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-        { Content = new StringContent("{\"ok\":true,\"result\":{\"id\":123456,\"is_bot\":true,\"first_name\":\"OyinQ\",\"username\":\"test_bot\"}}", Encoding.UTF8, "application/json") });
+        public int SendCalls { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/sendMessage", StringComparison.OrdinalIgnoreCase)) SendCalls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"ok\":true,\"result\":{\"id\":123456,\"is_bot\":true,\"first_name\":\"OyinQ\",\"username\":\"test_bot\"}}", Encoding.UTF8, "application/json")
+            });
+        }
     }
 }

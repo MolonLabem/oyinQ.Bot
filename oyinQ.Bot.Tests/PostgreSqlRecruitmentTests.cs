@@ -2,11 +2,15 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using oyinQ.Bot.Common.Options;
 using oyinQ.Bot.Data;
 using oyinQ.Bot.Data.Entities;
 using oyinQ.Bot.Features.Catalog;
 using oyinQ.Bot.Features.Collections;
 using oyinQ.Bot.Features.Gatherings;
+using oyinQ.Bot.Features.Notifications;
+using oyinQ.Bot.Integrations.Telegram;
 
 namespace oyinQ.Bot.Tests;
 
@@ -45,6 +49,50 @@ public sealed partial class PostgreSqlStabilizationTests
             Assert.Equal(eligible ? RecruitmentDigestState.Delivered : RecruitmentDigestState.Expired,
                 (await dispatch.RecruitmentDigests.SingleAsync()).State);
         }
+    }
+
+    [PostgreSqlFact]
+    public async Task TopicClosingAfterPreparationFailsRecruitmentAndReleasesCooldown()
+    {
+        await using var database = await Database.CreateAsync();
+        var actor = await SeedAsync(database);
+        await using (var setup = database.Open())
+        {
+            var community = await setup.OyinQCommunities.SingleAsync(x => x.Key == "club");
+            community.ManagedMessageThreadId = 42;
+            setup.KnownTelegramChats.Add(new()
+                { TelegramChatId = community.TelegramChatId, IsForum = true, IsBotPresent = true });
+            setup.TelegramForumTopics.Add(new() { TelegramChatId = community.TelegramChatId, MessageThreadId = 42 });
+            setup.GameGatherings.Add(new() { CommunityKey = "club", OrganizerParticipantId = actor.Id,
+                PublicId = Guid.NewGuid(), StartsAtUtc = Now.AddHours(1), Status = GatheringStatus.Recruiting,
+                MinimumPlayers = 1, DesiredPlayers = 3, MaximumPlayers = 4,
+                GameSnapshotJson = GatheringGameSnapshotSerializer.Serialize(Snapshot()) });
+            setup.RecruitmentDigests.Add(new() { CommunityKey = "club", RequestedAt = Now });
+            await setup.SaveChangesAsync();
+        }
+
+        using var http = new HttpClient(new ReleaseBot());
+        var bot = new Telegram.Bot.TelegramBotClient("123456:abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNO", http);
+        await using var dispatch = database.Open();
+        var group = new TelegramGroupMessageSender(dispatch, bot, Options.Create(new AdministrationOptions()),
+            new NotificationService(dispatch, Time), Time, NullLogger<TelegramGroupMessageSender>.Instance);
+        var sender = new BeforeTelegramGroupDispatch(group, async ct =>
+        {
+            await using var other = database.Open();
+            Assert.Equal(RecruitmentDigestState.Delivering, (await other.RecruitmentDigests.SingleAsync(ct)).State);
+            var topic = await other.TelegramForumTopics.SingleAsync(ct);
+            topic.IsClosed = true;
+            await other.SaveChangesAsync(ct);
+        });
+
+        Assert.True(await new RecruitmentDigestDispatcher(dispatch, Time, new(dispatch, Time), sender, bot,
+            NullLogger<RecruitmentDigestDispatcher>.Instance).ProcessOneAsync(default));
+
+        await using var verify = database.Open();
+        var digest = await verify.RecruitmentDigests.SingleAsync();
+        Assert.Equal(RecruitmentDigestState.Failed, digest.State);
+        Assert.Contains("закрыта", digest.Error);
+        Assert.Null((await verify.OyinQCommunities.SingleAsync(x => x.Key == "club")).LastRecruitmentDigestAt);
     }
 
     [PostgreSqlFact]

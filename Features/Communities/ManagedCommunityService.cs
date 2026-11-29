@@ -17,11 +17,13 @@ public interface IManagedChatValidator
 }
 
 public sealed record CreateClubCommand(string Name, long TelegramChatId, string TimeZoneId,
-    long CreatedByTelegramUserId, bool RequireCreatorTelegramAdmin = true);
+    long CreatedByTelegramUserId, bool RequireCreatorTelegramAdmin = true, int? ManagedMessageThreadId = null,
+    string? ExpectedCompanionCommunityKey = null);
 
 public sealed record CreateCampCommand(string Name, long TelegramChatId, string TimeZoneId,
     long CreatedByTelegramUserId, long? SourceClubId, DateTimeOffset StartsAtUtc, DateTimeOffset EndsAtUtc,
-    bool RequireCreatorTelegramAdmin = true, CampConfiguration? Configuration = null);
+    bool RequireCreatorTelegramAdmin = true, CampConfiguration? Configuration = null, int? ManagedMessageThreadId = null,
+    string? ExpectedCompanionCommunityKey = null);
 
 public sealed record UpdateCampCommand(string Name, string TimeZoneId, DateTimeOffset StartsAtUtc, DateTimeOffset EndsAtUtc,
     CampConfiguration? Configuration = null);
@@ -38,10 +40,18 @@ public sealed class ManagedCommunityService(AppDbContext dbContext, IManagedChat
         var key = CreateKey("club");
         var definition = CommunityOptions.CreateValidated(key, command.Name, command.TelegramChatId,
             nameof(BotMode.Club), command.TimeZoneId);
-        var validation = await ValidateAvailableChatAsync(command.TelegramChatId,
+        var validation = await ValidateChatAsync(command.TelegramChatId,
             command.CreatedByTelegramUserId, command.RequireCreatorTelegramAdmin, cancellationToken);
+        await using var transaction = dbContext.Database.IsNpgsql()
+            ? await dbContext.Database.BeginTransactionAsync(cancellationToken) : null;
+        await CommunityTopicBinding.LockChatAsync(dbContext, command.TelegramChatId, cancellationToken);
+        if (command.ExpectedCompanionCommunityKey is { } companionKey)
+            await CommunityMutationLock.AcquireAsync(dbContext, companionKey, cancellationToken);
+        await CommunityTopicBinding.ValidateAsync(dbContext, command.TelegramChatId, BotMode.Club,
+            command.ManagedMessageThreadId, null, cancellationToken, command.ExpectedCompanionCommunityKey);
         var now = timeProvider.GetUtcNow();
         var community = CreateCommunity(definition, validation.Title, true, now);
+        community.ManagedMessageThreadId = command.ManagedMessageThreadId;
         var club = new Club
         {
             BotChat = community, BotChatKey = key, Name = community.Name,
@@ -50,6 +60,7 @@ public sealed class ManagedCommunityService(AppDbContext dbContext, IManagedChat
         };
         dbContext.Clubs.Add(club);
         await SaveBindingAsync(community, command.CreatedByTelegramUserId, command.RequireCreatorTelegramAdmin, cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return club;
     }
 
@@ -58,25 +69,33 @@ public sealed class ManagedCommunityService(AppDbContext dbContext, IManagedChat
     {
         if (oldChatId == newChatId) return new(false, null);
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        var community = await dbContext.OyinQCommunities
+        await CommunityTopicBinding.LockChatAsync(dbContext, Math.Min(oldChatId, newChatId), cancellationToken);
+        await CommunityTopicBinding.LockChatAsync(dbContext, Math.Max(oldChatId, newChatId), cancellationToken);
+        var communities = await dbContext.OyinQCommunities
             .FromSqlInterpolated($"SELECT * FROM \"OyinQCommunities\" WHERE \"TelegramChatId\" = {oldChatId} AND \"DeletedAt\" IS NULL FOR UPDATE")
-            .SingleOrDefaultAsync(cancellationToken);
+            .ToArrayAsync(cancellationToken);
         var newBindingKey = await dbContext.OyinQCommunities.AsNoTracking()
-            .Where(x => x.TelegramChatId == newChatId && x.DeletedAt == null).Select(x => x.Key)
-            .SingleOrDefaultAsync(cancellationToken);
-        var action = ClassifyChatMigration(community?.Key, newBindingKey);
-        if (community is null)
+            .Where(x => x.TelegramChatId == newChatId && x.DeletedAt == null).OrderBy(x => x.Key)
+            .Select(x => x.Key).FirstOrDefaultAsync(cancellationToken);
+        var sourceKey = communities.Select(x => x.Key).Order().FirstOrDefault();
+        var action = ClassifyChatMigration(sourceKey, newBindingKey);
+        if (sourceKey is null)
         {
             await transaction.CommitAsync(cancellationToken);
             return new(false, action == ManagedChatMigrationAction.Replay ? newBindingKey : null);
         }
         if (action == ManagedChatMigrationAction.Collision)
             throw new InvalidOperationException("Новая Telegram-группа уже назначена другому сообществу.");
-        community.TelegramChatId = newChatId;
-        community.UpdatedAt = timeProvider.GetUtcNow();
+        if (communities.Any(x => x.ManagedMessageThreadId.HasValue))
+            throw new InvalidOperationException("Темы исходной Telegram-группы нельзя перенести в другой чат автоматически.");
+        foreach (var community in communities)
+        {
+            community.TelegramChatId = newChatId;
+            community.UpdatedAt = timeProvider.GetUtcNow();
+        }
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return new(true, community.Key);
+        return new(true, sourceKey);
     }
 
     public static ManagedChatMigrationAction ClassifyChatMigration(string? oldBindingKey,
@@ -96,8 +115,15 @@ public sealed class ManagedCommunityService(AppDbContext dbContext, IManagedChat
         var key = CreateKey("camp");
         var definition = CommunityOptions.CreateValidated(key, command.Name, command.TelegramChatId,
             nameof(BotMode.Camp), command.TimeZoneId);
-        var validation = await ValidateAvailableChatAsync(command.TelegramChatId,
+        var validation = await ValidateChatAsync(command.TelegramChatId,
             command.CreatedByTelegramUserId, command.RequireCreatorTelegramAdmin, cancellationToken);
+        await using var transaction = dbContext.Database.IsNpgsql()
+            ? await dbContext.Database.BeginTransactionAsync(cancellationToken) : null;
+        await CommunityTopicBinding.LockChatAsync(dbContext, command.TelegramChatId, cancellationToken);
+        if (command.ExpectedCompanionCommunityKey is { } companionKey)
+            await CommunityMutationLock.AcquireAsync(dbContext, companionKey, cancellationToken);
+        await CommunityTopicBinding.ValidateAsync(dbContext, command.TelegramChatId, BotMode.Camp,
+            command.ManagedMessageThreadId, null, cancellationToken, command.ExpectedCompanionCommunityKey);
         Club? sourceClub = null;
         if (command.SourceClubId is { } sourceClubId)
         {
@@ -108,6 +134,7 @@ public sealed class ManagedCommunityService(AppDbContext dbContext, IManagedChat
         }
         var now = timeProvider.GetUtcNow();
         var community = CreateCommunity(definition, validation.Title, false, now);
+        community.ManagedMessageThreadId = command.ManagedMessageThreadId;
         var camp = new Camp
         {
             BotChat = community, BotChatKey = key, Name = community.Name,
@@ -119,6 +146,7 @@ public sealed class ManagedCommunityService(AppDbContext dbContext, IManagedChat
         };
         dbContext.Camps.Add(camp);
         await SaveBindingAsync(community, command.CreatedByTelegramUserId, command.RequireCreatorTelegramAdmin, cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return camp;
     }
 
@@ -231,15 +259,13 @@ public sealed class ManagedCommunityService(AppDbContext dbContext, IManagedChat
         await transaction.CommitAsync(cancellationToken);
     }
 
-    private async Task<ManagedChatValidation> ValidateAvailableChatAsync(long chatId, long administratorId,
+    private async Task<ManagedChatValidation> ValidateChatAsync(long chatId, long administratorId,
         bool requireAdministrator, CancellationToken cancellationToken)
     {
         if (administratorId <= 0) throw new InvalidOperationException("Telegram ID создателя обязателен.");
         var validation = await chatValidator.ValidateAsync(chatId, administratorId, requireAdministrator,
             cancellationToken);
         if (!validation.IsUsable) throw new InvalidOperationException(validation.Error ?? "Группа недоступна.");
-        if (await dbContext.OyinQCommunities.AnyAsync(x => x.TelegramChatId == chatId && x.DeletedAt == null, cancellationToken))
-            throw new InvalidOperationException("Эта Telegram-группа уже назначена клубу или кэмпу.");
         return validation;
     }
 
@@ -262,7 +288,8 @@ public sealed class ManagedCommunityService(AppDbContext dbContext, IManagedChat
             });
         try { await dbContext.SaveChangesAsync(cancellationToken); }
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException
-            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_OyinQCommunities_TelegramChatId" })
+            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "IX_OyinQCommunities_TelegramChatId_Mode"
+                or "IX_OyinQCommunities_TelegramChatId_ManagedMessageThreadId" })
         {
             throw new InvalidOperationException("Эта Telegram-группа уже назначена клубу или кэмпу.", exception);
         }

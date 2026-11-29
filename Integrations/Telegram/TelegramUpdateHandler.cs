@@ -127,7 +127,8 @@ public sealed class TelegramUpdateHandler(
             }
             else if (TelegramUpdateRouting.IsGroupEntryRequest(message.Text, command))
             {
-                await SendGroupEntryPointAsync(message.Chat.Id, user.Id, cancellationToken);
+                await SendGroupEntryPointAsync(message.Chat.Id, user.Id, cancellationToken,
+                    incomingThreadId: message.Chat.IsForum ? message.MessageThreadId : null);
             }
             return;
         }
@@ -249,7 +250,7 @@ public sealed class TelegramUpdateHandler(
                     TelegramChatId = newChatId, Title = oldKnown?.Title, Username = oldKnown?.Username,
                     TelegramPhotoFileId = oldKnown?.TelegramPhotoFileId,
                     TelegramPhotoUpdatedAt = oldKnown?.TelegramPhotoUpdatedAt,
-                    IsBotPresent = true, FirstSeenAt = now, UpdatedAt = now
+                    IsBotPresent = true, IsForum = oldKnown?.IsForum == true, FirstSeenAt = now, UpdatedAt = now
                 });
             await dbContext.SaveChangesAsync(cancellationToken);
             if (result.Updated)
@@ -293,15 +294,16 @@ public sealed class TelegramUpdateHandler(
         known.UpdatedAt = now;
         if (!known.IsForum)
         {
-            var community = await dbContext.OyinQCommunities.SingleOrDefaultAsync(
-                x => x.TelegramChatId == chat.Id && x.DeletedAt == null
-                    && (x.PostingMessageThreadId != null || x.RecruitmentTopicOverride != null), cancellationToken);
-            if (community is not null)
+            var bindings = await dbContext.OyinQCommunities.Where(x => x.TelegramChatId == chat.Id && x.DeletedAt == null
+                && (x.PostingMessageThreadId != null || x.RecruitmentTopicOverride != null
+                    || x.ManagedMessageThreadId != null && x.PostingTopicInvalidatedAt == null)).ToArrayAsync(cancellationToken);
+            foreach (var binding in bindings)
             {
-                community.PostingMessageThreadId = null;
-                community.RecruitmentTopicOverride = null;
-                community.PostingTopicInvalidatedAt = null;
-                community.UpdatedAt = now;
+                binding.PostingMessageThreadId = null;
+                binding.RecruitmentTopicOverride = null;
+                binding.PostingTopicInvalidatedAt = binding.ManagedMessageThreadId is null
+                    ? null : binding.PostingTopicInvalidatedAt ?? now;
+                binding.UpdatedAt = now;
             }
         }
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -347,13 +349,26 @@ public sealed class TelegramUpdateHandler(
         && member is not ChatMemberRestricted { IsMember: false };
 
     private async Task SendGroupEntryPointAsync(long groupChatId, long telegramUserId,
-        CancellationToken cancellationToken, DateTimeOffset? addedAt = null)
+        CancellationToken cancellationToken, DateTimeOffset? addedAt = null, int? incomingThreadId = null)
     {
-        var community = await dbContext.OyinQCommunities.AsNoTracking()
-            .SingleOrDefaultAsync(value => value.TelegramChatId == groupChatId
-                && value.DeletedAt == null, cancellationToken);
-        if (addedAt.HasValue && community is not null) return;
-        var offerSetup = community is null && (addedAt.HasValue
+        var bindings = await dbContext.OyinQCommunities.AsNoTracking()
+            .Where(value => value.TelegramChatId == groupChatId && value.DeletedAt == null)
+            .Select(value => new { value.Key, value.Name, value.ManagedMessageThreadId, value.IsActive })
+            .ToArrayAsync(cancellationToken);
+        if (addedAt.HasValue && bindings.Length != 0) return;
+        var community = bindings.Any(value => value.ManagedMessageThreadId is not null)
+            ? incomingThreadId is { } threadId
+                ? bindings.SingleOrDefault(value => value.ManagedMessageThreadId == threadId)
+                : null
+            : bindings.SingleOrDefault();
+        if (community is null && bindings.Length != 0) return;
+        if (community is { ManagedMessageThreadId: not null, IsActive: false })
+        {
+            await botClient.SendMessage(groupChatId, "Сообщество в этой теме сейчас закрыто.",
+                messageThreadId: incomingThreadId, cancellationToken: cancellationToken);
+            return;
+        }
+        var offerSetup = bindings.Length == 0 && (addedAt.HasValue
             || await adminAuthorization.CanInitializeChatAsync(telegramUserId, groupChatId, cancellationToken));
         string? runtimeUsername = null;
         try

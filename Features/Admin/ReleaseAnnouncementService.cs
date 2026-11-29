@@ -170,9 +170,14 @@ public sealed partial class ReleaseAnnouncementService(AppDbContext db, IAdminAu
         catch (Exception e)
         {
             logger?.LogWarning(e, "Release {ReleaseId} failed for {CommunityKey}; send started: {SendStarted}", row.ReleaseId, row.CommunityKey, sendStarted);
-            row.State = sendStarted ? ReleaseDeliveryState.DeliveryUnknown : ReleaseDeliveryState.Failed;
-            row.Error = sendStarted ? "Результат отправки неизвестен. Проверьте чат вручную."
-                : "Не удалось подготовить публикацию. Можно повторить отправку.";
+            var unknown = sendStarted && !TelegramGroupMessageSender.IsDefinitiveSendFailure(e);
+            row.State = unknown ? ReleaseDeliveryState.DeliveryUnknown : ReleaseDeliveryState.Failed;
+            row.Error = e switch
+            {
+                TelegramGroupDestinationException destination => destination.Message,
+                _ => unknown ? "Результат отправки неизвестен. Проверьте чат вручную."
+                    : "Не удалось подготовить публикацию. Можно повторить отправку."
+            };
         }
         if (!sendStarted && db.Database.IsRelational())
         {

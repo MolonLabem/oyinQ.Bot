@@ -247,10 +247,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         });
         modelBuilder.Entity<OyinQCommunity>(entity =>
         {
-            entity.ToTable("OyinQCommunities");
+            entity.ToTable("OyinQCommunities", table => table.HasCheckConstraint(
+                "CK_OyinQCommunities_ManagedMessageThreadId", "\"ManagedMessageThreadId\" IS NULL OR \"ManagedMessageThreadId\" > 1"));
             entity.HasKey(x => x.Key);
-            entity.HasIndex(x => x.TelegramChatId).IsUnique()
+            entity.HasIndex(x => new { x.TelegramChatId, x.Mode }).IsUnique()
                 .HasFilter("\"DeletedAt\" IS NULL");
+            entity.HasIndex(x => new { x.TelegramChatId, x.ManagedMessageThreadId }).IsUnique()
+                .HasFilter("\"DeletedAt\" IS NULL AND \"ManagedMessageThreadId\" IS NOT NULL");
             entity.HasAlternateKey(x => new { x.Key, x.Mode });
             entity.Property(x => x.Key).HasMaxLength(32);
             entity.Property(x => x.Name).HasMaxLength(160);

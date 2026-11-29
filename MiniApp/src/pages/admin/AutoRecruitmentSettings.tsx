@@ -12,7 +12,7 @@ const states = {
   Failed: "Ошибка отправки", DeliveryUnknown: "Доставка не подтверждена. Проверьте чат.", Expired: "Отправка больше не нужна",
 };
 type Overview = {
-  settings: Settings; destination: string; isForum: boolean; topics: { id: number; name: string }[];
+  settings: Settings; destination: string; isForum: boolean; topicBound?: boolean; topics: { id: number; name: string }[];
   games: Game[]; moreGames: boolean; moreHistory: boolean;
   history: { gatheringId: string; name: string; date: string; state: keyof typeof states; manual: boolean; error?: string; canRetry: boolean }[];
 };
@@ -30,7 +30,8 @@ export function AutoRecruitmentSettings({ communityKey }: { communityKey: string
   const data = state.data;
   if (state.error) return <ErrorState message={state.error} retry={state.reload} />;
   if (!data) return <Loading label="Загружаем настройки поиска игроков…" />;
-  const settings = draft ?? data.settings;
+  const proposed = draft ?? data.settings;
+  const settings = data.topicBound ? { ...proposed, topicOverride: null } : proposed;
   const game = data.games.find(g => g.id === selected) ?? data.games[0];
   const previewTitle = game?.text.split("\n", 1)[0] ?? "";
   const pending = busy || state.loading;
@@ -67,11 +68,11 @@ export function AutoRecruitmentSettings({ communityKey }: { communityKey: string
     <form className="form-grid" onSubmit={e => { e.preventDefault(); void save(); }}>
       {settings.enabled && <Field label="За сколько часов до игры"><input type="number" required min={1} max={168} step={1} inputMode="numeric"
         value={settings.leadHours || ""} disabled={pending} onChange={e => setDraft({ ...settings, leadHours: Number(e.target.value) })} /></Field>}
-      {data.isForum ? <Field label="Куда публиковать"><select value={settings.topicOverride ?? ""} disabled={pending}
+      {data.isForum && !data.topicBound ? <Field label="Куда публиковать"><select value={settings.topicOverride ?? ""} disabled={pending}
         onChange={e => setDraft({ ...settings, topicOverride: e.target.value === "" ? null : Number(e.target.value) })}>
         <option value="">Как для сборов · {data.destination}</option><option value="0">Общая тема</option>
         {data.topics.map(topic => <option key={topic.id} value={topic.id}>{topic.name}</option>)}
-      </select></Field> : <p className="muted">Чат для объявлений · {data.destination}</p>}
+      </select></Field> : <p className="muted">{data.topicBound ? "Тема для объявлений" : "Чат для объявлений"} · {data.destination}</p>}
       {changed && <button className="primary" disabled={pending} type="submit">Сохранить настройки</button>}
     </form>
     <details><summary>Предпросмотр и ручная отправка</summary><div className="form-grid">

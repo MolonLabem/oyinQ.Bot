@@ -1,5 +1,5 @@
 using oyinQ.Bot.Data.Entities;
-using Telegram.Bot.Exceptions;
+using oyinQ.Bot.Integrations.Telegram;
 using Telegram.Bot.Types;
 
 namespace oyinQ.Bot.Features.Gatherings;
@@ -33,7 +33,7 @@ internal static class GroupPublicationAttempt
     }
 
     public static bool UnknownSend(Exception error) =>
-        error is not ApiRequestException { ErrorCode: >= 400 and < 500 };
+        !TelegramGroupMessageSender.IsDefinitiveSendFailure(error);
 
     public static bool Finish(IGroupPublication row, Guid attempt, long revision, Message? receipt, bool failed, bool unknown)
     {
