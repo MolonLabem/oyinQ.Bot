@@ -27,7 +27,7 @@ internal static class CommunityTopicBinding
         if (other.Any(x => x.ManagedMessageThreadId == thread))
             throw new InvalidOperationException("Эта тема уже закреплена за другим сообществом.");
         if (thread <= 1 || !await db.KnownTelegramChats.AsNoTracking().AnyAsync(x =>
-                x.TelegramChatId == chatId && x.IsForum && x.IsBotPresent, ct)
+                x.TelegramChatId == chatId && x.IsForum && x.IsBotPresent && x.BotRemovedAt == null, ct)
             || !await db.TelegramForumTopics.AsNoTracking().AnyAsync(x =>
                 x.TelegramChatId == chatId && x.MessageThreadId == thread
                 && !x.IsDeleted && (!x.IsClosed || mode == BotMode.Camp), ct))

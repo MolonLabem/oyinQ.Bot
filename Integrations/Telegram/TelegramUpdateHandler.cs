@@ -30,7 +30,7 @@ public sealed class TelegramUpdateHandler(
 {
     public async Task HandleAsync(Update update, CancellationToken cancellationToken)
     {
-        await TrackKnownChatAsync(update, cancellationToken);
+        if (!await TrackKnownChatAsync(update, cancellationToken)) return;
         if (update.MyChatMember is { } membership)
         {
             if (membership.Chat.Type is ChatType.Group or ChatType.Supergroup
@@ -264,10 +264,16 @@ public sealed class TelegramUpdateHandler(
         }
     }
 
-    private async Task TrackKnownChatAsync(Update update, CancellationToken cancellationToken)
+    private async Task<bool> TrackKnownChatAsync(Update update, CancellationToken cancellationToken)
     {
-        var chat = update.MyChatMember?.Chat ?? update.ChatMember?.Chat ?? update.Message?.Chat;
-        if (chat is null || chat.Type is not ChatType.Group and not ChatType.Supergroup) return;
+        var membership = update.MyChatMember;
+        var chat = membership?.Chat ?? update.ChatMember?.Chat ?? update.Message?.Chat;
+        if (chat is null || chat.Type is not ChatType.Group and not ChatType.Supergroup) return true;
+
+        await using var transaction = membership is not null && dbContext.Database.IsNpgsql()
+            ? await dbContext.Database.BeginTransactionAsync(cancellationToken) : null;
+        if (transaction is not null)
+            await CommunityTopicBinding.LockChatAsync(dbContext, chat.Id, cancellationToken);
         var now = DateTimeOffset.UtcNow;
         var known = await dbContext.KnownTelegramChats.SingleOrDefaultAsync(
             x => x.TelegramChatId == chat.Id, cancellationToken);
@@ -285,14 +291,35 @@ public sealed class TelegramUpdateHandler(
             known = new KnownTelegramChat { TelegramChatId = chat.Id, FirstSeenAt = now };
             dbContext.KnownTelegramChats.Add(known);
         }
+        if (membership is not null)
+        {
+            var occurredAt = new DateTimeOffset(DateTime.SpecifyKind(membership.Date, DateTimeKind.Utc));
+            // Use Telegram time first because update IDs can restart after a week of inactivity.
+            if (occurredAt < known.BotMembershipChangedAt ||
+                occurredAt == known.BotMembershipChangedAt && update.Id < known.BotMembershipUpdateId)
+                return false;
+            if (occurredAt == known.BotMembershipChangedAt && update.Id == known.BotMembershipUpdateId)
+                return true; // Let an interrupted setup resume through its existing invitation reservation.
+            known.BotMembershipChangedAt = occurredAt;
+            known.BotMembershipUpdateId = update.Id;
+            known.IsBotPresent = IsPresent(membership.NewChatMember);
+            known.BotRemovedAt = known.IsBotPresent ? null : occurredAt;
+        }
+        else if (known.BotRemovedAt is not null)
+        {
+            return update.Message is { MigrateFromChatId: not null } or { MigrateToChatId: not null };
+        }
+        else
+        {
+            known.IsBotPresent = true;
+        }
         known.Title = chat.Title;
         known.Username = chat.Username;
         known.IsForum = chat.IsForum;
         if (update.Message?.NewChatPhoto is { Length: > 0 } || update.Message?.DeleteChatPhoto == true)
             known.TelegramPhotoUpdatedAt = null;
-        known.IsBotPresent = update.MyChatMember is not { } membership || IsPresent(membership.NewChatMember);
         known.UpdatedAt = now;
-        if (!known.IsForum)
+        if (known.IsBotPresent && !known.IsForum)
         {
             var bindings = await dbContext.OyinQCommunities.Where(x => x.TelegramChatId == chat.Id && x.DeletedAt == null
                 && (x.PostingMessageThreadId != null || x.RecruitmentTopicOverride != null
@@ -307,6 +334,8 @@ public sealed class TelegramUpdateHandler(
             }
         }
         await dbContext.SaveChangesAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+        return true;
     }
 
     private async Task SelectPostingTopicAsync(Message message, long telegramUserId,
@@ -395,7 +424,7 @@ public sealed class TelegramUpdateHandler(
         {
             // Telegram can replay a membership update. Reserve its send before contacting Telegram.
             if (addedAt is { } joined && await dbContext.KnownTelegramChats.Where(x => x.TelegramChatId == groupChatId
-                    && x.IsBotPresent && (x.LastSetupInvitationAt == null || x.LastSetupInvitationAt < joined)
+                    && x.IsBotPresent && x.BotRemovedAt == null && (x.LastSetupInvitationAt == null || x.LastSetupInvitationAt < joined)
                     && !dbContext.OyinQCommunities.Any(c => c.TelegramChatId == groupChatId && c.DeletedAt == null))
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.LastSetupInvitationAt, joined), cancellationToken) == 0) return;
             await botClient.SendMessage(groupChatId, entry.Text, replyMarkup: keyboard,

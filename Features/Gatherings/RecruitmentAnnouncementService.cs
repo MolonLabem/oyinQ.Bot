@@ -24,7 +24,8 @@ public sealed class RecruitmentAnnouncementService(AppDbContext db, TimeProvider
             .Where(GatheringRecruitment.CandidatePredicate(now, includeAllUpcoming: true)))
             .Where(g => g.Community.IsActive && g.Community.DeletedAt == null &&
                 (g.Community.Mode == BotMode.Club || (g.Community.Camp!.Status == CampStatus.Active
-                    && (g.Community.Camp.EndsAtUtc == null || now < g.Community.Camp.EndsAtUtc))));
+                    && (g.Community.Camp.EndsAtUtc == null || now < g.Community.Camp.EndsAtUtc)))
+                && !db.RemovedTelegramChats.Any(chat => chat.TelegramChatId == g.Community.TelegramChatId));
         if (automatic)
             query = query.Where(g => g.Community.AutoRecruitmentEnabled
                 && g.StartsAtUtc <= now.AddHours(g.Community.AutoRecruitmentLeadHours)

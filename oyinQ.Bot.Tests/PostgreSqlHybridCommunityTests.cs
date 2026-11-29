@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using oyinQ.Bot.Common.Options;
 using oyinQ.Bot.Data.Entities;
@@ -16,6 +17,48 @@ namespace oyinQ.Bot.Tests;
 
 public sealed partial class PostgreSqlStabilizationTests
 {
+    [PostgreSqlFact]
+    public async Task ConcurrentBotMembershipWebhooksKeepTheLatestStatusAcrossScopes()
+    {
+        await using var database = await Database.CreateAsync();
+        await using var db = database.Open();
+        const long chatId = -1002026;
+        db.KnownTelegramChats.Add(new() { TelegramChatId = chatId, IsForum = true });
+        await db.SaveChangesAsync();
+        var club = await new ManagedCommunityService(db, new HybridChatValidator(), Time)
+            .CreateClubAsync(new("Клуб", chatId, "UTC", 42), default);
+        var bot = new User { Id = 123456, FirstName = "Bot", IsBot = true };
+        var member = new ChatMemberMember { User = bot };
+        var banned = new ChatMemberBanned { User = bot };
+
+        async Task ObserveMembership(int id, ChatMember previous, ChatMember next)
+        {
+            await using var observer = database.Open();
+            var handler = new TelegramUpdateHandler(observer, null!, null!, null!, null!, null!, null!, null!,
+                null!, null!, null!, NullLogger<TelegramUpdateHandler>.Instance, null!, null!);
+            await handler.HandleAsync(new Update
+            {
+                Id = id,
+                MyChatMember = new ChatMemberUpdated
+                {
+                    Chat = new Chat { Id = chatId, Type = ChatType.Supergroup, IsForum = true },
+                    From = new User { Id = 42, FirstName = "Администратор" },
+                    Date = Now.UtcDateTime, OldChatMember = previous, NewChatMember = next
+                }
+            }, default);
+        }
+
+        await Task.WhenAll(ObserveMembership(101, member, banned), ObserveMembership(100, banned, member));
+        var store = new CommunityStore(db);
+        Assert.Empty(await store.ListActiveAsync(default));
+        var known = await db.KnownTelegramChats.AsNoTracking().SingleAsync();
+        Assert.Equal(Now, known.BotRemovedAt);
+        Assert.Equal(101, known.BotMembershipUpdateId);
+
+        await ObserveMembership(102, banned, member);
+        Assert.NotNull(await store.FindByKeyAsync(club.BotChatKey, default));
+    }
+
     [PostgreSqlFact]
     public async Task ForumAllowsOneBindingPerModeAndSerializesConcurrentCompanionSetup()
     {

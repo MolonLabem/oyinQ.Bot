@@ -18,7 +18,7 @@ public sealed class TelegramCommunityPhotoService(
     public async Task<string?> GetDataUrlAsync(long telegramChatId, CancellationToken cancellationToken)
     {
         var known = await dbContext.KnownTelegramChats.SingleOrDefaultAsync(
-            x => x.TelegramChatId == telegramChatId && x.IsBotPresent, cancellationToken);
+            x => x.TelegramChatId == telegramChatId && x.IsBotPresent && x.BotRemovedAt == null, cancellationToken);
         if (known is null) return null;
         var now = timeProvider.GetUtcNow();
         if (known.TelegramPhotoUpdatedAt is null || now - known.TelegramPhotoUpdatedAt >= MetadataLifetime)

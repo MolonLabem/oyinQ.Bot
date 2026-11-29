@@ -57,6 +57,9 @@ public sealed class GatheringPublicationService(
         var sending = false;
         try
         {
+            if (snapshot.TelegramChatId is long chatId &&
+                await dbContext.RemovedTelegramChats.AnyAsync(x => x.TelegramChatId == chatId, cancellationToken))
+                throw new TelegramGroupDestinationException("Бот удалён из Telegram-группы.");
             var community = await communityStore.FindByKeyAsync(snapshot.CommunityKey, cancellationToken);
             if (community is null && snapshot.TelegramMessageId is not null)
                 community = (await dbContext.OyinQCommunities.AsNoTracking().Include(x => x.Camp)

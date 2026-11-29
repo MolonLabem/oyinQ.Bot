@@ -61,7 +61,8 @@ public sealed partial class ReleaseAnnouncementService(AppDbContext db, IAdminAu
         var me = await bot.GetMe(ct);
         var states = await db.ReleaseAnnouncementDeliveries.AsNoTracking().Where(x => x.ReleaseId == id).ToDictionaryAsync(x => x.CommunityKey, ct);
         var priorKeys = states.Keys.ToArray();
-        var communities = await db.OyinQCommunities.AsNoTracking().Where(x => x.IsActive && x.DeletedAt == null || priorKeys.Contains(x.Key)).OrderBy(x => x.Name).ToArrayAsync(ct);
+        var communities = await db.TelegramConnectedCommunities.AsNoTracking()
+            .Where(x => x.IsActive && x.DeletedAt == null || priorKeys.Contains(x.Key)).OrderBy(x => x.Name).ToArrayAsync(ct);
         List<ReleaseTarget> targets = [];
         foreach (var c in communities)
         {
@@ -136,7 +137,9 @@ public sealed partial class ReleaseAnnouncementService(AppDbContext db, IAdminAu
         var sendStarted = false;
         try
         {
-            var community = await db.OyinQCommunities.AsNoTracking().SingleAsync(x => x.Key == row.CommunityKey, ct);
+            var community = await db.TelegramConnectedCommunities.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.Key == row.CommunityKey, ct)
+                ?? throw new TelegramGroupDestinationException("Сообщество недоступно для публикации.");
             var me = await bot.GetMe(ct);
             if (!await CanPostAsync(community, me.Id, ct))
             {

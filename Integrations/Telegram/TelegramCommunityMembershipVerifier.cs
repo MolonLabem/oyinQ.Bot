@@ -26,6 +26,7 @@ public sealed class TelegramCommunityMembershipVerifier(
         var now = timeProvider.GetUtcNow();
         var known = await dbContext.KnownTelegramChats.SingleOrDefaultAsync(
             value => value.TelegramChatId == telegramChatId, cancellationToken);
+        if (known?.BotRemovedAt is not null) return false;
         if (known is { IsBotPresent: false } && now - known.UpdatedAt < AbsenceProbeInterval)
         {
             return false;

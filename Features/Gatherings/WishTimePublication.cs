@@ -83,6 +83,9 @@ public sealed class WishTimePublication(AppDbContext db, ITelegramGroupMessageSe
         Message? receipt = null;
         try
         {
+            var chatId = snapshot.TelegramChatId ?? community.TelegramChatId;
+            if (await db.RemovedTelegramChats.AnyAsync(x => x.TelegramChatId == chatId, ct))
+                throw new TelegramGroupDestinationException("Бот удалён из Telegram-группы.");
             var username = (await bot.GetMe(ct)).Username;
             if (string.IsNullOrWhiteSpace(username)) throw new InvalidOperationException("У бота не указан username.");
             var linked = snapshot.GatheringId is { } gathering

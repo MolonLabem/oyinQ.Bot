@@ -527,7 +527,7 @@ internal static class AdminEndpoints
             if (existing.Length > 1 || existing.Length == 1 && managedMessageThreadId is null)
                 throw new InvalidOperationException("Эта Telegram-группа уже настроена в OyinQ.");
             var known = await dbContext.KnownTelegramChats.AsNoTracking()
-                .SingleOrDefaultAsync(x => x.TelegramChatId == chatId && x.IsBotPresent, cancellationToken)
+                .SingleOrDefaultAsync(x => x.TelegramChatId == chatId && x.IsBotPresent && x.BotRemovedAt == null, cancellationToken)
                 ?? throw new InvalidOperationException("Бот больше не состоит в выбранной Telegram-группе.");
             return (new SelectedTelegramChat(known.TelegramChatId, known.Title, known.Username), existing.SingleOrDefault());
         }

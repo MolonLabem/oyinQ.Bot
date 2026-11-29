@@ -143,6 +143,7 @@ public sealed class TelegramGroupMessageSender(
                 select new
                 {
                     binding.TelegramChatId, binding.ManagedMessageThreadId, binding.PostingMessageThreadId,
+                    BotRemoved = dbContext.RemovedTelegramChats.Any(chat => chat.TelegramChatId == binding.TelegramChatId),
                     IsForum = dbContext.KnownTelegramChats.Any(chat => chat.TelegramChatId == binding.TelegramChatId && chat.IsForum),
                     BoundTopicUnavailable = topic != null && (topic.IsClosed || topic.IsDeleted),
                     TopicLifecycleMessageId = topic != null ? (int?)topic.LastLifecycleMessageId : null
@@ -151,6 +152,8 @@ public sealed class TelegramGroupMessageSender(
             cancellationToken.ThrowIfCancellationRequested();
             if (community is null)
                 throw new TelegramGroupDestinationException("Сообщество для публикации недоступно.");
+            if (community.BotRemoved)
+                throw new TelegramGroupDestinationException("Бот удалён из Telegram-группы. Добавьте его обратно, чтобы публиковать объявления.");
             if (community.ManagedMessageThreadId is { } boundTopic)
             {
                 if (!community.IsForum)

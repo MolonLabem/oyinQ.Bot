@@ -31,6 +31,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<OyinQCommunity> OyinQCommunities => Set<OyinQCommunity>();
     public DbSet<ChatAdminPermission> ChatAdminPermissions => Set<ChatAdminPermission>();
     public DbSet<KnownTelegramChat> KnownTelegramChats => Set<KnownTelegramChat>();
+    internal IQueryable<KnownTelegramChat> RemovedTelegramChats =>
+        KnownTelegramChats.Where(chat => chat.BotRemovedAt != null);
+    internal IQueryable<OyinQCommunity> TelegramConnectedCommunities =>
+        OyinQCommunities.Where(community => !RemovedTelegramChats.Any(chat => chat.TelegramChatId == community.TelegramChatId));
     public DbSet<TelegramForumTopic> TelegramForumTopics => Set<TelegramForumTopic>();
     public DbSet<Club> Clubs => Set<Club>();
     public DbSet<Camp> Camps => Set<Camp>();

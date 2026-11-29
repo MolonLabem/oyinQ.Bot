@@ -2,10 +2,13 @@ using System.Net;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using oyinQ.Bot.Common.Options;
 using oyinQ.Bot.Data;
 using oyinQ.Bot.Data.Entities;
 using oyinQ.Bot.Features.Admin;
+using oyinQ.Bot.Features.Communities;
+using oyinQ.Bot.Features.Notifications;
 using oyinQ.Bot.Integrations.Telegram;
 using Telegram.Bot;
 using Telegram.Bot.Types;
@@ -16,6 +19,75 @@ namespace oyinQ.Bot.Tests;
 
 public sealed class TelegramGroupTopicEntryTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RemovingBotDisconnectsBothBindingsUntilAConfirmedRejoin(bool wasKicked)
+    {
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        const long chatId = -100456;
+        var club = new OyinQCommunity { Key = "club", Name = "Клуб", TelegramChatId = chatId, Mode = BotMode.Club,
+            ManagedMessageThreadId = 42, TimeZoneId = "UTC", IsActive = true };
+        var camp = new OyinQCommunity { Key = "camp", Name = "Кэмп", TelegramChatId = chatId, Mode = BotMode.Camp,
+            ManagedMessageThreadId = 43, TimeZoneId = "UTC", IsActive = true };
+        db.OyinQCommunities.AddRange(club, camp);
+        await db.SaveChangesAsync();
+        using var transport = new UserInfoTransport();
+        using var http = new HttpClient(transport);
+        var bot = new TelegramBotClient("123456:local_test", http);
+        var options = Options.Create(new AdministrationOptions { SuperAdminTelegramUserIds = new HashSet<long> { 77 } });
+        var admin = new AdminAuthorizationService(db, null!, options, TimeProvider.System);
+        var store = new CommunityStore(db);
+        var sender = new TelegramGroupMessageSender(db, bot, options, new NotificationService(db, TimeProvider.System),
+            TimeProvider.System, NullLogger<TelegramGroupMessageSender>.Instance);
+        var handler = new TelegramUpdateHandler(db, bot, null!, null!, null!, admin,
+            new PostingTopicService(db, null!, null!, TimeProvider.System), sender, null!, null!, null!,
+            NullLogger<TelegramUpdateHandler>.Instance, null!, null!);
+        var botUser = new User { Id = 123456, IsBot = true, FirstName = "Bot" };
+        var administrator = new User { Id = 77, FirstName = "Администратор" };
+        var chat = new Chat { Id = chatId, Type = ChatType.Supergroup, IsForum = true, Title = "Группа" };
+        var joined = new ChatMemberMember { User = botUser };
+        ChatMember removed = wasKicked ? new ChatMemberBanned { User = botUser } : new ChatMemberLeft { User = botUser };
+        var eventTime = new DateTime(2026, 11, 29, 8, 0, 0, DateTimeKind.Utc);
+
+        Update Membership(int updateId, DateTime date, ChatMember previous, ChatMember current) => new()
+        {
+            Id = updateId,
+            MyChatMember = new ChatMemberUpdated { Chat = chat, From = administrator, Date = date,
+                OldChatMember = previous, NewChatMember = current }
+        };
+
+        Assert.Equal(2, (await admin.GetAdminPanelChatsAsync(77, default)).Count);
+        await handler.HandleAsync(Membership(101, eventTime, joined, removed), default);
+
+        Assert.Empty(await admin.GetAdminPanelChatsAsync(77, default));
+        Assert.False(await admin.CanAdministerCommunityAsync(77, "club", default));
+        Assert.Empty(await store.ListActiveAsync(default));
+        Assert.Null(await store.FindByKeyAsync("camp", default));
+        await Assert.ThrowsAsync<TelegramGroupDestinationException>(() =>
+            sender.PrepareMessageAsync("club", "Сбор", ParseMode.None, null, default));
+
+        await handler.HandleAsync(Membership(100, eventTime, removed, joined), default);
+        await handler.HandleAsync(new Update { Id = 99, Message = new Message
+        {
+            Id = 90, Chat = chat, Date = eventTime.AddSeconds(-1), Text = "Запоздавшее сообщение", From = administrator
+        } }, default);
+        Assert.False((await db.KnownTelegramChats.SingleAsync()).IsBotPresent);
+        Assert.Empty(await admin.GetAdminPanelChatsAsync(77, default));
+        Assert.Empty(transport.RequestPaths);
+
+        // Telegram may pick a new update ID after a long idle period.
+        await handler.HandleAsync(Membership(3, eventTime.AddDays(8), removed, joined), default);
+        await handler.HandleAsync(Membership(101, eventTime, joined, removed), default);
+        Assert.Equal(2, (await admin.GetAdminPanelChatsAsync(77, default)).Count);
+        Assert.Equal(2, (await store.ListActiveAsync(default)).Count);
+        Assert.Equal(42, club.ManagedMessageThreadId);
+        Assert.Equal(43, camp.ManagedMessageThreadId);
+        Assert.Null(club.DeletedAt);
+        Assert.Null(camp.DeletedAt);
+    }
+
     [Theory]
     [InlineData(42, "club")]
     [InlineData(43, "camp")]

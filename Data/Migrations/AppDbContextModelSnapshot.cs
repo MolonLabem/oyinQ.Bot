@@ -1243,6 +1243,15 @@ namespace oyinQ.Bot.Data.Migrations
                     b.Property<long>("TelegramChatId")
                         .HasColumnType("bigint");
 
+                    b.Property<DateTimeOffset?>("BotMembershipChangedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("BotMembershipUpdateId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("BotRemovedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset>("FirstSeenAt")
                         .HasColumnType("timestamp with time zone");
 

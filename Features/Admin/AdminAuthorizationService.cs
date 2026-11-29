@@ -71,7 +71,7 @@ public sealed class AdminAuthorizationService(
         telegramUserId > 0 && options.Value.SuperAdminTelegramUserIds.Contains(telegramUserId);
 
     public async Task<bool> CanInitializeChatAsync(long telegramUserId, long chatId, CancellationToken cancellationToken) =>
-        await dbContext.KnownTelegramChats.AnyAsync(chat => chat.TelegramChatId == chatId && chat.IsBotPresent
+        await dbContext.KnownTelegramChats.AnyAsync(chat => chat.TelegramChatId == chatId && chat.IsBotPresent && chat.BotRemovedAt == null
             && !dbContext.OyinQCommunities.Any(c => c.TelegramChatId == chatId && c.DeletedAt == null), cancellationToken)
         && (IsSuperAdmin(telegramUserId) || await telegramVerifier.IsAdministratorAsync(chatId, telegramUserId, cancellationToken));
 
@@ -88,10 +88,10 @@ public sealed class AdminAuthorizationService(
         CancellationToken cancellationToken)
     {
         if (IsSuperAdmin(telegramUserId))
-            return await dbContext.OyinQCommunities.AsNoTracking().AnyAsync(x => x.Key == communityKey && x.DeletedAt == null,
+            return await dbContext.TelegramConnectedCommunities.AsNoTracking().AnyAsync(x => x.Key == communityKey && x.DeletedAt == null,
                 cancellationToken);
 
-        var target = await dbContext.OyinQCommunities.AsNoTracking()
+        var target = await dbContext.TelegramConnectedCommunities.AsNoTracking()
             .Where(x => x.Key == communityKey && x.DeletedAt == null)
             .Select(x => new
             {
@@ -127,7 +127,7 @@ public sealed class AdminAuthorizationService(
         CancellationToken cancellationToken)
     {
         var superAdmin = IsSuperAdmin(telegramUserId);
-        var chats = await dbContext.OyinQCommunities.AsNoTracking()
+        var chats = await dbContext.TelegramConnectedCommunities.AsNoTracking()
             .Where(x => x.DeletedAt == null)
             .OrderBy(x => x.Name)
             .Select(x => new
@@ -162,7 +162,7 @@ public sealed class AdminAuthorizationService(
                 chat.Approved, false));
         }
         var unconfigured = await dbContext.KnownTelegramChats.AsNoTracking()
-            .Where(x => x.IsBotPresent && !configuredIds.Contains(x.TelegramChatId))
+            .Where(x => x.IsBotPresent && x.BotRemovedAt == null && !configuredIds.Contains(x.TelegramChatId))
             .OrderBy(x => x.Title).ToArrayAsync(cancellationToken);
         foreach (var chat in unconfigured)
         {
@@ -273,7 +273,7 @@ public sealed class AdminAuthorizationService(
     private async Task<long[]> KnownChatIdsAsync(CancellationToken cancellationToken)
     {
         var knownPresence = await dbContext.KnownTelegramChats.AsNoTracking()
-            .Select(x => new { x.TelegramChatId, x.IsBotPresent })
+            .Select(x => new { x.TelegramChatId, IsBotPresent = x.IsBotPresent && x.BotRemovedAt == null })
             .ToDictionaryAsync(x => x.TelegramChatId, x => x.IsBotPresent, cancellationToken);
         var knownAbsentIds = knownPresence.Where(x => !x.Value).Select(x => x.Key).ToArray();
         var configured = await dbContext.OyinQCommunities.AsNoTracking()

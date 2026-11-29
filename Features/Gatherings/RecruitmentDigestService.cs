@@ -124,7 +124,7 @@ public sealed class RecruitmentDigestService(AppDbContext db, TimeProvider clock
     public async Task PlanWeeklyAsync(CancellationToken ct)
     {
         var now = clock.GetUtcNow();
-        var keys = await db.OyinQCommunities.AsNoTracking().Where(x => x.DeletedAt == null && x.IsActive && x.NextWeeklyDigestAt <= now)
+        var keys = await db.TelegramConnectedCommunities.AsNoTracking().Where(x => x.DeletedAt == null && x.IsActive && x.NextWeeklyDigestAt <= now)
             .OrderBy(x => x.NextWeeklyDigestAt).ThenBy(x => x.Key).Select(x => x.Key).Take(32).ToArrayAsync(ct);
         foreach (var key in keys)
         {
@@ -170,6 +170,7 @@ public sealed class RecruitmentDigestService(AppDbContext db, TimeProvider clock
     public async Task<bool> IsActiveAsync(OyinQCommunity community, CancellationToken ct)
     {
         if (!community.IsActive || community.DeletedAt is not null) return false;
+        if (await db.RemovedTelegramChats.AnyAsync(x => x.TelegramChatId == community.TelegramChatId, ct)) return false;
         if (community.Mode != Common.Options.BotMode.Camp) return true;
         var camp = await db.Camps.AsNoTracking().SingleAsync(x => x.BotChatKey == community.Key, ct);
         return camp.Status == CampStatus.Active && !CampParticipationPolicy.HasEnded(camp, community.TimeZoneId, clock.GetUtcNow());
