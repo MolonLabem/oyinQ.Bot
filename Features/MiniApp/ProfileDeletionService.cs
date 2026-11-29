@@ -170,7 +170,7 @@ public sealed class ProfileDeletionService(AppDbContext db, TimeProvider time, G
             foreach (var vote in proposal.Votes.Where(v => v.ParticipantId == id).ToArray()) proposal.Votes.Remove(vote);
             WishTimePublication.Request(proposal);
         }
-        await RemoveAsync(db.WishTimeCallbacks.Where(x => x.ParticipantId == id), ct);
+        await RemoveAsync(db.TelegramParticipationCallbacks.Where(x => x.ParticipantId == id), ct);
     }
 
     private async Task RemoveAsync<T>(IQueryable<T> query, CancellationToken ct) where T : class =>

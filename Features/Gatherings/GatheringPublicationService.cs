@@ -90,28 +90,34 @@ public sealed class GatheringPublicationService(
             Message? message = null;
             if (send is not null) message = await send(cancellationToken);
             else await edit!(cancellationToken);
-            await FinishAsync(publicId, attempt, revision, message, null, false, CancellationToken.None);
+            await FinishAsync(snapshot, attempt, revision, message, null, false, CancellationToken.None);
             return true;
         }
         catch (Exception e)
         {
             var unknown = sending && snapshot.TelegramMessageId is null
                 && GroupPublicationAttempt.UnknownSend(e);
-            await FinishAsync(publicId, attempt, revision, null, e, unknown, CancellationToken.None);
-            logger.LogWarning(e, "Gathering {GatheringPublicId} publication failed at {Stage}.", publicId, sending ? "send" : "preparation");
+            await FinishAsync(snapshot, attempt, revision, null, e, unknown, CancellationToken.None);
+            logger.LogWarning("Gathering {GatheringPublicId} publication failed at {Stage} ({ErrorType}).",
+                publicId, sending ? "send" : "preparation", e.GetType().Name);
             if (cancellationToken.IsCancellationRequested) cancellationToken.ThrowIfCancellationRequested();
             return false;
         }
     }
 
-    private async Task FinishAsync(Guid publicId, Guid attempt, long revision, Message? message, Exception? error, bool unknown, CancellationToken ct)
+    private async Task FinishAsync(GameGathering snapshot, Guid attempt, long revision, Message? message, Exception? error, bool unknown, CancellationToken ct)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
-        var row = await LockAsync(publicId, ct);
+        var row = await LockAsync(snapshot.PublicId, ct);
         if (!GroupPublicationAttempt.Finish(row, attempt, revision, message, error is not null, unknown)) return;
         row.PublicationError = error is null ? null : unknown
             ? "Не удалось подтвердить отправку объявления. Проверьте сообщения в группе; повторная отправка отключена."
             : "Не удалось подготовить или обновить объявление. Повторите публикацию.";
+        if (error != null && snapshot.TelegramMessageId.HasValue && row.TelegramInlineMessageId != snapshot.TelegramInlineMessageId)
+        {
+            row.PublicationStatus = GatheringPublicationStatus.Pending;
+            row.PublicationError = null;
+        }
         await dbContext.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }

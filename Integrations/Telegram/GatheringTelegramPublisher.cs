@@ -15,7 +15,7 @@ public sealed class GatheringTelegramPublisher(
     ITelegramBotClient botClient,
     GatheringPresentationService presentationService,
     ILogger<GatheringTelegramPublisher> logger,
-    GameProviderService? providers = null)
+    GameProviderService? providers = null, TimeProvider? clock = null)
 {
     public async Task<Message> PublishAsync(GameGathering gathering, BotCommunity community, CancellationToken ct) =>
         await (await PrepareNewAsync(gathering, community, ct))(ct);
@@ -82,13 +82,12 @@ public sealed class GatheringTelegramPublisher(
 
         try
         {
-            await botClient.EditMessageCaption(
-                chatId,
-                messageId,
-                caption: announcement.HtmlCaption,
-                parseMode: ParseMode.Html,
-                replyMarkup: keyboard,
-                cancellationToken: cancellationToken);
+            if (gathering.TelegramInlineMessageId is { } inlineId)
+                await botClient.EditMessageCaption(inlineId, caption: announcement.HtmlCaption, parseMode: ParseMode.Html,
+                    replyMarkup: keyboard, cancellationToken: cancellationToken);
+            else
+                await botClient.EditMessageCaption(chatId, messageId, caption: announcement.HtmlCaption, parseMode: ParseMode.Html,
+                    replyMarkup: keyboard, cancellationToken: cancellationToken);
         }
         catch (ApiRequestException exception) when (IsMessageNotModified(exception))
         {
@@ -102,13 +101,12 @@ public sealed class GatheringTelegramPublisher(
                 gathering.PublicId);
             try
             {
-                await botClient.EditMessageText(
-                    chatId,
-                    messageId,
-                    announcement.HtmlText,
-                    parseMode: ParseMode.Html,
-                    replyMarkup: keyboard,
-                    cancellationToken: cancellationToken);
+                if (gathering.TelegramInlineMessageId is { } inlineId)
+                    await botClient.EditMessageText(inlineId, announcement.HtmlText, parseMode: ParseMode.Html,
+                        replyMarkup: keyboard, cancellationToken: cancellationToken);
+                else
+                    await botClient.EditMessageText(chatId, messageId, announcement.HtmlText, parseMode: ParseMode.Html,
+                        replyMarkup: keyboard, cancellationToken: cancellationToken);
             }
             catch (ApiRequestException textException) when (IsMessageNotModified(textException))
             {
@@ -139,8 +137,11 @@ public sealed class GatheringTelegramPublisher(
 
         var parameter = MiniAppStartParameter.ForGathering(community.Key, gathering.PublicId);
         var url = TelegramBotDeepLinks.BuildMainMiniApp(bot.Username, parameter);
-        return new InlineKeyboardMarkup([[
-            InlineKeyboardButton.WithUrl("Открыть сбор", url)
-        ]]);
+        var details = InlineKeyboardButton.WithUrl("Открыть сбор", url);
+        if (!GatheringLifecycle.IsJoinOpen(gathering, (clock ?? TimeProvider.System).GetUtcNow()))
+            return new InlineKeyboardMarkup(details);
+        var label = GatheringCapacity.HasAvailableSeat(gathering) ? "Записаться" : "Встать в очередь";
+        return new InlineKeyboardMarkup([[InlineKeyboardButton.WithCallbackData(label,
+            GatheringTelegramSignup.Payload(gathering.PublicId)), details]]);
     }
 }

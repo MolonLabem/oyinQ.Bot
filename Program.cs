@@ -157,6 +157,7 @@ builder.Services.AddScoped<GatheringTelegramPublisher>();
 builder.Services.AddScoped<CsvExportService>();
 builder.Services.AddScoped<AdminHandler>();
 builder.Services.AddScoped<TelegramUpdateHandler>();
+builder.Services.AddScoped<GatheringTelegramSignup>();
 builder.Services.AddScoped<ParticipantIdentityService>();
 builder.Services.AddScoped<ProfileDeletionService>();
 builder.Services.AddScoped<PrivateChatCapability>();

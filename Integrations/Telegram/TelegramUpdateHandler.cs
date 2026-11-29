@@ -26,7 +26,7 @@ public sealed class TelegramUpdateHandler(
     CampBggImportCoordinator campImports,
     MiniAppLinkBuilder links,
     ILogger<TelegramUpdateHandler> logger,
-    WishTimeProposalService proposals)
+    WishTimeProposalService proposals, GatheringTelegramSignup signup)
 {
     public async Task HandleAsync(Update update, CancellationToken cancellationToken)
     {
@@ -62,6 +62,11 @@ public sealed class TelegramUpdateHandler(
         var command = await TelegramUpdateRouting.GetCommandAsync(update.Message?.Text, botClient, cancellationToken);
         if (command is null && update.Message?.Text?.StartsWith('/') == true) return;
         await using var profileOperation = await ParticipantOperationLock.AcquireAsync(dbContext, user.Id, cancellationToken);
+        if (callback is not null && GatheringTelegramSignup.TryParse(callback.Data, out var gatheringId))
+        {
+            await signup.HandleAsync(callback, gatheringId, BuildDisplayName(user), cancellationToken);
+            return;
+        }
         if (callback is not null && WishTimeTelegramMessage.Parse(callback.Data, out var proposalId, out var slot, out var acceptsEnrollment))
         {
             await VoteAsync(callback, proposalId, slot, acceptsEnrollment, cancellationToken);
@@ -190,7 +195,7 @@ public sealed class TelegramUpdateHandler(
             var receipt = await dbContext.WishTimeProposals.AsNoTracking().Where(p => p.Id == id)
                 .Select(p => new { p.CommunityKey, p.TelegramChatId, p.TelegramMessageId }).SingleOrDefaultAsync(ct);
             if (receipt is { TelegramChatId: long chatId, TelegramMessageId: int messageId }
-                && WishTimeCallbackMessage.Match(callback, chatId, messageId, botClient.BotId) is { } origin)
+                && TelegramPublicationMessage.Match(callback, chatId, messageId, botClient.BotId) is { } origin)
             {
                 var community = await communityContextResolver.ResolveAuthorizedAsync(receipt.CommunityKey, callback.From.Id, ct);
                 if (community?.Mode == BotMode.Club && community.TelegramChatId == chatId)

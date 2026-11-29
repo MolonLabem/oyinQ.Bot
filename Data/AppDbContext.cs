@@ -15,7 +15,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<CampBringRequester> CampBringRequesters => Set<CampBringRequester>();
     public DbSet<WishTimeProposal> WishTimeProposals => Set<WishTimeProposal>();
     public DbSet<WishTimeVote> WishTimeVotes => Set<WishTimeVote>();
-    public DbSet<WishTimeCallback> WishTimeCallbacks => Set<WishTimeCallback>();
+    public DbSet<TelegramParticipationCallback> TelegramParticipationCallbacks => Set<TelegramParticipationCallback>();
     public DbSet<GameWish> GameWishes => Set<GameWish>();
     public DbSet<RecruitmentDigest> RecruitmentDigests => Set<RecruitmentDigest>();
     public DbSet<ReleaseAnnouncement> ReleaseAnnouncements => Set<ReleaseAnnouncement>();
@@ -112,11 +112,15 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             b.HasOne<WishTimeProposal>().WithMany(x => x.Votes).HasForeignKey(x => x.ProposalId);
             b.HasOne(x => x.Participant).WithMany().HasForeignKey(x => x.ParticipantId);
         });
-        modelBuilder.Entity<WishTimeCallback>(b =>
+        modelBuilder.Entity<TelegramParticipationCallback>(b =>
         {
+            // Keep the existing receipts and table name across rolling upgrades.
+            b.ToTable("WishTimeCallbacks", t => t.HasCheckConstraint("CK_TelegramCallback_Target",
+                """num_nonnulls("ProposalId", "GatheringId") = 1"""));
             b.HasKey(x => x.CallbackId);
             b.Property(x => x.CallbackId).HasMaxLength(128);
-            b.HasOne<WishTimeProposal>().WithMany().HasForeignKey(x => x.ProposalId);
+            b.HasOne<WishTimeProposal>().WithMany().HasForeignKey(x => x.ProposalId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<GameGathering>().WithMany().HasForeignKey(x => x.GatheringId).OnDelete(DeleteBehavior.Cascade);
             b.HasOne<Participant>().WithMany().HasForeignKey(x => x.ParticipantId);
         });
         modelBuilder.Entity<GameWish>(b =>
@@ -484,6 +488,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
         modelBuilder.Entity<GameGathering>(entity =>
         {
+            entity.Property(x => x.TelegramInlineMessageId).HasMaxLength(32);
             entity.Property(x => x.OrganizerDisplayNameOverride).HasMaxLength(GatheringParticipantNames.MaxLength);
             entity.ToTable("GameGatherings", table =>
                 table.HasCheckConstraint(

@@ -5,21 +5,23 @@ using Telegram.Bot.Types.Enums;
 
 namespace oyinQ.Bot.Integrations.Telegram;
 
-public sealed class WishTimeCallbackMessage
+public sealed class TelegramPublicationMessage
 {
-    private WishTimeCallbackMessage(long chatId, int messageId, string? inlineId)
-        => (ChatId, MessageId, InlineId) = (chatId, messageId, inlineId);
+    private TelegramPublicationMessage(long chatId, int messageId, string? inlineId, string callbackId)
+        => (ChatId, MessageId, InlineId, CallbackId) = (chatId, messageId, inlineId, callbackId);
 
+    public string CallbackId { get; }
     public long ChatId { get; }
     public int MessageId { get; }
     public string? InlineId { get; }
 
-    internal static WishTimeCallbackMessage? Match(CallbackQuery callback, long chatId, int messageId, long botId)
+    internal static TelegramPublicationMessage? Match(CallbackQuery callback, long chatId, int messageId, long botId)
     {
+        if (string.IsNullOrWhiteSpace(callback.Id) || callback.Id.Length > 128) return null;
         if (callback.Message is { } message)
             return callback.InlineMessageId is null && message.Chat.Type is (ChatType.Group or ChatType.Supergroup)
                 && message.Chat.Id == chatId && message.Id == messageId
-                ? new(chatId, messageId, null) : null;
+                ? new(chatId, messageId, null, callback.Id) : null;
 
         // TDLib serializes InputBotInlineMessageID (20 bytes) or InputBotInlineMessageID64
         // (24 bytes). Compare the message box and message number against our send receipt.
@@ -40,6 +42,6 @@ public sealed class WishTimeCallbackMessage
             >= -1_997_852_516_352 and < -channelOffset => owner == chatId + channelOffset,
             _ => false
         };
-        return matchesOwner && number == messageId && messageId > 0 ? new(chatId, messageId, inlineId) : null;
+        return matchesOwner && number == messageId && messageId > 0 ? new(chatId, messageId, inlineId, callback.Id) : null;
     }
 }

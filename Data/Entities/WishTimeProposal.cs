@@ -35,10 +35,3 @@ public sealed class WishTimeVote
     public DateTimeOffset? VotedAt { get; set; }
     public int Slot { get; set; }
 }
-
-public sealed class WishTimeCallback
-{
-    public string CallbackId { get; set; } = "";
-    public Guid ProposalId { get; set; }
-    public long ParticipantId { get; set; }
-}

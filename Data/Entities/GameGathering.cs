@@ -23,6 +23,7 @@ public sealed class GameGathering : IGroupPublication
     public bool CanTeachRules { get; set; }
     public GatheringStatus Status { get; set; }
     public long? TelegramChatId { get; set; }
+    public string? TelegramInlineMessageId { get; set; }
     public int? TelegramMessageId { get; set; }
     public GatheringPublicationStatus PublicationStatus { get; set; }
     public string? PublicationError { get; set; }

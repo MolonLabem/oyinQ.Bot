@@ -53,7 +53,7 @@ public sealed partial class PostgreSqlStabilizationTests
         var hosted = PublishedPoll(host.Id, 11);
         var joined = PublishedPoll(other.Id, 12);
         joined.Votes.Add(new() { ParticipantId = host.Id, Slot = 0 });
-        db.AddRange(hosted, joined, new WishTimeCallback { ProposalId = joined.Id, ParticipantId = host.Id, CallbackId = "erase-click" });
+        db.AddRange(hosted, joined, new TelegramParticipationCallback { ProposalId = joined.Id, ParticipantId = host.Id, CallbackId = "erase-click" });
         await db.SaveChangesAsync();
         await ProfileDeletion(db).DeleteAsync(host.TelegramUserId, default);
         await using var verify = database.Open();
@@ -66,7 +66,7 @@ public sealed partial class PostgreSqlStabilizationTests
         Assert.False(active.Cancelled);
         Assert.Empty(active.Votes);
         Assert.Equal(GatheringPublicationStatus.Pending, active.PublicationStatus);
-        Assert.Empty(await verify.WishTimeCallbacks.ToArrayAsync());
+        Assert.Empty(await verify.TelegramParticipationCallbacks.ToArrayAsync());
     }
 
     [PostgreSqlFact]
@@ -196,7 +196,7 @@ public sealed partial class PostgreSqlStabilizationTests
             Assert.True(vote.Slots[0].Voted);
         }));
         Assert.Single(await seed.WishTimeVotes.ToArrayAsync());
-        Assert.Single(await seed.WishTimeCallbacks.ToArrayAsync());
+        Assert.Single(await seed.TelegramParticipationCallbacks.ToArrayAsync());
         var notice = Assert.Single(await seed.Notifications.Where(n => n.Kind == NotificationKind.WishTimeThreshold).ToArrayAsync());
         (await seed.Participants.SingleAsync()).PrivateChatStartedAt = Now;
         await seed.SaveChangesAsync();

@@ -842,6 +842,10 @@ namespace oyinQ.Bot.Data.Migrations
                     b.Property<long?>("TelegramChatId")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("TelegramInlineMessageId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<int?>("TelegramMessageId")
                         .HasColumnType("integer");
 
@@ -1858,25 +1862,33 @@ namespace oyinQ.Bot.Data.Migrations
                     b.ToTable("TelegramMessageCleanups", (string)null);
                 });
 
-            modelBuilder.Entity("oyinQ.Bot.Data.Entities.WishTimeCallback", b =>
+            modelBuilder.Entity("oyinQ.Bot.Data.Entities.TelegramParticipationCallback", b =>
                 {
                     b.Property<string>("CallbackId")
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
+                    b.Property<long?>("GatheringId")
+                        .HasColumnType("bigint");
+
                     b.Property<long>("ParticipantId")
                         .HasColumnType("bigint");
 
-                    b.Property<Guid>("ProposalId")
+                    b.Property<Guid?>("ProposalId")
                         .HasColumnType("uuid");
 
                     b.HasKey("CallbackId");
+
+                    b.HasIndex("GatheringId");
 
                     b.HasIndex("ParticipantId");
 
                     b.HasIndex("ProposalId");
 
-                    b.ToTable("WishTimeCallbacks");
+                    b.ToTable("WishTimeCallbacks", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_TelegramCallback_Target", "num_nonnulls(\"ProposalId\", \"GatheringId\") = 1");
+                        });
                 });
 
             modelBuilder.Entity("oyinQ.Bot.Data.Entities.WishTimeProposal", b =>
@@ -2440,8 +2452,13 @@ namespace oyinQ.Bot.Data.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("oyinQ.Bot.Data.Entities.WishTimeCallback", b =>
+            modelBuilder.Entity("oyinQ.Bot.Data.Entities.TelegramParticipationCallback", b =>
                 {
+                    b.HasOne("oyinQ.Bot.Data.Entities.GameGathering", null)
+                        .WithMany()
+                        .HasForeignKey("GatheringId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
                     b.HasOne("oyinQ.Bot.Data.Entities.Participant", null)
                         .WithMany()
                         .HasForeignKey("ParticipantId")
@@ -2451,8 +2468,7 @@ namespace oyinQ.Bot.Data.Migrations
                     b.HasOne("oyinQ.Bot.Data.Entities.WishTimeProposal", null)
                         .WithMany()
                         .HasForeignKey("ProposalId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Cascade);
                 });
 
             modelBuilder.Entity("oyinQ.Bot.Data.Entities.WishTimeProposal", b =>

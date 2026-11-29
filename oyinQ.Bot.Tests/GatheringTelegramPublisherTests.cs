@@ -2,6 +2,8 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.EntityFrameworkCore;
+using oyinQ.Bot.Features.Communities;
 using oyinQ.Bot.Common.Options;
 using oyinQ.Bot.Data.Entities;
 using oyinQ.Bot.Features.Gatherings;
@@ -51,7 +53,7 @@ public sealed class GatheringTelegramPublisherTests
             Assert.Contains("<blockquote>Игра &lt;&amp;&gt;.</blockquote>", html);
             Assert.Contains("👥 19/20:", html);
             if (photo) Assert.Equal("https://images.example/table.jpg", payload.RootElement.GetProperty("photo").GetString());
-            Assert.Equal("Открыть сбор", Assert.Single(KeyboardButtons(body)).Text);
+            AssertSignupButtons(body, gathering.PublicId, "Записаться");
         }
     }
 
@@ -103,7 +105,8 @@ public sealed class GatheringTelegramPublisherTests
         if (cancelled) Assert.Contains("Не набралось достаточно участников", visible);
         Assert.Equal(777, body.RootElement.GetProperty("message_id").GetInt32());
         Assert.Equal("HTML", body.RootElement.GetProperty("parse_mode").GetString(), ignoreCase: true);
-        Assert.Equal("Открыть сбор", Assert.Single(KeyboardButtons(handler.Bodies.Last())).Text);
+        if (cancelled) Assert.Equal("Открыть сбор", Assert.Single(KeyboardButtons(handler.Bodies.Last())).Text);
+        else AssertSignupButtons(handler.Bodies.Last(), gathering.PublicId, "Записаться");
         Assert.DoesNotContain(handler.Methods, x => x.StartsWith("send", StringComparison.OrdinalIgnoreCase));
     }
 
@@ -145,14 +148,13 @@ public sealed class GatheringTelegramPublisherTests
         Assert.DoesNotContain(handler.Methods, method => method.StartsWith("send", StringComparison.OrdinalIgnoreCase));
         Assert.Contains("\"chat_id\":-1001", handler.Bodies.Last());
         Assert.Contains("\"message_id\":777", handler.Bodies.Last());
-        var button = Assert.Single(KeyboardButtons(handler.Bodies.Last()));
-        Assert.Equal("Открыть сбор", button.Text);
+        AssertSignupButtons(handler.Bodies.Last(), gathering.PublicId, "Записаться");
         Assert.DoesNotContain("boardgamegeek.com", handler.Bodies.Last());
         Assert.DoesNotContain("c-1-club", handler.Bodies.Last());
     }
 
     [Fact]
-    public async Task MissingBggId_StillRendersOnlyGatheringButton()
+    public async Task MissingBggId_StillAllowsDirectSignup()
     {
         var handler = new RecordingHandler();
         var bot = new TelegramBotClient("123456:abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNO",
@@ -166,8 +168,7 @@ public sealed class GatheringTelegramPublisherTests
         await publisher.UpdateAsync(gathering,
             new BotCommunity("club", "Клуб", -1001, BotMode.Club, "UTC"), default);
 
-        var button = Assert.Single(KeyboardButtons(handler.Bodies.Last()));
-        Assert.Equal("Открыть сбор", button.Text);
+        AssertSignupButtons(handler.Bodies.Last(), gathering.PublicId, "Записаться");
         Assert.DoesNotContain("boardgamegeek.com", handler.Bodies.Last());
     }
 
@@ -199,6 +200,137 @@ public sealed class GatheringTelegramPublisherTests
 
         Assert.Contains("editMessageCaption", handler.Methods);
         Assert.Contains("editMessageText", handler.Methods);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ChatSignupChecksOriginMembershipAndCapacityAndEditsTheOriginal(bool inline, bool camp)
+    {
+        await using var f = new PlanningFixture();
+        var key = camp ? "camp" : "club";
+        if (camp)
+        {
+            var binding = new OyinQCommunity { Key = key, Name = "Кэмп", Mode = BotMode.Camp, TimeZoneId = "UTC", IsActive = true };
+            f.Db.Camps.Add(new() { BotChat = binding, Status = CampStatus.Active,
+                StartsAtUtc = f.Clock.Now, EndsAtUtc = f.Clock.Now.AddDays(3) });
+        }
+        var g = f.Gathering(key, f.Clock.Now.AddHours(3));
+        const long chat = -1000000001001;
+        g.Community.TelegramChatId = chat;
+        g.TelegramChatId = chat;
+        g.TelegramMessageId = 71;
+        g.MaximumPlayers = 3;
+        g.Guests.Add(new GameGatheringGuest { DisplayName = "Гость" });
+        g.PublicationStatus = GatheringPublicationStatus.Published;
+        await f.Db.SaveChangesAsync();
+        var membership = new SignupMembership(chat);
+        var service = new GatheringService(f.Db, new(f.Db, f.Clock));
+        var http = new RecordingHandler((method, _) => method == "editMessageCaption"
+            ? Error("Bad Request: there is no caption in the message to edit") : null);
+        var bot = new TelegramBotClient("123456:local_test", new HttpClient(http));
+        var store = new CommunityStore(f.Db);
+        var resolver = new CommunityContextResolver(store, membership);
+        var publisher = new GatheringTelegramPublisher(new RejectingGroupSender(), bot, new(),
+            NullLogger<GatheringTelegramPublisher>.Instance, clock: f.Clock);
+        var signup = new GatheringTelegramSignup(f.Db, bot, resolver, new(f.Db, f.Clock), service,
+            new(f.Db, store, publisher, f.Clock, NullLogger<GatheringPublicationService>.Instance), f.Clock,
+            NullLogger<GatheringTelegramSignup>.Instance);
+        var handler = new TelegramUpdateHandler(f.Db, bot, null!, resolver, null!, null!, null!, null!, null!, null!, null!,
+            NullLogger<TelegramUpdateHandler>.Instance, null!, signup);
+        var click = new CallbackQuery { From = new User { Id = f.Other.TelegramUserId, FirstName = "Игрок" },
+            Id = "join", Data = GatheringTelegramSignup.Payload(g.PublicId) };
+        const string address = "AgAAABf8________RwAAAEOwAAAAAAAA";
+        if (inline) click.InlineMessageId = "AgAAABf8________SAAAAEOwAAAAAAAA";
+        else click.Message = new Message { Chat = new Chat { Id = chat, Type = ChatType.Supergroup }, Id = 72 };
+        Task Press() => handler.HandleAsync(new Update { CallbackQuery = click }, default);
+        string ReplyText()
+        {
+            using var reply = JsonDocument.Parse(http.Methods.Zip(http.Bodies).Last(x => x.First == "answerCallbackQuery").Second);
+            return reply.RootElement.GetProperty("text").GetString()!;
+        }
+        await Press();
+        Assert.Equal("Это объявление недоступно.", ReplyText());
+        if (inline) click.InlineMessageId = address;
+        else click.Message!.Id = 71;
+        membership.Allowed = false;
+        await Press();
+        Assert.Empty(f.Db.GameGatheringParticipants);
+        Assert.Empty(f.Db.TelegramParticipationCallbacks);
+        membership.Allowed = true;
+        if (camp)
+        {
+            await Press();
+            Assert.Contains("регистрацию в кэмпе", ReplyText());
+            var day = CommunityTime.LocalDate(g.StartsAtUtc, "UTC");
+            var registration = new CampRegistration { Participant = f.Other, Camp = g.Community.Camp!,
+                City = "Алматы", NeedsAccommodation = false, SelectedDays = [new() { Date = day.AddDays(1) }] };
+            f.Db.CampRegistrations.Add(registration);
+            await f.Db.SaveChangesAsync();
+            await Press();
+            Assert.Contains("не отметили", ReplyText());
+            registration.SelectedDays.Add(new() { Date = day });
+            f.Db.CampRegistrations.Add(new() { Participant = new Participant { TelegramUserId = 12300003 },
+                Camp = g.Community.Camp!, City = "Алматы", NeedsAccommodation = false, SelectedDays = [new() { Date = day }] });
+            await f.Db.SaveChangesAsync();
+        }
+        var overlap = f.Gathering("other", g.StartsAtUtc);
+        overlap.OrganizerParticipant = f.Other;
+        await f.Db.SaveChangesAsync();
+        await Press();
+        Assert.Contains("подтвердить запись", ReplyText());
+        Assert.Empty(f.Db.TelegramParticipationCallbacks);
+        overlap.Status = GatheringStatus.Cancelled;
+        await f.Db.SaveChangesAsync();
+        await Press();
+        Assert.Equal("Вы записаны на игру.", ReplyText());
+        var edit = http.Methods.Zip(http.Bodies).Last(x => x.First == "editMessageText").Second;
+        AssertSignupButtons(edit, g.PublicId, "Встать в очередь", key);
+        using (var doc = JsonDocument.Parse(edit))
+        {
+            if (inline) Assert.Equal(address, doc.RootElement.GetProperty("inline_message_id").GetString());
+            else Assert.Equal(71, doc.RootElement.GetProperty("message_id").GetInt32());
+        }
+        Assert.True(http.Methods.IndexOf("answerCallbackQuery", 2) < http.Methods.IndexOf("editMessageText"));
+        await Press();
+        Assert.Single(await f.Db.TelegramParticipationCallbacks.ToArrayAsync());
+        var previousUser = click.From;
+        click.From = new User { Id = 12300003, FirstName = "Третий" };
+        click.Id = "queue";
+        await Press();
+        Assert.StartsWith("Вы в очереди.", ReplyText());
+        Assert.Equal(1, await f.Db.GameGatheringParticipants.CountAsync(p => p.Status == GatheringParticipationStatus.Waitlisted));
+        await service.LeaveAsync(g.PublicId, key, previousUser.Id, f.Clock.Now, default);
+        click.From = previousUser;
+        click.Id = "join";
+        await Press();
+        Assert.StartsWith("Вы сняли запись.", ReplyText());
+        Assert.Equal(GatheringParticipationStatus.Withdrawn, (await f.Db.GameGatheringParticipants
+            .SingleAsync(p => p.ParticipantId == f.Other.Id)).Status);
+        click.Id = "late";
+        f.Clock.Now = g.StartsAtUtc;
+        await Press();
+        Assert.Equal("Запись в этот сбор закрыта.", ReplyText());
+        Assert.DoesNotContain(http.Methods, method => method.StartsWith("send"));
+    }
+
+    private sealed class SignupMembership(long expectedChat) : ICommunityMembershipVerifier
+    {
+        public bool Allowed = true;
+        public Task<bool> IsMemberAsync(long chat, long user, CancellationToken ct) => Task.FromResult(Allowed && chat == expectedChat);
+    }
+
+    private static void AssertSignupButtons(string body, Guid id, string label, string key = "club")
+    {
+        using var doc = JsonDocument.Parse(body);
+        var row = Assert.Single(doc.RootElement.GetProperty("reply_markup").GetProperty("inline_keyboard").EnumerateArray());
+        Assert.Equal(2, row.GetArrayLength());
+        Assert.Equal(label, row[0].GetProperty("text").GetString());
+        Assert.True(GatheringTelegramSignup.TryParse(row[0].GetProperty("callback_data").GetString(), out var target));
+        Assert.Equal(id, target);
+        Assert.Equal("Открыть сбор", row[1].GetProperty("text").GetString());
+        Assert.Contains(MiniAppStartParameter.ForGathering(key, id), row[1].GetProperty("url").GetString());
     }
 
     private static GatheringTelegramPublisher Publisher(HttpMessageHandler handler)
@@ -266,6 +398,8 @@ public sealed class GatheringTelegramPublisherTests
             Methods.Add(method);
             Bodies.Add(request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken));
             if (response?.Invoke(method, Methods.Count) is { } configured) return configured;
+            if (method == "answerCallbackQuery" || Bodies[^1].Contains("\"inline_message_id\""))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"ok":true,"result":true}""") };
             var body = method == "getMe"
                 ? "{\"ok\":true,\"result\":{\"id\":123456,\"is_bot\":true,\"first_name\":\"OyinQ\",\"username\":\"oyinq_test_bot\"}}"
                 : "{\"ok\":true,\"result\":{\"message_id\":777,\"date\":0,\"chat\":{\"id\":-1001,\"type\":\"supergroup\"}}}";

@@ -86,7 +86,7 @@ public sealed class WishTimeTelegramTests
         var membership = new Membership();
         var club = (await f.Db.OyinQCommunities.SingleAsync()).ToBotCommunity();
         var handler = new TelegramUpdateHandler(f.Db, bot, null!, new(new CommunityStore(f.Db), membership),
-            null!, null!, null!, null!, null!, null!, null!, NullLogger<TelegramUpdateHandler>.Instance, service);
+            null!, null!, null!, null!, null!, null!, null!, NullLogger<TelegramUpdateHandler>.Instance, service, null!);
         await publisher.PublishAsync("club", proposal.Id, default);
         var original = Assert.Single(wire.Bodies("sendMessage"));
         Assert.Equal(77, original.GetProperty("message_thread_id").GetInt32());
@@ -173,8 +173,8 @@ public sealed class WishTimeTelegramTests
     [InlineData("not-an-inline-message-id", -1001L, 71, false)]
     public void InlineCallbackMustMatchThePublishedMessageBoxAndNumber(string address, long chat, int number, bool matches)
     {
-        var callback = new CallbackQuery { InlineMessageId = address };
-        Assert.Equal(matches, WishTimeCallbackMessage.Match(callback, chat, number, 123456) != null);
+        var callback = new CallbackQuery { Id = "match", InlineMessageId = address };
+        Assert.Equal(matches, TelegramPublicationMessage.Match(callback, chat, number, 123456) != null);
     }
 
     [Theory]
@@ -190,7 +190,7 @@ public sealed class WishTimeTelegramTests
         var service = new WishTimeProposalService(f.Db, f.Clock);
         var membership = new Membership { Allowed = false };
         var handler = new TelegramUpdateHandler(f.Db, bot, null!, new(new CommunityStore(f.Db), membership),
-            null!, null!, null!, null!, null!, null!, null!, NullLogger<TelegramUpdateHandler>.Instance, service);
+            null!, null!, null!, null!, null!, null!, null!, NullLogger<TelegramUpdateHandler>.Instance, service, null!);
         const string address = "AgAAABf8________RwAAAEOwAAAAAAAA";
         var click = new CallbackQuery { From = new User { Id = f.Other.TelegramUserId, FirstName = "Игрок" },
             Id = "vote", InlineMessageId = address, Data = data };

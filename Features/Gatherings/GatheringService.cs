@@ -3,14 +3,17 @@ using Microsoft.EntityFrameworkCore;
 using oyinQ.Bot.Data;
 using oyinQ.Bot.Data.Entities;
 using oyinQ.Bot.Features.Communities;
+using oyinQ.Bot.Integrations.Telegram;
 
 namespace oyinQ.Bot.Features.Gatherings;
 
 public sealed record GatheringMutationResult(GameGathering Gathering, GatheringPromotion? Promotion = null,
     GatheringWithdrawalOutcome? Withdrawal = null);
 
-public sealed class GatheringService(AppDbContext dbContext, CampParticipationPolicy participationPolicy, GatheringScheduleConflictService? conflicts = null, GatheringNotificationService? notificationService = null)
+public sealed class GatheringService(AppDbContext dbContext, CampParticipationPolicy participationPolicy, GatheringScheduleConflictService? conflicts = null,
+    GatheringNotificationService? notificationService = null, TimeProvider? clock = null)
 {
+    internal const string SignupClosed = "Запись в этот сбор закрыта.";
     private readonly GatheringNotificationService notifications = notificationService
         ?? new(dbContext, new Features.Notifications.NotificationService(dbContext, TimeProvider.System));
     public async Task<GatheringMutationResult> JoinAsync(
@@ -18,33 +21,45 @@ public sealed class GatheringService(AppDbContext dbContext, CampParticipationPo
         string communityKey,
         long telegramUserId,
         DateTimeOffset now,
-        CancellationToken cancellationToken, bool confirmScheduleConflict = false)
+        CancellationToken cancellationToken, bool confirmScheduleConflict = false, TelegramPublicationMessage? origin = null)
     {
         await using var transaction = await dbContext.Database.BeginTransactionAsync(
             IsolationLevel.Serializable,
             cancellationToken);
         var gathering = await LockGatheringAsync(publicId, communityKey, cancellationToken);
+        now = clock?.GetUtcNow() ?? now;
         EnsureJoinable(gathering, now);
-        var participant = await RequireContextParticipantAsync(gathering, telegramUserId, cancellationToken);
-        if (gathering.OrganizerParticipantId == participant.Id)
+        if (origin != null && (origin.ChatId != gathering.TelegramChatId || origin.MessageId != gathering.TelegramMessageId))
+            throw new InvalidOperationException("Объявление недоступно.");
+        var participant = await RequireContextParticipantAsync(gathering, telegramUserId, cancellationToken, origin?.ChatId);
+        if (origin != null && await dbContext.TelegramParticipationCallbacks.AnyAsync(c => c.CallbackId == origin.CallbackId, cancellationToken))
         {
             await transaction.CommitAsync(cancellationToken);
             return new(gathering);
         }
 
         var existing = gathering.Participants.SingleOrDefault(value => value.ParticipantId == participant.Id);
-        if (existing is not null && existing.Status is GatheringParticipationStatus.Confirmed or GatheringParticipationStatus.Waitlisted)
+        var joining = gathering.OrganizerParticipantId != participant.Id
+            && existing?.Status is not (GatheringParticipationStatus.Confirmed or GatheringParticipationStatus.Waitlisted);
+        if (joining)
         {
-            await transaction.CommitAsync(cancellationToken);
-            return new(gathering);
+            await (conflicts ?? new GatheringScheduleConflictService(dbContext)).WarnAsync(participant.Id, gathering.StartsAtUtc,
+                gathering.PublicId, confirmScheduleConflict, now, cancellationToken, GatheringGameSnapshotSerializer.Deserialize(gathering.GameSnapshotJson));
+            GatheringRules.Join(gathering, participant.Id, now);
+            UpdateStatus(gathering, now);
         }
-
-        await (conflicts ?? new GatheringScheduleConflictService(dbContext)).WarnAsync(participant.Id, gathering.StartsAtUtc, gathering.PublicId, confirmScheduleConflict, now, cancellationToken, GatheringGameSnapshotSerializer.Deserialize(gathering.GameSnapshotJson));
-        GatheringRules.Join(gathering, participant.Id, now);
-
-        UpdateStatus(gathering, now);
-        await dbContext.SaveChangesAsync(cancellationToken);
-        await notifications.NotifyFullAsync(publicId, cancellationToken);
+        if (origin != null)
+        {
+            dbContext.TelegramParticipationCallbacks.Add(new() { GatheringId = gathering.Id,
+                ParticipantId = participant.Id, CallbackId = origin.CallbackId });
+            if (origin.InlineId is { } inlineId && gathering.TelegramInlineMessageId != inlineId)
+            {
+                gathering.TelegramInlineMessageId = inlineId;
+                if (!joining) GatheringPublication.Request(gathering);
+            }
+        }
+        if (joining || origin != null) await dbContext.SaveChangesAsync(cancellationToken);
+        if (joining) await notifications.NotifyFullAsync(publicId, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return new(gathering);
     }
@@ -158,17 +173,18 @@ public sealed class GatheringService(AppDbContext dbContext, CampParticipationPo
     private async Task<Participant> RequireContextParticipantAsync(
         GameGathering gathering,
         long telegramUserId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, long? publishedChatId = null)
     {
         var participant = await dbContext.Participants.SingleOrDefaultAsync(
             value => value.TelegramUserId == telegramUserId,
             cancellationToken)
             ?? throw new UnauthorizedAccessException("Участник не найден.");
         var context = await dbContext.OyinQCommunities.AsNoTracking()
-            .Where(value => value.Key == gathering.CommunityKey)
+            .Where(value => value.Key == gathering.CommunityKey && (publishedChatId == null
+                || value.TelegramChatId == publishedChatId && value.IsActive && value.DeletedAt == null))
             .Select(value => new { value.Mode, value.TimeZoneId,
                 CampId = value.Camp == null ? (long?)null : value.Camp.Id })
-            .SingleAsync(cancellationToken);
+            .SingleOrDefaultAsync(cancellationToken) ?? throw new UnauthorizedAccessException("Сообщество недоступно.");
         if (GatheringAccessPolicy.RequiresRegistration(context.Mode))
         {
             var localDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(gathering.StartsAtUtc,
@@ -184,7 +200,7 @@ public sealed class GatheringService(AppDbContext dbContext, CampParticipationPo
     {
         if (!GatheringLifecycle.IsJoinOpen(gathering, now))
         {
-            throw new InvalidOperationException("Запись в этот сбор закрыта.");
+            throw new InvalidOperationException(SignupClosed);
         }
     }
 
