@@ -65,7 +65,8 @@ describe("экраны планирования", () => {
     const community = { key: "camp", name: "Кэмп", mode: "Camp" as const, timeZoneId: "Asia/Almaty" };
     const markup = renderToStaticMarkup(<GatheringDetails readOnly community={community} id="g" onBack={() => {}}
       onCancelled={() => {}} editRegistration={() => {}} openCollection={() => {}} />);
-    expect(markup).toContain("Повторить обновление");
+    expect(markup).toContain("Повторить публикацию");
+    expect(markup).not.toContain("Действия со сбором");
     expect(markup).not.toContain("Занять место");
     expect(markup).not.toContain("Изменить сбор");
     expect(markup).not.toContain("Я привезу");

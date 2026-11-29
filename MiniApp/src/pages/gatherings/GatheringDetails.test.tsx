@@ -72,19 +72,19 @@ describe("gathering detail action hierarchy", () => {
     expect(markup.indexOf("Каркассон")).toBeLessThan(markup.indexOf("Занять место"));
     expect(markup.indexOf("Занять место")).toBeLessThan(markup.indexOf("Кто играет"));
     expect(markup.indexOf("Кто играет")).toBeLessThan(markup.indexOf("Хочу сыграть"));
-    expect(markup).not.toContain("Управление сбором");
+    expect(markup).not.toContain("Действия со сбором");
     expect(markup).not.toContain("Отменить сбор");
   });
 
-  it("groups organizer tools behind a disclosure and keeps cancellation last", () => {
+  it("puts organizer actions in the overview header while the roster stays visible", () => {
     Object.assign(state.data, { currentUserStatus: "Organizer", canJoin: false, canEdit: true, canClose: true, canCancel: true, canRequestRecruitment: true });
     const markup = render();
-    const panel = markup.slice(markup.indexOf('class="card gathering-management"'), markup.indexOf('class="content-section gathering-players"'));
-    expect(panel).toContain("<details><summary>");
-    expect(panel).toContain("Изменить сбор");
-    expect(panel).toContain("Закрыть запись");
-    expect(panel.indexOf("Напомнить о сборе")).toBeLessThan(panel.indexOf("Отменить сбор"));
+    expect(markup).toContain('aria-label="Действия со сбором" aria-haspopup="dialog"');
+    expect(markup.indexOf("Действия со сбором")).toBeLessThan(markup.indexOf("<h1>"));
+    expect(markup).not.toContain("Изменить сбор");
+    expect(markup).not.toContain("Закрыть запись");
     expect(markup).not.toContain("Занять место");
+    expect(markup).toContain("Кто играет");
   });
 
   it("shows waitlist status beside leaving and disables controls while refreshing", () => {
@@ -96,13 +96,15 @@ describe("gathering detail action hierarchy", () => {
     expect(markup).not.toContain("Загрузка…");
   });
 
-  it("surfaces a failed announcement inside the open management panel", () => {
+  it("shows the publication failure and authorized retry directly without an empty actions menu", () => {
     Object.assign(state.data, { canJoin: false, publicationStatus: "Failed", canRetryPublication: true });
-    const markup = render();
-    expect(markup).toContain('<details open=""><summary>');
-    expect(markup).toContain("Объявление требует внимания");
-    expect(markup).toContain("Повторить обновление");
-    expect(markup).not.toContain("Отменить сбор");
+    expect(render()).toContain("Повторить публикацию");
+    expect(render()).not.toContain("Действия со сбором");
+    state.data.publicationStatus = "DeliveryUnknown";
+    state.data.canRetryPublication = false;
+    state.data.canEdit = true;
+    expect(render()).toContain("Telegram не подтвердил отправку");
+    expect(render()).not.toContain("Повторить публикацию");
   });
 
   it("keeps Camp box commitments beside the roster", () => {
@@ -117,7 +119,7 @@ describe("gathering detail action hierarchy", () => {
     const markup = render();
     expect(markup.indexOf("Кто играет")).toBeLessThan(markup.indexOf("Запись партии"));
     expect(markup).not.toContain("Занять место");
-    expect(markup).not.toContain("Управление сбором");
+    expect(markup).not.toContain("Действия со сбором");
   });
 
   it("shows play confirmation in the otherwise read-only admin view", () => {
@@ -126,6 +128,6 @@ describe("gathering detail action hierarchy", () => {
       id="g" onBack={() => {}} onCancelled={() => {}} editRegistration={() => {}} openCollection={() => {}} />);
     expect(markup).toContain("Запись партии");
     expect(markup).not.toContain("Занять место");
-    expect(markup).not.toContain("Управление сбором");
+    expect(markup).not.toContain("Действия со сбором");
   });
 });

@@ -8,6 +8,7 @@ import { useGatheringExpansions } from "./useGatheringExpansions";
 import { creationOperation, completeCreation, pendingCreationId } from "./gatheringCreationOperation";
 import { ComplexityBadge, ComplexityDetails } from "../../components/ComplexityBadge";
 import { WishButton } from "../../components/Wishlist";
+import { GatheringActions } from "./GatheringActions";
 import { GuestRow } from "./GuestRow";
 import { ParticipantNameEditor } from "./ParticipantNameEditor";
 import { PlayPanel } from "./PlayPanel";
@@ -323,11 +324,32 @@ export function CreateGathering({ community, bggAvailable, onDone, onBack, editR
 
 export function GatheringDetails({ community, id, onBack, onCancelled, editRegistration, openCollection, onCopy, readOnly = false }: { onCopy?: (value: GatheringDetail) => void; community: Community; id: string; onBack: () => void; onCancelled: () => void; editRegistration: () => void; openCollection: (bggId: number) => void; readOnly?: boolean }) {
   const state = useAsync(() => api<GatheringDetail>(`/gatherings/${id}?community=${encodeURIComponent(community.key)}${readOnly ? "&forAdministration=true" : ""}`), [community.key, id, readOnly]);
-  const [busy, setBusy] = useState(false); const [error, setError] = useState<string>(); const [attendanceRequired, setAttendanceRequired] = useState(false); const [editing, setEditing] = useState(false); const [cancelling, setCancelling] = useState(false); const [cancellationReason, setCancellationReason] = useState("");
-  const [recruitmentMessage, setRecruitmentMessage] = useState<string>();
-  async function requestRecruitment() { if (busy) return; setBusy(true); setError(undefined); try { const result = await api<{ message: string }>(`/gatherings/${id}/recruitment`, json("POST", { communityKey: community.key })); setRecruitmentMessage(result.message); state.reload(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); } }
+  const [busy, setBusy] = useState(false); const [error, setError] = useState<string>(); const [attendanceRequired, setAttendanceRequired] = useState(false); const [editing, setEditing] = useState(false);
+  async function requestRecruitment() {
+    if (busy) return;
+    setBusy(true); setError(undefined);
+    try {
+      const result = await api<{ queued: boolean; message: string }>(`/gatherings/${id}/recruitment`, json("POST", { communityKey: community.key }));
+      const refreshed = await state.reload();
+      return result.queued && refreshed ? undefined : result.message;
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  }
   const [guestName, setGuestName] = useState("");
-  async function action(path: string, reason?: string) { if (busy) return; setBusy(true); setError(undefined); setAttendanceRequired(false); try { await gatheringMutation(`/gatherings/${id}/${path}`, json("POST", { communityKey: community.key, reason })); telegram.success(({ join: "Вы записались на сбор", leave: "Вы вышли из сбора", close: "Запись закрыта", reopen: "Запись открыта", cancel: "Сбор отменён", "publication/retry": "Объявление опубликовано" } as Record<string, string>)[path] ?? "Изменения сохранены"); setCancelling(false); if (path === "cancel") onCancelled(); else state.reload(); } catch (e) { setAttendanceRequired(e instanceof ApiError && e.code === "camp_attendance_date_required"); setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); } }
+  async function action(path: string, reason?: string) {
+    if (busy) return false;
+    setBusy(true); setError(undefined); setAttendanceRequired(false);
+    try {
+      await gatheringMutation(`/gatherings/${id}/${path}`, json("POST", { communityKey: community.key, reason }));
+      telegram.success(({ join: "Вы записались на сбор", leave: "Вы вышли из сбора", close: "Запись закрыта", reopen: "Запись открыта", cancel: "Сбор отменён", "publication/retry": "Объявление опубликовано" } as Record<string, string>)[path] ?? "Изменения сохранены");
+      if (path === "cancel") onCancelled(); else state.reload();
+      return true;
+    } catch (e) {
+      setAttendanceRequired(e instanceof ApiError && e.code === "camp_attendance_date_required");
+      setError(e instanceof Error ? e.message : String(e));
+      return false;
+    } finally { setBusy(false); }
+  }
   async function guestAction(method: "POST" | "PUT" | "DELETE", guestId?: number, displayName?: string) { if (busy) return false; setBusy(true); setError(undefined); try { await api(`/gatherings/${id}/guests${guestId ? `/${guestId}` : ""}`, json(method, { communityKey: community.key, displayName })); telegram.success(method === "DELETE" ? "Гость удалён" : guestId ? "Имя гостя изменено" : "Гость добавлен"); if (method === "POST") setGuestName(""); state.reload(); return true; } catch (e) { setError(e instanceof Error ? e.message : String(e)); return false; } finally { setBusy(false); } }
   if (state.loading && !state.data) return <Page title="Сбор"><Loading /></Page>; if (state.error || !state.data) return <Page title="Сбор" actions={<BackButton onClick={onBack} />}><ErrorState message={state.error ?? "Сбор не найден"} retry={state.reload} /></Page>;
   const value = state.data;
@@ -346,13 +368,16 @@ export function GatheringDetails({ community, id, onBack, onCancelled, editRegis
     <Card className="gathering-overview">
       <div className="gathering-overview-top">
         <p className="gathering-date"><GameFact kind="date" label="Начало">{value.startsAtLocal ? formatLocalDateTime(value.startsAtLocal) : value.gathering.localDateTime}</GameFact></p>
-        <ComplexityBadge info={value.gathering.complexityInfo} />
+        {!readOnly && <GatheringActions value={value} busy={working} error={error} change={action} recruit={requestRecruitment}
+          edit={() => setEditing(true)} copy={value.canCopy && onCopy ? () => onCopy(value) : undefined}
+          refresh={() => { setError(undefined); state.reload(); }} />}
       </div>
       <div className="gathering-detail-hero">
         <Cover src={value.gathering.imageUrl} name={value.gathering.gameName} />
         <header className="gathering-overview-header">
           <h1>{value.gathering.bggUrl ? <a className="page-title-link" href={value.gathering.bggUrl} target="_blank" rel="noreferrer">{value.gathering.gameName}</a> : value.gathering.gameName}</h1>
           <p className="gathering-organizer"><span className="muted">Собирает</span> <ContactLink url={organizer?.contactUrl}>{organizer?.name ?? value.gathering.organizerName}</ContactLink></p>
+          <ComplexityBadge info={value.gathering.complexityInfo} />
         </header>
       </div>
       <div className="gathering-summary">
@@ -377,36 +402,18 @@ export function GatheringDetails({ community, id, onBack, onCancelled, editRegis
       </section>}
     </Card>
     <div className="gathering-feedback">
+    {canManage && value.publicationStatus === "Failed" && <Notice kind="danger">
+      <p>Не удалось опубликовать или обновить объявление в Telegram.</p>
+      {value.canRetryPublication && <button disabled={working} onClick={() => action("publication/retry")}>Повторить публикацию</button>}
+    </Notice>}
+    {canManage && value.publicationStatus === "DeliveryUnknown" && <Notice kind="warning">Telegram не подтвердил отправку. Проверьте объявление в группе.</Notice>}
+    {canManage && ["Pending", "Preparing", "Delivering"].includes(value.publicationStatus) && <Notice>
+      Объявление обновляется. <button className="ghost" disabled={working} onClick={state.reload}>Проверить статус</button>
+    </Notice>}
     {!readOnly && <BotStartNotice required={value.botStartRequired} startUrl={value.startUrl} refresh={state.reload} />}
     {error && <Notice kind="danger"><p>{error}</p>{attendanceRequired && <button onClick={editRegistration}>Изменить дни участия</button>}</Notice>}
     </div>
-    {value.canCopy && onCopy && <button onClick={() => onCopy(value)}>Повторить сбор</button>}
     {value.hasStarted && <div className="gathering-context-note"><Notice>Сбор уже начался. Запись и изменение времени закрыты.</Notice></div>}
-    {canManage && <Card className="gathering-management">
-      <details open={["Failed", "DeliveryUnknown"].includes(value.publicationStatus) ? true : undefined}>
-        <summary><span><strong>Управление сбором</strong><small>{["Failed", "DeliveryUnknown"].includes(value.publicationStatus) ? "Объявление требует внимания" : "Настройки, запись и приглашение игроков"}</small></span></summary>
-        <div className="gathering-management-content">
-          {!readOnly && (value.canEdit || value.canClose || value.canReopen) && <div className="gathering-management-buttons">
-            {value.canEdit && <button disabled={working} onClick={() => setEditing(true)}>Изменить сбор</button>}
-            {value.canClose && <button disabled={working} onClick={() => action("close")}>Закрыть запись</button>}
-            {value.canReopen && <button disabled={working} onClick={() => action("reopen")}>Открыть запись</button>}
-          </div>}
-          {value.publicationStatus === "Failed" && <Notice kind="danger"><p>Объявление в Telegram не удалось обновить. Оно может показывать прежние данные.</p>{value.canRetryPublication && <button disabled={working} onClick={() => action("publication/retry")}>Повторить обновление</button>}</Notice>}
-          {value.publicationStatus === "DeliveryUnknown" && <Notice kind="warning">Проверьте объявление в группе: Telegram не подтвердил отправку. Автоматического повтора не будет.</Notice>}
-          {["Pending", "Preparing", "Delivering"].includes(value.publicationStatus) && <Notice>Объявление ожидает публикации или обновляется. <button className="ghost" onClick={state.reload}>Обновить статус</button></Notice>}
-          {!readOnly && (value.canRequestRecruitment || recruitmentMessage || value.recruitmentDelivery) && <section className="gathering-recruitment-action">
-            <h3>Пригласить игроков</h3>
-            {value.canRequestRecruitment && <><p className="muted">В группу придёт список ближайших сборов, которым нужны игроки.</p><button disabled={working} onClick={() => void requestRecruitment()}>Напомнить о сборе</button></>}
-            {recruitmentMessage && <Notice>{recruitmentMessage}</Notice>}
-            {value.recruitmentDelivery && <div className="gathering-delivery-status"><p className="muted" role="status">{value.recruitmentDelivery}</p><button className="ghost" disabled={working} onClick={state.reload}>Обновить статус</button></div>}
-          </section>}
-          {!readOnly && value.canCancel && <div className="gathering-cancel-action">
-            {!cancelling && <button className="danger ghost" disabled={working} onClick={() => setCancelling(true)}>Отменить сбор</button>}
-    {cancelling && <div className="form-grid gathering-cancel-form"><h3>Отмена сбора</h3><Field label="Причина" hint="Необязательно; участники увидят её в уведомлении"><textarea maxLength={500} value={cancellationReason} onChange={event => setCancellationReason(event.target.value)} /></Field><div className="row"><button onClick={() => setCancelling(false)}>Оставить сбор</button><button className="danger" disabled={working} onClick={async () => { if (await telegram.confirm("Отменить сбор? Возобновить его будет нельзя.")) await action("cancel", cancellationReason.trim() || undefined); }}>{busy ? "Отменяем…" : "Подтвердить отмену"}</button></div></div>}
-          </div>}
-        </div>
-      </details>
-    </Card>}
     <section className="content-section gathering-players">
       <div className="row gathering-section-heading"><h2>Кто играет</h2><span className="muted">{value.gathering.occupiedSeats} / {value.maximumPlayers}</span></div>
       <ul className="participant-roster gathering-roster">
