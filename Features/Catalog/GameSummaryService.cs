@@ -10,7 +10,8 @@ using oyinQ.Bot.Integrations.OpenAI;
 namespace oyinQ.Bot.Features.Catalog;
 
 public sealed class GameSummaryService(AppDbContext db, IOptions<OpenAiOptions> options, TimeProvider clock,
-    ILogger<GameSummaryService>? logger = null, IBoardGameGeekClient? bgg = null, IOptions<BggOptions>? bggOptions = null)
+    ILogger<GameSummaryService>? logger = null, IBoardGameGeekClient? bgg = null, IOptions<BggOptions>? bggOptions = null,
+    GameSummaryHydrationQueue? hydration = null)
 {
     internal GameSummarySources Sources { get; } = new(db, clock);
 
@@ -21,55 +22,55 @@ public sealed class GameSummaryService(AppDbContext db, IOptions<OpenAiOptions> 
     {
         var game = await db.GameSummaries.AsNoTracking().SingleOrDefaultAsync(x => x.BggId == bggId, ct);
         var now = clock.GetUtcNow();
-        return new(Display(game), game is not null && Eligible(game) && (game.LeaseUntil > now ||
+        // The optional source lookup may be running on a different instance. Permit the
+        // existing bounded read-only polling window while an approved source can still arrive.
+        var canWaitForSource = hydration is not null && NeedsBggSource(game) && CanLoadBggSource(bggId);
+        return new(Display(game), canWaitForSource || game is not null && Eligible(game) && (game.LeaseUntil > now ||
             game.Attempts < GameSummaryProcessor.MaxAttempts && game.NextAttemptAt <= now.AddMinutes(1)));
     }
 
     public async Task<string?> DemandAsync(long bggId, CancellationToken ct)
     {
         var game = await db.GameSummaries.AsNoTracking().SingleOrDefaultAsync(x => x.BggId == bggId, ct);
-        if (game is null && bggId > 0 && options.Value.IsAvailable && options.Value.AllowBggContent
-            && bggOptions?.Value.IsAvailable == true && bgg is not null)
-        {
-            // Older collections predate the shared source cache. Fetch just this base game,
-            // without expanding its catalogue or trusting the participant's saved text.
-            using var lookup = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            lookup.CancelAfter(TimeSpan.FromSeconds(4));
-            try
-            {
-                var items = await bgg.GetItemsByIdsAsync([bggId], lookup.Token);
-                var source = items.FirstOrDefault(x => !x.IsExpansion && x.Game.BggId == bggId)?.Game;
-                if (source is not null && !string.IsNullOrWhiteSpace(source.Description))
-                {
-                    await Sources.RecordBggSourceAsync(bggId, source.Name, source.Description, ct);
-                    game = await db.GameSummaries.AsNoTracking().SingleOrDefaultAsync(x => x.BggId == bggId, ct);
-                }
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException or InvalidDataException or XmlException)
-            {
-                logger?.LogDebug("BGG description unavailable for game {BggId}", bggId);
-            }
-        }
+        if (!(NeedsBggSource(game) && CanLoadBggSource(bggId) && hydration?.Request(bggId) == true))
+            await RequestGenerationAsync(game, ct);
+        return Display(game);
+    }
+
+    internal async Task HydrateAsync(long bggId, CancellationToken ct)
+    {
+        var game = await db.GameSummaries.AsNoTracking().SingleOrDefaultAsync(x => x.BggId == bggId, ct);
+        if (NeedsBggSource(game) && await TryRecordBggSourceAsync(bggId, ct))
+            game = await db.GameSummaries.AsNoTracking().SingleOrDefaultAsync(x => x.BggId == bggId, ct);
+        await RequestGenerationAsync(game, ct);
+    }
+
+    private static bool NeedsBggSource(GameSummary? game) => game is null
+        or { Source: GameDescriptionSource.BoardGameGeek, BggMechanics: null, ShortDescriptionRu: null };
+
+    private async Task RequestGenerationAsync(GameSummary? game, CancellationToken ct)
+    {
         var now = clock.GetUtcNow();
-        if (game is null || !Eligible(game))
-        {
-            logger?.LogDebug("Game summary {BggId} model {Model} skipped: {Reason}", bggId, options.Value.Model,
-                game is null ? "MissingSource" : !options.Value.IsAvailable ? options.Value.ConfigurationFailure.ToString() : "ForbiddenSource");
-            return Display(game);
-        }
+        if (game is null || !Eligible(game)) return;
         if (game.GeneratedFromHash != game.SourceHash &&
             (game.Attempts == 0 && game.NextAttemptAt is null ||
              game.Attempts >= GameSummaryProcessor.MaxAttempts && game.NextAttemptAt <= now))
         {
-            await db.GameSummaries.Where(x => x.BggId == bggId && x.SourceHash == game.SourceHash &&
+            await db.GameSummaries.Where(x => x.BggId == game.BggId && x.SourceHash == game.SourceHash &&
                     x.Attempts == game.Attempts && x.NextAttemptAt == game.NextAttemptAt && x.GeneratedFromHash != x.SourceHash)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.NextAttemptAt, now).SetProperty(x => x.Attempts, 0), ct);
         }
-        return Display(game);
     }
 
     public async Task<bool> RegenerateAsync(long bggId, CancellationToken ct)
     {
+        // Enrich just this legacy source before taking the database lock. If BGG is unavailable,
+        // the existing approved description can still be used.
+        if (options.Value is { IsAvailable: true, AllowBggContent: true } &&
+            await db.GameSummaries.AnyAsync(x => x.BggId == bggId && x.Source == GameDescriptionSource.BoardGameGeek
+                && x.BggMechanics == null, ct))
+            await TryRecordBggSourceAsync(bggId, ct);
+
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await GameSummaryProcessor.LockBudgetAsync(db, ct);
         var game = await db.GameSummaries.FromSqlInterpolated(
@@ -86,6 +87,30 @@ public sealed class GameSummaryService(AppDbContext db, IOptions<OpenAiOptions> 
                 .SetProperty(x => x.Attempts, 0).SetProperty(x => x.NextAttemptAt, now), ct);
         await tx.CommitAsync(ct);
         return true;
+    }
+
+    private bool CanLoadBggSource(long bggId) => bggId > 0 && options.Value is { IsAvailable: true, AllowBggContent: true }
+        && bggOptions?.Value.IsAvailable == true && bgg is not null;
+
+    private async Task<bool> TryRecordBggSourceAsync(long bggId, CancellationToken ct)
+    {
+        if (!CanLoadBggSource(bggId) || bgg is null) return false;
+        // Query just the base game. An owned or imported snapshot cannot establish provenance.
+        using var lookup = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        lookup.CancelAfter(TimeSpan.FromSeconds(4));
+        try
+        {
+            var items = await bgg.GetItemsByIdsAsync([bggId], lookup.Token);
+            var source = items.FirstOrDefault(x => !x.IsExpansion && x.Game.BggId == bggId)?.Game;
+            if (source is null || string.IsNullOrWhiteSpace(source.Description)) return false;
+            await Sources.RecordBggSourceAsync(source, ct);
+            return true;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException or InvalidDataException or XmlException)
+        {
+            logger?.LogDebug("BGG description unavailable for game {BggId}", bggId);
+            return false;
+        }
     }
 
     private bool Eligible(GameSummary game) => options.Value.IsAvailable &&

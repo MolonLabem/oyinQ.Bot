@@ -3,7 +3,9 @@ namespace oyinQ.Bot.Integrations.OpenAI;
 public enum GameDescriptionSource { Owned = 1, Licensed, BoardGameGeek }
 
 // Only reviewed game metadata may cross this boundary. No application entity is serialized.
-public sealed record GameDescriptionInput(GameDescriptionSource Source, string Title, string Description);
+public sealed record GameDescriptionInput(GameDescriptionSource Source, string Title, string Description,
+    IReadOnlyList<string>? Mechanics = null, IReadOnlyList<string>? Categories = null,
+    IReadOnlyList<string>? Subdomains = null);
 
 public enum GameDescriptionFailure
 {

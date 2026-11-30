@@ -39,7 +39,7 @@ public static partial class GameDescriptionText
         return raw;
     }
 
-    public static bool IsValidRussian(string? text, int maxLength)
+    public static bool IsValidRussian(string? text, int maxLength, int maxSentences = 2)
     {
         if (string.IsNullOrWhiteSpace(text) || text.Length > maxLength || HasMarkup(text)
             || ServiceText().IsMatch(text) || ContactOrCredential().IsMatch(text)
@@ -47,9 +47,19 @@ public static partial class GameDescriptionText
             || Unfinished().IsMatch(text)) return false;
         var words = RussianWords().Matches(text);
         if (words.Count < 2 || words.Sum(m => m.Length) * 2 < text.Count(char.IsLetter)) return false;
-        var ends = SentenceEnds(text).Take(3).ToArray();
-        return ends.Length is 1 or 2 && ends[^1] == text.Length;
+        var ends = SentenceEnds(text).Take(maxSentences + 1).ToArray();
+        return ends.Length > 0 && ends.Length <= maxSentences && ends[^1] == text.Length;
     }
+
+    internal static string[] CleanTaxonomy(IEnumerable<string>? labels) => (labels ?? [])
+        .Where(label => !string.IsNullOrWhiteSpace(label) && !HasPrivateMarkers(label))
+        .Select(label => CleanSource(label, 120))
+        .OfType<string>()
+        .Where(label => !HasPrivateMarkers(label))
+        .Order(StringComparer.Ordinal)
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .Take(32)
+        .ToArray();
 
     internal static bool HasPrivateMarkers(string text) => ContactOrCredential().IsMatch(text);
 

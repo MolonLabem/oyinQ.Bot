@@ -8,6 +8,9 @@ public sealed class GameSummary
     public GameDescriptionSource Source { get; set; }
     public string Title { get; set; } = "";
     public string Description { get; set; } = "";
+    public string[]? BggMechanics { get; set; }
+    public string[]? BggCategories { get; set; }
+    public string[]? BggSubdomains { get; set; }
     public string SourceHash { get; set; } = "";
     public string? ShortDescriptionRu { get; set; }
     public GameDescriptionSource? SummarySource { get; set; }

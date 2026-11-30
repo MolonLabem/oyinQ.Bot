@@ -64,7 +64,8 @@ public sealed class GameSummaryProcessor(AppDbContext db, OpenAiGameDescriptionC
             ORDER BY "NextAttemptAt", "BggId" LIMIT 1 FOR UPDATE
             """).AsTracking().FirstOrDefaultAsync(ct);
         if (game is null) return null;
-        var input = new GameDescriptionInput(game.Source, game.Title, game.Description);
+        var input = new GameDescriptionInput(game.Source, game.Title, game.Description,
+            game.BggMechanics, game.BggCategories, game.BggSubdomains);
         int reservation = client.EstimateMaxTokens(input);
         if (reservation <= 0)
         {
@@ -201,7 +202,7 @@ public sealed class GameSummaryProcessor(AppDbContext db, OpenAiGameDescriptionC
 }
 
 public sealed class GameSummaryWorker(IServiceScopeFactory scopes, IOptions<OpenAiOptions> options,
-    TimeProvider clock, ILogger<GameSummaryWorker> logger) : BackgroundService
+    TimeProvider clock, ILogger<GameSummaryWorker> logger, GameSummaryHydrationQueue hydration) : BackgroundService
 {
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -210,7 +211,27 @@ public sealed class GameSummaryWorker(IServiceScopeFactory scopes, IOptions<Open
             logger.LogInformation("Game summary worker idle: {Reason}", options.Value.ConfigurationFailure);
             return Task.CompletedTask;
         }
-        return Task.WhenAll(Enumerable.Range(0, options.Value.MaxConcurrency).Select(_ => RunAsync(stoppingToken)));
+        return Task.WhenAll(Enumerable.Range(0, options.Value.MaxConcurrency).Select(_ => RunAsync(stoppingToken))
+            .Append(RunHydrationAsync(stoppingToken)));
+    }
+
+    private async Task RunHydrationAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try { await hydration.ProcessNextAsync(HydrateAsync, ct); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+            catch (Exception ex)
+            {
+                logger.LogWarning("Game summary source lookup failed ({ErrorType})", ex.GetType().Name);
+            }
+        }
+    }
+
+    private async Task HydrateAsync(long bggId, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<GameSummaryService>().HydrateAsync(bggId, ct);
     }
 
     private async Task RunAsync(CancellationToken ct)

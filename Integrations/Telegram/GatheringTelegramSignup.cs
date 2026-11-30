@@ -27,7 +27,7 @@ public sealed class GatheringTelegramSignup(AppDbContext db, ITelegramBotClient 
     {
         var answer = "Это объявление недоступно.";
         var alert = true;
-        var refresh = false;
+        GameGathering? edited = null;
         try
         {
             var receipt = await db.GameGatherings.AsNoTracking().Where(g => g.PublicId == id)
@@ -48,7 +48,7 @@ public sealed class GatheringTelegramSignup(AppDbContext db, ITelegramBotClient 
                         _ => "Вы сняли запись. Чтобы записаться снова, нажмите кнопку ещё раз."
                     };
                 alert = false;
-                refresh = gathering.PublicationStatus == GatheringPublicationStatus.Pending;
+                edited = gathering;
             }
         }
         catch (GatheringScheduleConflictException) { answer = "На это время у вас уже есть игра. Чтобы подтвердить запись, нажмите «Открыть сбор»."; }
@@ -62,8 +62,11 @@ public sealed class GatheringTelegramSignup(AppDbContext db, ITelegramBotClient 
             logger.LogWarning("Could not confirm Telegram signup for gathering {Id} ({ErrorType}).", id, e.GetType().Name);
             answer = "Не удалось подтвердить запись. Откройте сбор, чтобы проверить состав.";
         }
-        await bot.AnswerCallbackQuery(callback.Id, answer, showAlert: alert, cancellationToken: ct);
-        if (refresh) await publications.PublishAsync(id, ct);
+        try { await bot.AnswerCallbackQuery(callback.Id, answer, showAlert: alert, cancellationToken: ct); }
+        finally
+        {
+            if (edited is not null) publications.NotifyPending(edited);
+        }
     }
 
     private async Task<GatheringMutationResult> JoinAsync(Guid id, string key, long user, TelegramPublicationMessage origin, CancellationToken ct)

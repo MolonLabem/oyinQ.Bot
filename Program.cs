@@ -114,10 +114,12 @@ builder.Services.AddHttpClient<OpenAiGameDescriptionClient>(client => client.Tim
 builder.Services.AddScoped<GameSummaryService>();
 builder.Services.AddScoped<GameSummarySources>();
 builder.Services.AddScoped<GameSummaryProcessor>();
+builder.Services.AddSingleton<GameSummaryHydrationQueue>();
 builder.Services.AddHostedService<GameSummaryWorker>();
 builder.Services.AddScoped<GameWishService>();
 builder.Services.AddScoped<WishTimeProposalService>();
 builder.Services.AddSingleton<WishTimePublicationSignal>();
+builder.Services.AddSingleton<GatheringPublicationSignal>();
 builder.Services.AddScoped<WishTimePublication>();
 builder.Services.AddScoped<CampWishlistService>();
 builder.Services.AddScoped<RecruitmentDigestService>();
@@ -331,7 +333,6 @@ app.MapPost(
         HttpRequest request,
         IOptions<BotOptions> options,
         TelegramWebhookUpdateParser parser,
-        TelegramUpdateHandler handler,
         CancellationToken cancellationToken) =>
     {
         if (!string.Equals(
@@ -356,6 +357,7 @@ app.MapPost(
 
         try
         {
+            var handler = request.HttpContext.RequestServices.GetRequiredService<TelegramUpdateHandler>();
             await handler.HandleAsync(update, cancellationToken);
             return Results.Ok();
         }

@@ -6,7 +6,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using oyinQ.Bot.Common.Options;
 using oyinQ.Bot.Data;
+using oyinQ.Bot.Data.Entities;
 using oyinQ.Bot.Features.Catalog;
+using oyinQ.Bot.Integrations;
 using oyinQ.Bot.Integrations.BoardGameGeek;
 using oyinQ.Bot.Integrations.OpenAI;
 
@@ -26,10 +28,12 @@ public sealed partial class PostgreSqlStabilizationTests
     private sealed class SummaryHandler(Func<Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
         public int Calls;
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        public Func<HttpRequestMessage, CancellationToken, Task>? InspectRequest { get; init; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Interlocked.Increment(ref Calls);
-            return send();
+            if (InspectRequest is not null) await InspectRequest(request, ct);
+            return await send();
         }
     }
 
@@ -49,6 +53,9 @@ public sealed partial class PostgreSqlStabilizationTests
         TimeProvider clock, HttpClient http) =>
         new(db, new(settings, http), settings, clock, NullLogger<GameSummaryProcessor>.Instance);
 
+    private static ExternalGame SummaryBggGame(long id, string title, string? description) =>
+        new(id, title, null, null, null, null, Description: description);
+
     [PostgreSqlFact]
     public async Task OpeningLegacyGameFetchesPublicBaseTextOnceAndPublishesRussianSummary()
     {
@@ -58,21 +65,88 @@ public sealed partial class PostgreSqlStabilizationTests
         var bggSettings = Options.Create(new BggOptions { ApiToken = "test" });
         var source = new SummaryHandler(() => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
         {
-            Content = new StringContent("""<items><item type="boardgame" id="42"><name type="primary" value="Routes"/><description>Players choose routes and collect cargo.</description></item></items>""")
+            Content = new StringContent("""
+                <items><item type="boardgame" id="42"><name type="primary" value="Routes"/>
+                <description>Players choose routes and collect cargo.</description>
+                <link type="boardgamemechanic" id="2081" value="Network and Route Building"/>
+                <link type="boardgamecategory" id="1011" value="Transportation"/>
+                <link type="boardgamesubdomain" id="5497" value="Strategy Games"/>
+                </item></items>
+                """)
         }));
         using var bggHttp = new HttpClient(source) { BaseAddress = new Uri("https://bgg.test") };
-        var service = new GameSummaryService(db, settings, Time, bgg: new BoardGameGeekClient(bggHttp, bggSettings), bggOptions: bggSettings);
+        var hydration = new GameSummaryHydrationQueue();
+        var service = new GameSummaryService(db, settings, Time, bgg: new BoardGameGeekClient(bggHttp, bggSettings),
+            bggOptions: bggSettings, hydration: hydration);
         Assert.Null((await service.ReadViewAsync(42, default)).ShortDescriptionRu);
         Assert.Equal(0, source.Calls);
         Assert.Null(await service.DemandAsync(42, default));
+        Assert.Equal(0, source.Calls); // Opening a card cannot wait for BGG.
         Assert.True((await service.ReadViewAsync(42, default)).Pending);
         Assert.Null(await service.DemandAsync(42, default));
+        Assert.Equal(0, source.Calls);
+        Assert.Empty(await db.GameSummaries.ToArrayAsync());
+        using var waitForWork = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await hydration.ProcessNextAsync(service.HydrateAsync, waitForWork.Token);
         Assert.Equal(1, source.Calls);
-        using var openAi = new HttpClient(new SummaryHandler(() => Task.FromResult(SummaryResponse())));
+        Assert.True((await service.ReadViewAsync(42, default)).Pending);
+        using var openAi = new HttpClient(new SummaryHandler(() => Task.FromResult(SummaryResponse()))
+        {
+            InspectRequest = async (request, ct) =>
+            {
+                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+                using var input = JsonDocument.Parse(body.RootElement.GetProperty("input").GetString()!);
+                Assert.Equal("Network and Route Building", input.RootElement.GetProperty("mechanics")[0].GetString());
+                Assert.Equal("Transportation", input.RootElement.GetProperty("categories")[0].GetString());
+                Assert.Equal("Strategy Games", input.RootElement.GetProperty("subdomains")[0].GetString());
+            }
+        });
         Assert.True(await SummaryProcessor(db, settings, Time, openAi).ProcessOneAsync(default));
         Assert.Equal(new GameSummaryView(SummaryText, false), await service.ReadViewAsync(42, default));
-        await service.Sources.RecordBggSourceAsync(43, "Игра", "Игроки строят города.", default);
+        await service.Sources.RecordBggSourceAsync(SummaryBggGame(43, "Игра", "Игроки строят города."), default);
         Assert.Equal("Игроки строят города.", await service.ReadAsync(43, default));
+    }
+
+    [PostgreSqlFact]
+    public async Task ExplicitRegenerationEnrichesALegacySourceAndKeepsTheCachedSummaryUntilSuccess()
+    {
+        await using var database = await Database.CreateAsync();
+        await using var db = database.Open();
+        db.GameSummaries.Add(new GameSummary
+        {
+            BggId = 42, Source = GameDescriptionSource.BoardGameGeek, Title = "Routes", Description = SourceText,
+            SourceHash = "legacy", GeneratedFromHash = "legacy", ShortDescriptionRu = SummaryText,
+            SummarySource = GameDescriptionSource.BoardGameGeek
+        });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var settings = SummarySettings(bgg: true);
+        var bggSettings = Options.Create(new BggOptions { ApiToken = "test" });
+        var provider = new SummaryHandler(() => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""
+                <items><item type="boardgame" id="42"><name type="primary" value="Routes"/>
+                <description>Players choose routes and collect cargo.</description>
+                <link type="boardgamemechanic" id="2081" value="Network and Route Building"/>
+                </item></items>
+                """)
+        }));
+        using var bggHttp = new HttpClient(provider) { BaseAddress = new Uri("https://bgg.test") };
+        var service = new GameSummaryService(db, settings, Time, bgg: new BoardGameGeekClient(bggHttp, bggSettings), bggOptions: bggSettings);
+        Assert.Equal(SummaryText, await service.DemandAsync(42, default));
+        Assert.Equal(new GameSummaryView(SummaryText, false), await service.ReadViewAsync(42, default));
+        Assert.Equal(0, provider.Calls);
+
+        Assert.True(await service.RegenerateAsync(42, default));
+        Assert.Equal(new GameSummaryView(SummaryText, true), await service.ReadViewAsync(42, default));
+        Assert.Equal(1, provider.Calls);
+        Assert.Equal(new[] { "Network and Route Building" },
+            (await db.GameSummaries.AsNoTracking().SingleAsync()).BggMechanics);
+
+        const string updated = "Игроки соединяют острова маршрутами. За доставленные грузы они получают очки.";
+        using var openAi = new HttpClient(new SummaryHandler(() => Task.FromResult(SummaryResponse(updated))));
+        Assert.True(await SummaryProcessor(db, settings, Time, openAi).ProcessOneAsync(default));
+        Assert.Equal(new GameSummaryView(updated, false), await service.ReadViewAsync(42, default));
     }
 
     [PostgreSqlFact]
@@ -83,15 +157,15 @@ public sealed partial class PostgreSqlStabilizationTests
         var settings = SummarySettings();
         var summaries = new GameSummaryService(db, settings, Time);
         Assert.Null(await summaries.DemandAsync(99, default));
-        await summaries.Sources.RecordBggSourceAsync(98, "Game", "  ", default);
+        await summaries.Sources.RecordBggSourceAsync(SummaryBggGame(98, "Game", "  "), default);
         Assert.Empty(await db.GameSummaries.ToArrayAsync());
         await Assert.ThrowsAsync<ArgumentException>(() => summaries.Sources.SetLicensedSourceAsync(9, "<b></b>", SourceText, default));
 
         for (int id = 1; id <= 3; id++)
-            await summaries.Sources.RecordBggSourceAsync(id, "Provider title", SourceText, default);
+            await summaries.Sources.RecordBggSourceAsync(SummaryBggGame(id, "Provider title", SourceText), default);
         await summaries.Sources.SetLicensedSourceAsync(2, "Publisher title", "A publisher sentence.", default);
-        await summaries.Sources.RecordBggSourceAsync(2, "Provider title", "A later BGG response.", default);
-        await summaries.Sources.RecordBggSourceAsync(3, "Provider title", SourceText + " " + new string('x', 305) + ".", default);
+        await summaries.Sources.RecordBggSourceAsync(SummaryBggGame(2, "Provider title", "A later BGG response."), default);
+        await summaries.Sources.RecordBggSourceAsync(SummaryBggGame(3, "Provider title", SourceText + " " + new string('x', 305) + "."), default);
         Assert.Null(await summaries.DemandAsync(1, default));
         Assert.Null(await summaries.DemandAsync(3, default));
         Assert.Null(await summaries.ReadAsync(2, default));

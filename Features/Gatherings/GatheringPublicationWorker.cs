@@ -19,21 +19,35 @@ public sealed class WishTimePublicationSignal : IDisposable
     public void Dispose() => signal.Dispose();
 }
 
+public sealed class GatheringPublicationSignal : IDisposable
+{
+    private readonly SemaphoreSlim signal = new(0, 1);
+
+    internal void Notify()
+    {
+        lock (signal)
+            if (signal.CurrentCount == 0) signal.Release();
+    }
+
+    internal Task<bool> WaitAsync(CancellationToken ct) => signal.WaitAsync(TimeSpan.FromSeconds(15), ct);
+    public void Dispose() => signal.Dispose();
+}
+
 public sealed class GatheringPublicationWorker(IServiceScopeFactory scopes, TimeProvider time, ILogger<GatheringPublicationWorker> logger,
-    WishTimePublicationSignal signal) : BackgroundService
+    WishTimePublicationSignal signal, GatheringPublicationSignal gatherings) : BackgroundService
 {
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
         Task.WhenAll(RunGatheringsAsync(stoppingToken), RunProposalsAsync(stoppingToken));
 
     private async Task RunGatheringsAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15), time);
-        do
+        while (!stoppingToken.IsCancellationRequested)
         {
             try { await PublishGatheringsAsync(stoppingToken); }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
             catch (Exception e) { logger.LogError(e, "Gathering publication recovery failed"); }
-        } while (await timer.WaitForNextTickAsync(stoppingToken));
+            await gatherings.WaitAsync(stoppingToken);
+        }
     }
 
     private async Task PublishGatheringsAsync(CancellationToken ct)

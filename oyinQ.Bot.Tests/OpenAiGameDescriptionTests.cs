@@ -167,7 +167,7 @@ public class OpenAiGameDescriptionTests
     [InlineData("completed", "output_text", "Вот краткое описание. Игроки торгуют товарами.")]
     [InlineData("completed", "output_text", "# Торговля\nИгроки торгуют между островами.")]
     [InlineData("completed", "output_text", "Игроки **прокладывают** пути.")]
-    [InlineData("completed", "output_text", "Игроки прокладывают пути. Потом они торгуют. Купцы побеждают.")]
+    [InlineData("completed", "output_text", "Игроки прокладывают пути. Потом они торгуют. Грузы приносят деньги. Богатейший купец побеждает.")]
     [InlineData("completed", "output_text", "Игроки прокладывают пути, чтобы.")]
     [InlineData("completed", "output_text", "Игроки торгуют...")]
     public async Task InvalidOrIncompleteOutputIsDiscardedAndUsageIsReported(string status, string type, string text)
@@ -178,6 +178,48 @@ public class OpenAiGameDescriptionTests
         Assert.Null(result.Text);
         Assert.Equal(GameDescriptionFailure.InvalidResponse, result.Failure);
         Assert.Equal(207, result.Usage?.TotalTokens);
+    }
+
+    [Fact]
+    public async Task ACompleteThreeSentenceSummaryIsAccepted()
+    {
+        const string text = "Это соревновательная игра про торговые маршруты. Игроки соединяют острова и выбирают, какие грузы продать. Побеждает самый богатый купец.";
+        using var http = Http((_, _) => Task.FromResult(Json(HttpStatusCode.OK, Completed(text))));
+        var client = new OpenAiGameDescriptionClient(Options.Create(new OpenAiOptions { Enabled = true, ApiKey = "stub" }), http);
+
+        var result = await client.GenerateAsync(Game, default);
+
+        Assert.Equal(GameDescriptionFailure.None, result.Failure);
+        Assert.Equal(text, result.Text);
+    }
+
+    [Fact]
+    public async Task OnlyApprovedBggTaxonomyIsIncludedInTheRequest()
+    {
+        var sent = new List<JsonElement>();
+        using var http = Http(async (request, ct) =>
+        {
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+            using var data = JsonDocument.Parse(body.RootElement.GetProperty("input").GetString()!);
+            sent.Add(data.RootElement.Clone());
+            return Json(HttpStatusCode.OK, Completed(Summary));
+        });
+        var client = new OpenAiGameDescriptionClient(Options.Create(new OpenAiOptions
+            { Enabled = true, ApiKey = "stub", AllowBggContent = true }), http);
+        var provider = Game with { Source = GameDescriptionSource.BoardGameGeek,
+            Mechanics = ["Network and Route Building", "<b>Auction / Bidding</b>", "Auction / Bidding", "@fixture_name"],
+            Categories = ["Transportation"], Subdomains = ["Strategy Games"] };
+
+        Assert.Equal(GameDescriptionFailure.None, (await client.GenerateAsync(provider, default)).Failure);
+        Assert.Equal(GameDescriptionFailure.None,
+            (await client.GenerateAsync(provider with { Source = GameDescriptionSource.Licensed }, default)).Failure);
+
+        Assert.Equal(new[] { "categories", "description", "mechanics", "subdomains", "title" }, sent[0].EnumerateObject().Select(x => x.Name).Order());
+        Assert.Equal(new[] { "Auction / Bidding", "Network and Route Building" },
+            sent[0].GetProperty("mechanics").EnumerateArray().Select(x => x.GetString()));
+        Assert.Equal("Transportation", sent[0].GetProperty("categories")[0].GetString());
+        Assert.Equal("Strategy Games", sent[0].GetProperty("subdomains")[0].GetString());
+        Assert.Equal(new[] { "description", "title" }, sent[1].EnumerateObject().Select(x => x.Name).Order());
     }
 
     [Fact]

@@ -10,8 +10,15 @@ namespace oyinQ.Bot.Features.Gatherings;
 
 public sealed class GatheringPublicationService(
     AppDbContext dbContext, ICommunityStore communityStore, GatheringTelegramPublisher publisher,
-    TimeProvider timeProvider, ILogger<GatheringPublicationService> logger, GameSummaryService? summaries = null)
+    TimeProvider timeProvider, ILogger<GatheringPublicationService> logger, GameSummaryService? summaries = null,
+    GatheringPublicationSignal? signal = null)
 {
+    internal void NotifyPending(GameGathering gathering)
+    {
+        // The mutation has already recorded Pending in PostgreSQL. The signal only brings the next scan forward.
+        if (gathering.PublicationStatus == GatheringPublicationStatus.Pending) signal?.Notify();
+    }
+
     public async Task<bool> PublishAsync(Guid publicId, CancellationToken cancellationToken)
     {
         Guid attempt;

@@ -995,6 +995,15 @@ namespace oyinQ.Bot.Data.Migrations
                     b.Property<int>("Attempts")
                         .HasColumnType("integer");
 
+                    b.PrimitiveCollection<string[]>("BggCategories")
+                        .HasColumnType("text[]");
+
+                    b.PrimitiveCollection<string[]>("BggMechanics")
+                        .HasColumnType("text[]");
+
+                    b.PrimitiveCollection<string[]>("BggSubdomains")
+                        .HasColumnType("text[]");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasColumnType("text");

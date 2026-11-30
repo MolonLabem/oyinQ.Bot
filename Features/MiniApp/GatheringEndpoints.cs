@@ -274,7 +274,7 @@ internal static class GatheringEndpoints
                 new(startsAt, body.MinimumPlayers, body.DesiredPlayers, body.MaximumPlayers,
                     body.Description, body.CanTeachRules, body.SelectedExpansionIds ?? [], body.ConfirmScheduleConflict,
                     body.AddExpansionToCollectionIds, body.BringExpansionIds, body.ParticipantNames), cancellationToken);
-            await publication.PublishAsync(publicId, cancellationToken);
+            publication.NotifyPending(result.Gathering);
             return Results.NoContent();
         }
         catch (Exception exception) { return MiniAppEndpointSupport.FromException(exception); }
@@ -336,7 +336,7 @@ internal static class GatheringEndpoints
                     access.Identity.TelegramUserId, now, cancellationToken),
                 _ => throw new InvalidOperationException("Неизвестное действие с гостем.")
             };
-            await publication.PublishAsync(publicId, cancellationToken);
+            publication.NotifyPending(result.Gathering);
             return Results.NoContent();
         }
         catch (Exception exception) { return MiniAppEndpointSupport.FromException(exception); }
@@ -358,7 +358,7 @@ internal static class GatheringEndpoints
                     timeProvider.GetUtcNow(), cancellationToken, body.ConfirmScheduleConflict)
                 : await service.LeaveAsync(publicId, body.CommunityKey, access.Identity.TelegramUserId,
                     timeProvider.GetUtcNow(), cancellationToken);
-            await publication.PublishAsync(publicId, cancellationToken);
+            publication.NotifyPending(result.Gathering);
             return Results.NoContent();
         }
         catch (Exception exception) { return MiniAppEndpointSupport.FromException(exception); }
@@ -374,9 +374,9 @@ internal static class GatheringEndpoints
         if (access is null) return Results.Forbid();
         try
         {
-            await management.ChangeLifecycleAsync(publicId, body.CommunityKey,
+            var gathering = await management.ChangeLifecycleAsync(publicId, body.CommunityKey,
                 access.Identity.TelegramUserId, action, body.Reason, cancellationToken);
-            await publication.PublishAsync(publicId, cancellationToken);
+            publication.NotifyPending(gathering);
             return Results.NoContent();
         }
         catch (Exception exception) { return MiniAppEndpointSupport.FromException(exception); }

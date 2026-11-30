@@ -199,7 +199,7 @@ public sealed class BoardGameGeekClient(
             // snapshots may contain private edits, even when they carry a valid BGG ID.
             try
             {
-                await summaries.RecordBggSourceAsync(bggId, game.Name, game.Description, cancellationToken);
+                await summaries.RecordBggSourceAsync(game, cancellationToken);
             }
             catch (Exception) when (!cancellationToken.IsCancellationRequested)
             {

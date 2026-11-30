@@ -16,8 +16,10 @@ import {
 
 export { normalizeGameSearch, searchGames } from "./gameSearch";
 
+const emptyCatalog: ClubGame[] = [];
+
 export function GamePicker({
-  catalog = [], catalogLoading = false, catalogError, bggAvailable, selected, onSelect, onClear, selectionMode = "base",
+  catalog = emptyCatalog, catalogLoading = false, catalogError, bggAvailable, selected, onSelect, onClear, selectionMode = "base",
   label = "Найдите игру", hint = "Название, ссылка или ID в BGG"
 }: {
   catalog?: ClubGame[];
@@ -39,9 +41,13 @@ export function GamePicker({
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string>();
   const [visibleViewport, setVisibleViewport] = useState<{ height: number; top: number }>();
-  const requestVersion = useRef(0);
-  const selectionVersion = useRef(0);
-  useEffect(() => () => { requestVersion.current++; selectionVersion.current++; }, []);
+  const searchRequest = useRef<{ query: string; controller: AbortController; pending: boolean }>(undefined);
+  const searchTimer = useRef<number>(undefined);
+  const selectionRequest = useRef<AbortController>(undefined);
+  useEffect(() => () => {
+    searchRequest.current?.controller.abort();
+    selectionRequest.current?.abort();
+  }, []);
   const container = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const inputId = useId();
@@ -54,36 +60,32 @@ export function GamePicker({
   const searchMode = open && normalized.length > 0 && !selectionCurrent;
 
   useEffect(() => {
+    if (!open) return;
     const close = (event: PointerEvent) => {
-      if (!container.current?.contains(event.target as Node)) setOpen(false);
+      if (!container.current?.contains(event.target as Node)) {
+        cancelSearch();
+        setOpen(false);
+      }
     };
     document.addEventListener("pointerdown", close);
     return () => document.removeEventListener("pointerdown", close);
-  }, []);
+  }, [open]);
 
   useEffect(() => {
     if (!bggAvailable || isReference || normalized.length < 2 || selectionCurrent) {
+      cancelSearch();
+      searchRequest.current = undefined;
       setResults([]);
-      setSearching(false);
       return;
     }
-    const version = ++requestVersion.current;
-    const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      setSearching(true);
-      setError(undefined);
-      try {
-        const value = await api<BggBaseGameSearchResult[]>(`/bgg/search?query=${encodeURIComponent(input.trim())}`, { signal: controller.signal });
-        if (version === requestVersion.current) setResults(value);
-      } catch (reason) {
-        if (!controller.signal.aborted && version === requestVersion.current)
-          setError(reason instanceof Error ? reason.message : String(reason));
-      } finally {
-        if (version === requestVersion.current) setSearching(false);
-      }
+    if (!open) return;
+    const query = input.trim();
+    const timer = window.setTimeout(() => {
+      if (searchRequest.current?.query !== query) void findRemote(query);
     }, 400);
-    return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [bggAvailable, input, isReference, normalized, selectionCurrent]);
+    searchTimer.current = timer;
+    return () => window.clearTimeout(timer);
+  }, [bggAvailable, input, isReference, normalized, open, selectionCurrent]);
 
   useEffect(() => {
     if (!searchMode) return;
@@ -104,6 +106,11 @@ export function GamePicker({
   }, [searchMode]);
 
   function changeInput(value: string) {
+    cancelSearch();
+    searchRequest.current = undefined;
+    selectionRequest.current?.abort();
+    setLoadingGame(false);
+    setResults([]);
     setParentChoice(undefined);
     setInput(value);
     setOpen(true);
@@ -112,20 +119,28 @@ export function GamePicker({
   }
 
   function closeSearch() {
+    cancelSearch();
     setOpen(false);
     dismissGamePickerSearch(inputRef.current);
   }
 
-  async function chooseCandidate(candidate: GameSearchCandidate) {
-    const version = ++selectionVersion.current;
+  function startSelection() {
+    selectionRequest.current?.abort();
+    const controller = new AbortController();
+    selectionRequest.current = controller;
     setLoadingGame(true);
     setError(undefined);
     closeSearch();
+    return controller.signal;
+  }
+
+  async function chooseCandidate(candidate: GameSearchCandidate) {
+    const signal = startSelection();
     try {
       const resolved = await resolveGameSelection(candidate, bggAvailable, bggId =>
-        api<BggDetails>(`/bgg/game?input=${encodeURIComponent(String(bggId))}&mode=${selectionMode}`)
+        api<BggDetails>(`/bgg/game?input=${encodeURIComponent(String(bggId))}&mode=${selectionMode}`, { signal })
       );
-      if (version !== selectionVersion.current) return;
+      if (signal.aborted) return;
       if (resolved.baseGames?.length) { setParentChoice({ input: String(candidate.bggId), games: resolved.baseGames }); return; }
       setParentChoice(undefined);
       setInput(resolved.game.name);
@@ -133,11 +148,11 @@ export function GamePicker({
       setError(resolved.fallbackWarning);
       onSelect(resolved.game, resolved.source, resolved.selectedExpansionIds ?? [], resolved.expansionLookup);
     } catch (reason) {
-      if (version !== selectionVersion.current) return;
+      if (signal.aborted) return;
       setOpen(true);
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
-      if (version === selectionVersion.current) setLoadingGame(false);
+      if (!signal.aborted) setLoadingGame(false);
     }
   }
 
@@ -146,13 +161,10 @@ export function GamePicker({
       setError("BGG сейчас недоступен. Выберите игру из сохранённой коллекции.");
       return;
     }
-    const version = ++selectionVersion.current;
-    setLoadingGame(true);
-    setError(undefined);
-    closeSearch();
+    const signal = startSelection();
     try {
-      const details = await api<BggDetails>(`/bgg/game?input=${encodeURIComponent(value)}&mode=${selectionMode}${baseGameId ? `&baseGameId=${baseGameId}` : ""}`);
-      if (version !== selectionVersion.current) return;
+      const details = await api<BggDetails>(`/bgg/game?input=${encodeURIComponent(value)}&mode=${selectionMode}${baseGameId ? `&baseGameId=${baseGameId}` : ""}`, { signal });
+      if (signal.aborted) return;
       if (details.baseGames?.length) { setParentChoice({ input: value, games: details.baseGames }); return; }
       setParentChoice(undefined);
       const game = { ...details.game, expansions: mergeExpansions([], details.expansions) };
@@ -160,11 +172,42 @@ export function GamePicker({
       setResults([]);
       onSelect(game, "bgg", details.selectedExpansionIds ?? [], { status: details.expansionLookupIncomplete ? "incomplete" : "complete" });
     } catch (reason) {
-      if (version !== selectionVersion.current) return;
+      if (signal.aborted) return;
       setOpen(true);
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
-      if (version === selectionVersion.current) setLoadingGame(false);
+      if (!signal.aborted) setLoadingGame(false);
+    }
+  }
+
+  function cancelSearch() {
+    window.clearTimeout(searchTimer.current);
+    if (searchRequest.current?.pending) {
+      searchRequest.current.controller.abort();
+      searchRequest.current = undefined;
+    }
+    setSearching(false);
+  }
+
+  async function findRemote(query: string, showEmptyMessage = false) {
+    if (searchRequest.current?.pending && searchRequest.current.query === query) return;
+    cancelSearch();
+    const request = { query, controller: new AbortController(), pending: true };
+    searchRequest.current = request;
+    const { signal } = request.controller;
+    setSearching(true);
+    setError(undefined);
+    try {
+      const matches = await api<BggBaseGameSearchResult[]>(`/bgg/search?query=${encodeURIComponent(query)}`, { signal });
+      if (signal.aborted) return;
+      setResults(matches);
+      if (showEmptyMessage && !matches.length)
+        setError("BGG не нашёл совпадений. Проверьте название или вставьте ссылку на игру.");
+    } catch (reason) {
+      if (!signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      request.pending = false;
+      if (!signal.aborted) setSearching(false);
     }
   }
 
@@ -188,20 +231,8 @@ export function GamePicker({
       setError(catalog.length ? "Такой игры нет в доступной коллекции, а BGG сейчас недоступен." : "BGG сейчас недоступен.");
       return;
     }
-    requestVersion.current++;
-    setSearching(true);
-    setError(undefined);
-    try {
-      const valueResults = await api<BggBaseGameSearchResult[]>(`/bgg/search?query=${encodeURIComponent(value)}`);
-      setResults(valueResults);
-      setOpen(true);
-      if (!valueResults.length && !catalogMatches.length)
-        setError("BGG не нашёл совпадений. Проверьте название или вставьте ссылку на игру.");
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      setSearching(false);
-    }
+    setOpen(true);
+    await findRemote(value, catalogMatches.length === 0);
   }
 
   const hasResults = candidates.length > 0;

@@ -114,7 +114,41 @@ it.each(["candidate", "reference"])("ignores a pending %s selection after the pi
     await act(async () => [...host.querySelectorAll("button")].find(item => item.textContent === "Найти")!.click());
   }
   expect(finish).toBeTypeOf("function");
+  const signal = vi.mocked(api).mock.calls.find(([url]) => url.startsWith("/bgg/game"))?.[1]?.signal;
   await act(async () => root.render(null));
+  expect(signal?.aborted).toBe(true);
   await act(async () => finish({ game: { bggId: 42, name: "Dune", expansions: [] }, expansions: [] }));
   expect(selected).not.toHaveBeenCalled();
+});
+
+it("uses one provider search when Enter precedes the debounce", async () => {
+  await act(async () => root.render(<GamePicker bggAvailable onSelect={vi.fn()} />));
+  const input = host.querySelector("input")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Scoundrels");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  await act(async () => vi.advanceTimersByTimeAsync(400));
+  expect(vi.mocked(api).mock.calls.filter(([url]) => url.startsWith("/bgg/search"))).toHaveLength(1);
+});
+
+it("cancels an explicit search when the query changes and ignores a late result", async () => {
+  let finish!: (value: unknown) => void;
+  vi.mocked(api).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await act(async () => root.render(<GamePicker bggAvailable onSelect={vi.fn()} />));
+  const input = host.querySelector("input")!;
+  async function type(value: string) {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  await type("Scoundrels");
+  await act(async () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  const signal = vi.mocked(api).mock.calls[0]?.[1]?.signal;
+  await type("Dune");
+  expect(signal?.aborted).toBe(true);
+  await act(async () => finish([{ bggId: 42, name: "Abandoned result" }]));
+  expect(host.textContent).not.toContain("Abandoned result");
 });

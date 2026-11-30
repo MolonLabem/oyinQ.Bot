@@ -161,7 +161,6 @@ public sealed class TelegramUpdateHandler(
             return;
         }
 
-        var isAdministrator = await adminAuthorization.CanOpenAdminPanelAsync(user.Id, cancellationToken);
         if (message is { Chat.Type: ChatType.Private } privateMessage && command == "/admin")
         {
             await adminHandler.HandleCommandAsync(privateMessage, user.Id, cancellationToken);
@@ -189,6 +188,7 @@ public sealed class TelegramUpdateHandler(
         if (command is not ("/start" or "/menu" or "/help")) return;
 
         var startContext = command == "/start" ? MiniAppStartParameter.Parse(message?.Text) : null;
+        var isAdministrator = await adminAuthorization.CanOpenAdminPanelAsync(user.Id, cancellationToken);
         await SendMiniAppEntryAsync(participant, user.Id, user.Id, startContext, isAdministrator,
             TelegramEntryText.ForPrivateCommand(command),
             cancellationToken);

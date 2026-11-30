@@ -234,8 +234,10 @@ public sealed class GatheringTelegramPublisherTests
         var resolver = new CommunityContextResolver(store, membership);
         var publisher = new GatheringTelegramPublisher(new RejectingGroupSender(), bot, new(),
             NullLogger<GatheringTelegramPublisher>.Instance, clock: f.Clock);
-        var signup = new GatheringTelegramSignup(f.Db, bot, resolver, new(f.Db, f.Clock), service,
-            new(f.Db, store, publisher, f.Clock, NullLogger<GatheringPublicationService>.Instance), f.Clock,
+        using var signal = new GatheringPublicationSignal();
+        var publication = new GatheringPublicationService(f.Db, store, publisher, f.Clock,
+            NullLogger<GatheringPublicationService>.Instance, signal: signal);
+        var signup = new GatheringTelegramSignup(f.Db, bot, resolver, new(f.Db, f.Clock), service, publication, f.Clock,
             NullLogger<GatheringTelegramSignup>.Instance);
         var handler = new TelegramUpdateHandler(f.Db, bot, null!, resolver, null!, null!, null!, null!, null!, null!, null!,
             NullLogger<TelegramUpdateHandler>.Instance, null!, signup);
@@ -285,6 +287,12 @@ public sealed class GatheringTelegramPublisherTests
         await f.Db.SaveChangesAsync();
         await Press();
         Assert.Equal("Вы записаны на игру.", ReplyText());
+        Assert.DoesNotContain("editMessageText", http.Methods);
+        Assert.Equal(GatheringPublicationStatus.Pending, (await f.Db.GameGatherings.AsNoTracking()
+            .SingleAsync(row => row.Id == g.Id)).PublicationStatus);
+        using var wakeDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        Assert.True(await signal.WaitAsync(wakeDeadline.Token));
+        Assert.True(await publication.PublishAsync(g.PublicId, default));
         var edit = http.Methods.Zip(http.Bodies).Last(x => x.First == "editMessageText").Second;
         AssertSignupButtons(edit, g.PublicId, "Встать в очередь", key);
         using (var doc = JsonDocument.Parse(edit))
