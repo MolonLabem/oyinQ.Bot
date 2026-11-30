@@ -116,6 +116,40 @@ describe("admin fullscreen", () => {
   });
 });
 
+describe("admin directory layout", () => {
+  it("puts the return link after the page content and preserves the selected community", async () => {
+    await mount(); await switchTo("camp-3");
+    const link = host.querySelector<HTMLAnchorElement>(".admin-exit")!;
+    expect(link.closest(".admin-footer")).not.toBeNull();
+    expect(link.closest(".admin-context")).toBeNull();
+    expect(link.getAttribute("href")).toBe("?participant=1&tab=profile&profileTab=settings&community=camp-3");
+    expect(host.querySelector(".admin-main")!.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await click("Управление сообществами");
+    expect(host.querySelectorAll(".admin-footer a")).toHaveLength(1);
+  });
+
+  it("keeps the directory visible while refreshing and offers a local retry", async () => {
+    await mount(); await click("Управление сообществами");
+    const pending = deferred<AdminOverview>();
+    intercept = path => path === "/admin/overview" ? pending.promise : undefined;
+    await click("Обновить группы");
+    const setup = host.querySelector(".admin-directory-setup")!;
+    const status = setup.querySelector("[role=status]")!;
+    expect(setup.textContent).toContain("Новая группа");
+    expect(status.textContent).toContain("Обновляем список групп");
+    expect(setup.querySelector('button[aria-label="Обновить группы"]')?.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => pending.resolve(data));
+    intercept = path => path === "/admin/overview" ? Promise.reject(new Error("Нет связи")) : undefined;
+    await click("Обновить группы");
+    expect(title()).toBe("Управление сообществами");
+    expect(setup.textContent).toContain("Новая группа");
+    expect(status.textContent).toContain("Нет связи");
+    intercept = undefined;
+    await click("Обновить группы");
+    expect(status.textContent).toContain("Список групп обновлён");
+  });
+});
+
 describe("setup from the Telegram group invitation", () => {
   it("opens only the invited group and binds the creation form to that group", async () => {
     data.isSuperAdmin = false;

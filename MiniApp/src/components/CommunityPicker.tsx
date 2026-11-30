@@ -25,7 +25,7 @@ export function CommunityPicker({ communities, choose, selectedKey, id, classNam
     {communities.map(community => <button type="button" className="card community-option" key={community.key}
       role="option" aria-selected={community.key === selectedKey} tabIndex={community.key === tabKey ? 0 : -1}
       value={community.key} onFocus={() => setFocusedKey(community.key)} onClick={() => choose(community.key)}>
-      <CommunityAvatar community={community} />
+      <CommunityAvatar community={community} decorative />
       <span className="community-option-label"><strong>{community.name}</strong>
         <small>{community.mode === "Club" ? "Клуб" : "Кэмп"}{community.statusLabel && ` · ${community.statusLabel}`}</small>
         {community.topicLabel && <small>{community.topicLabel}</small>}

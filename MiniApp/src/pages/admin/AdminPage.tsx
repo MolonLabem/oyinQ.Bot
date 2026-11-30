@@ -70,6 +70,7 @@ export function AdminPage({ bggAvailable, isSuperAdmin, initialSetupChatId }: { 
     if (selected && selected.id === selection && current === section) rememberAdminPath(selection, path);
   }, [selected?.id, selection, current, section, path]);
   const global = current === "global" || current === "release" || (!selected && !missingLinkedCamp);
+  const directoryScreen = global && current !== "release" && !missingLinkedCommunity && !created;
   const showCommunityControls = !companion && current !== "global";
   const open = (next: Section) => setPath(previous => [...previous, next]);
   const back = () => setPath(previous => previous.length > 1 ? previous.slice(0, -1) : ["community"]);
@@ -115,36 +116,36 @@ export function AdminPage({ bggAvailable, isSuperAdmin, initialSetupChatId }: { 
     { id: "gatherings", label: "Сборы", icon: "gatherings" },
     { id: "notifications", label: "Уведомления", icon: "updates" },
   ];
-  const directory = <CommunityDirectory state={state} isSuperAdmin={isSuperAdmin} created={communityCreated} back={selected ? back : undefined}
+  const connectedSetup = setupChatId ? options.find(option => (option.club ?? option.camp)?.telegramChatId === setupChatId) : undefined;
+  const directory = <CommunityDirectory key={setupChatId ?? "directory"} state={state} isSuperAdmin={isSuperAdmin} created={communityCreated}
+    setupChatId={setupChatId} back={setupChatId ? () => setSetupChatId(undefined) : selected ? back : undefined}
     announcements={() => open("release")} />;
   const settingsActions = selected && <CommunitySettingsActions selected={selected} isSuperAdmin={isSuperAdmin}
     permissions={() => open("administrators")} statistics={() => open("export")} reload={finish} />;
-  if (setupChatId) {
-    if (state.error) return <Page><ErrorState message={state.error} retry={state.reload} /></Page>;
-    if (!state.data || state.loading) return <Page><Loading /></Page>;
-    const connected = options.find(option => (option.club ?? option.camp)?.telegramChatId === setupChatId);
-    if (connected) return <Page title={connected.name}><p>Эта группа уже подключена.</p><button onClick={() => {
-      setSetupChatId(undefined); setSelection(connected.id); setPath(["community"]);
-    }}>Открыть управление</button></Page>;
-    return <BackButtonScope><CommunityDirectory state={state} isSuperAdmin={isSuperAdmin} created={communityCreated}
-      setupChatId={setupChatId} back={() => setSetupChatId(undefined)} announcements={() => open("release")} /></BackButtonScope>;
-  }
   function companionCreated(value?: CommunityCreated) {
     if (value && companion) communityCreated(companion.mode === "Club" ? "Camp" : "Club", value.id);
     setCompanion(undefined);
   }
   return <div className="app-shell admin-app">
-    <header className="context-bar admin-context">
+    {!setupChatId && (!directoryScreen || companion) && <header className="context-bar admin-context">
       {showCommunityControls ? <div className="admin-context-main"><span className="admin-context-label">{global ? "Общее администрирование" : "Администрирование"}</span>
         <AdminCommunitySwitcher options={options} selected={selected} loading={state.loading} select={switchCommunity} /></div>
-        : <strong className="admin-context-title">{companion ? "Настройка Telegram-группы" : "Сообщества OyinQ"}</strong>}
-      <div className="context-actions"><a className="admin-exit" href={participantHref}>К приложению</a><FullscreenButton /></div>
-    </header>
+        : <strong className="admin-context-title">Настройка Telegram-группы</strong>}
+      <FullscreenButton />
+    </header>}
     <div className="admin-shell"><div className="admin-main" key={current === "release" ? "announcements" : `${selected?.id ?? "none"}:${current}`}>
       <BackButtonScope>
-        {companion ? companion.mode === "Club" ? <CreateCamp overview={state.data} companion={companion} done={companionCreated} />
+        {setupChatId ? connectedSetup && !state.loading && !state.error
+          ? <Page title={connectedSetup.name} actions={<AdminDirectoryActions back={() => setSetupChatId(undefined)} />}>
+              <p>Эта группа уже подключена.</p><button type="button" onClick={() => {
+                setSetupChatId(undefined); setSelection(connectedSetup.id); setPath(["community"]);
+              }}>Открыть управление</button>
+            </Page> : directory
+          : companion ? companion.mode === "Club" ? <CreateCamp overview={state.data} companion={companion} done={companionCreated} />
           : <CreateClub companion={companion} done={companionCreated} />
-          : current === "release" && isSuperAdmin ? <><BackButton onClick={back} /><AnnouncementsPage /></> : state.loading ? <Loading />
+          : current === "release" && isSuperAdmin ? <><BackButton onClick={back} /><AnnouncementsPage /></>
+          : directoryScreen ? directory
+          : state.loading ? <Loading />
           : state.error ? <ErrorState message={state.error} retry={state.reload} />
           : created && !selected ? <Page title="Сообщества"><ErrorState message="Созданное сообщество пока недоступно в управлении." retry={state.reload} />
               {options.length > 0 && <button type="button" onClick={() => setCreated(undefined)}>К другим сообществам</button>}</Page>
@@ -170,8 +171,8 @@ export function AdminPage({ bggAvailable, isSuperAdmin, initialSetupChatId }: { 
           : current === "export" ? <Export community={selected} back={back} />
           : <CommunityOverview selected={selected} state={state} registration={registration} open={open} inspect={setInspected} />}
       </BackButtonScope>
-    </div></div>
-    {selected && showCommunityControls && <Navigation tabs={tabs} active={path.find(item => item === "gatherings" || item === "notifications") ?? "community"}
+    </div><footer className="admin-footer"><a className="admin-exit" href={participantHref}>К приложению</a></footer></div>
+    {!setupChatId && selected && showCommunityControls && <Navigation tabs={tabs} active={path.find(item => item === "gatherings" || item === "notifications") ?? "community"}
       onChange={id => { setInspected(undefined); setPath([id as Section]); }} />}
   </div>;
 }
@@ -188,39 +189,108 @@ function AdminGatherings({ community, schedule, setSchedule, inspect, create }: 
     hasDraft={Boolean(readGatheringDraft(community.key))} showProposals={community.mode === "Club" ? () => setPolls(true) : undefined} />;
 }
 
+function AdminDirectoryActions({ back }: { back?: () => void }) {
+  return <div className="admin-directory-actions">{back && <BackButton onClick={back} />}<FullscreenButton /></div>;
+}
+
 function CommunityDirectory({ state, isSuperAdmin, created, back, announcements, setupChatId }: {
   state: ReturnType<typeof useAsync<AdminOverview>>; isSuperAdmin: boolean; created: (mode: Community["mode"], id?: number) => void;
   back?: () => void; announcements: () => void; setupChatId?: number;
 }) {
   const [form, setForm] = useState<{ mode: "Club" | "Camp"; chat?: LockedAdminCommunity }>();
-  const [error, setError] = useState("");
+  const [refreshed, setRefreshed] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
   useBackButton(Boolean(form), () => setForm(undefined));
   function done(value?: CommunityCreated) {
     if (value && form) created(form.mode, value.id);
     setForm(undefined);
   }
-  if (form?.mode === "Club") return <CreateClub knownChat={form.chat} done={done} />;
-  if (form?.mode === "Camp") return <CreateCamp overview={state.data} knownChat={form.chat} done={done} />;
+  async function refresh() {
+    if (state.loading) return;
+    setRefreshed(false);
+    setRefreshed(await state.reload());
+  }
+  async function exportStatistics() {
+    if (exporting) return;
+    setExporting(true);
+    setExportError("");
+    try { await download("/admin/exports/statistics.zip", "oyinq-all-statistics.zip"); }
+    catch (error) { setExportError(error instanceof Error ? error.message : String(error)); }
+    finally { setExporting(false); }
+  }
+  if (form?.mode === "Club") return <CreateClub knownChat={form.chat} done={done} directory />;
+  if (form?.mode === "Camp") return <CreateCamp overview={state.data} knownChat={form.chat} done={done} directory />;
   const chats = (state.data?.lockedCommunities ?? []).filter(chat => !setupChatId || chat.telegramChatId === setupChatId);
-  return <Page title={setupChatId ? "Подключить группу" : "Управление сообществами"} actions={back && <BackButton onClick={back} />}>
-    {!setupChatId && <h2>Подключить группу</h2>}
-    {chats.some(chat => !chat.communityKey && (chat.canInitialize || isSuperAdmin)) &&
-      <p className="muted">Клуб работает круглый год. Кэмп открывает регистрацию на даты события.</p>}
-    {chats.length ? <div className="stack">{chats.map(chat => <Card key={chat.telegramChatId}><h3>{chat.name}</h3>
-      {chat.communityKey ? <p>Доступ к управлению OyinQ пока не выдан. Обратитесь к администратору сообщества.</p>
-        : (chat.canInitialize || isSuperAdmin) && <div className="row">
-          <button onClick={() => setForm({ mode: "Club", chat })}>Создать клуб</button>
-          <button onClick={() => setForm({ mode: "Camp", chat })}>Создать кэмп</button></div>}
-    </Card>)}</div> : <p className="muted">{setupChatId ? "Группа недоступна. Проверьте, что бот состоит в группе и у вас есть права администратора Telegram." : "Добавьте бота в Telegram-группу и нажмите «Подключить группу» в его сообщении."}</p>}
-    <button type="button" onClick={state.reload}>Обновить группы</button>
-    {isSuperAdmin && !setupChatId && <><details className="admin-create-menu"><summary>Выбрать другую группу в Telegram</summary><div className="row">
-      <button onClick={() => setForm({ mode: "Club" })}>Новый клуб</button><button onClick={() => setForm({ mode: "Camp" })}>Новый кэмп</button></div></details>
-      <section className="content-section"><h2>Все сообщества</h2><div className="admin-task-list">
-        <button onClick={announcements}>Оповещения</button>
-        <button onClick={() => download("/admin/exports/statistics.zip", "oyinq-all-statistics.zip").catch(e => setError(e.message))}>Скачать статистику всех сообществ</button>
-      </div></section></>}
-    {error && <Notice kind="danger">{error}</Notice>}
-  </Page>;
+  const available: LockedAdminCommunity[] = [];
+  const unavailable: LockedAdminCommunity[] = [];
+  for (const chat of chats) {
+    if (!chat.communityKey && (chat.canInitialize || isSuperAdmin)) available.push(chat);
+    else unavailable.push(chat);
+  }
+  const canChooseGroup = isSuperAdmin && !setupChatId;
+  return <div className="admin-directory"><Page title={setupChatId ? "Подключить группу" : "Управление сообществами"} actions={<AdminDirectoryActions back={back} />}>
+    {!state.data ? state.error ? <ErrorState message={state.error} retry={state.reload} /> : <Loading label="Загружаем группы…" />
+      : <div className="admin-directory-sections">
+        {!setupChatId && !state.data.clubs.length && !state.data.camps.length &&
+          <p className="admin-directory-hint">Нет доступных сообществ для управления.</p>}
+        <section className="admin-directory-setup" aria-label="Подключение Telegram-групп">
+          <div className="admin-directory-section-head">
+            <h2>{setupChatId ? "Группа из приглашения" : "Подключить группу"}</h2>
+            <button type="button" className="ghost" aria-label="Обновить группы" aria-disabled={state.loading}
+              onClick={refresh}>Обновить</button>
+          </div>
+          <div className="admin-directory-feedback" role="status">
+            {state.loading ? "Обновляем список групп…" : state.error ? <span className="admin-directory-error">Не удалось обновить список. {state.error}</span>
+              : refreshed ? "Список групп обновлён." : null}
+          </div>
+          {(available.length > 0 || canChooseGroup) && <p className="admin-directory-hint">
+            <strong>Клуб</strong> работает круглый год. <strong>Кэмп</strong> собирает участников на даты события.
+          </p>}
+          {available.length ? <div className="admin-directory-groups">{available.map(chat =>
+            <Card className="admin-directory-group" key={chat.telegramChatId}>
+              <h3>{chat.name}</h3>
+              <div className="admin-directory-mode-actions" role="group" aria-label={chat.name}>
+                <button type="button" disabled={state.loading} onClick={() => setForm({ mode: "Club", chat })}>Создать клуб</button>
+                <button type="button" disabled={state.loading} onClick={() => setForm({ mode: "Camp", chat })}>Создать кэмп</button>
+              </div>
+            </Card>)}</div>
+            : <p className="admin-directory-hint">{setupChatId
+              ? "Группа недоступна. Проверьте, что бот состоит в группе и у вас есть права администратора Telegram."
+              : "Нет групп для подключения. Добавьте бота в Telegram-группу и обновите список."}</p>}
+          {canChooseGroup && <details className="admin-create-menu">
+            <summary>Подключить другую группу</summary>
+            <p className="admin-directory-hint">Выберите тип сообщества. Затем укажите группу в Telegram.</p>
+            <div className="admin-directory-mode-actions">
+              <button type="button" disabled={state.loading} onClick={() => setForm({ mode: "Club" })}>Новый клуб</button>
+              <button type="button" disabled={state.loading} onClick={() => setForm({ mode: "Camp" })}>Новый кэмп</button>
+            </div>
+          </details>}
+        </section>
+        {unavailable.length > 0 && <details className="admin-directory-unavailable" open={Boolean(setupChatId)}>
+          <summary>Группы без доступа ({unavailable.length})</summary>
+          {unavailable.map(chat => <Card className="admin-directory-group" key={chat.telegramChatId}>
+            <h3>{chat.name}</h3>
+            <p className="admin-directory-hint">Доступ к управлению OyinQ пока не выдан. Обратитесь к администратору сообщества.</p>
+          </Card>)}
+        </details>}
+        {canChooseGroup && <section className="admin-directory-tools">
+          <h2>Действия для всех сообществ</h2>
+          <div className="admin-task-list">
+            <button type="button" onClick={announcements}>Оповещения</button>
+            <button type="button" className="admin-directory-download" aria-disabled={exporting}
+              aria-label={exporting ? undefined : "Скачать статистику всех сообществ"} onClick={exportStatistics}>
+              {exporting ? "Готовим статистику…" : "Скачать статистику"}
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v11m-4-4 4 4 4-4M5 16v4h14v-4" /></svg>
+            </button>
+          </div>
+          <div className="admin-directory-feedback" role="status">
+            {exporting && <span className="visually-hidden">Готовим файл статистики…</span>}
+            {exportError && <span className="admin-directory-error">Не удалось скачать статистику. {exportError}</span>}
+          </div>
+        </section>}
+      </div>}
+  </Page></div>;
 }
 
 function CommunityOverview({ selected, state, registration, open, inspect }: {
@@ -542,7 +612,7 @@ async function changeCamp(api: typeof import("../../api/client").api, id: number
 }
 
 type CommunityCreationProps = {
-  knownChat?: LockedAdminCommunity; companion?: CompanionGroup; done: (result?: CommunityCreated) => void;
+  knownChat?: LockedAdminCommunity; companion?: CompanionGroup; done: (result?: CommunityCreated) => void; directory?: boolean;
 };
 
 function CreationDestination({ groupName, fixed, busy, choose, peerFallback, children }: {
@@ -561,7 +631,7 @@ function CreationDestination({ groupName, fixed, busy, choose, peerFallback, chi
   </FormSection>;
 }
 
-function CreateClub({ knownChat, companion, done }: CommunityCreationProps) {
+function CreateClub({ knownChat, companion, done, directory }: CommunityCreationProps) {
   const api = useScreenRequest();
   const [explicitName, setName] = useState(knownChat?.name);
   const [zone, setZone] = useState(() => companion?.timeZoneId ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
@@ -617,7 +687,8 @@ function CreateClub({ knownChat, companion, done }: CommunityCreationProps) {
     }
   }
   return (
-    <div className="admin-community-editor"><Page title="Новый клуб" subtitle="Клуб доступен круглый год." actions={<BackButton onClick={() => done()} />}>
+    <div className="admin-community-editor"><Page title="Новый клуб" subtitle="Клуб доступен круглый год."
+      actions={directory ? <AdminDirectoryActions back={() => done()} /> : <BackButton onClick={() => done()} />}>
       <form className="camp-admin-form" onSubmit={event => { event.preventDefault(); void create(); }}>
         <CreationDestination groupName={groupName} busy={busy} fixed={Boolean(knownChat || companion)} choose={choose} peerFallback={peerFallback}>
           {companion && <CompanionTopicField state={topics} mode="Club" threadId={threadId} setThreadId={setThreadId} disabled={busy} />}
@@ -639,7 +710,7 @@ function CreateClub({ knownChat, companion, done }: CommunityCreationProps) {
   );
 }
 
-function CreateCamp({ overview, knownChat, companion, done }: CommunityCreationProps & { overview?: AdminOverview }) {
+function CreateCamp({ overview, knownChat, companion, done, directory }: CommunityCreationProps & { overview?: AdminOverview }) {
   const api = useScreenRequest();
   const form = useRef<HTMLFormElement>(null);
   const [configuration, setConfiguration] = useState(emptyCampConfiguration);
@@ -718,7 +789,8 @@ function CreateCamp({ overview, knownChat, companion, done }: CommunityCreationP
       setBusy(false);
     }
   }
-  return <div className="camp-admin-screen admin-community-editor"><Page title="Новый кэмп" actions={<BackButton onClick={() => done()} />}>
+  return <div className="camp-admin-screen admin-community-editor"><Page title="Новый кэмп"
+    actions={directory ? <AdminDirectoryActions back={() => done()} /> : <BackButton onClick={() => done()} />}>
     <form ref={form} noValidate className="camp-admin-form" onSubmit={event => { event.preventDefault(); create(); }}>
       <CreationDestination groupName={groupName} busy={busy} fixed={Boolean(knownChat || companion)} choose={choose} peerFallback={peerFallback}>
         {companion && <CompanionTopicField state={topics} mode="Camp" threadId={threadId} setThreadId={setThreadId} disabled={busy} />}

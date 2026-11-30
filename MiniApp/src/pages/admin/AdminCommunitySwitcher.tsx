@@ -31,7 +31,8 @@ export function AdminCommunitySwitcher({ options, selected, loading, select }: {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false);
   }}>
     {options.length > 1 ? <>
-      <button ref={trigger} type="button" className="admin-community-trigger" aria-label="Сообщество для администрирования"
+      <button ref={trigger} type="button" className="admin-community-trigger"
+        aria-label={selected ? `Сообщество для администрирования · ${selected.label}` : "Сообщество для администрирования"}
         aria-describedby={selected?.topicLabel ? topicId : undefined}
         title={selected?.label} aria-haspopup="listbox" aria-expanded={expanded} aria-controls={expanded ? menuId : undefined}
         disabled={loading} onClick={() => setOpen(value => !value)} onKeyDown={event => {
@@ -41,7 +42,7 @@ export function AdminCommunitySwitcher({ options, selected, loading, select }: {
         <span className="admin-community-identity"><span className="context-name">{selected?.name}</span>
           {selected?.topicLabel && <small id={topicId}>{selected.topicLabel}</small>}</span>
         <span className="admin-community-kind">{selected?.mode === "Camp" ? "Кэмп" : "Клуб"}</span>
-        <span aria-hidden>⌄</span>
+        <span className="context-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" focusable="false"><path d="m4 6 4 4 4-4" /></svg></span>
       </button>
       {expanded && <CommunityPicker id={menuId} className="admin-community-menu" communities={options}
         selectedKey={selected?.key} choose={key => { close(); select(key); }} onKeyDown={navigate} />}

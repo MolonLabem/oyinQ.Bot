@@ -75,10 +75,9 @@ export function GatheringList({ community, listState, setListState, open, create
       : <Tabs label="Раздел сборов" className={administration ? "admin-schedule-tabs" : undefined} active={view} onChange={id => id === "proposals" ? showProposals?.() : selectView(id as GatheringListView)}
         items={[{ id: "upcoming", label: "Предстоящие" }, { id: "history", label: "История" }, ...(showProposals ? [{ id: "proposals", label: "Голосования" }] : [])]} />}
     {!emptyUpcoming && create && <button type="button" className="primary gathering-add" aria-label={createLabel} title={createLabel} onClick={create}>
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
         {hasDraft ? <path d="m14.5 5.5 4 4M4 20l4.5-1 12-12a2.8 2.8 0 0 0-4-4l-12 12L4 20Z" /> : <path d="M12 5v14M5 12h14" />}
       </svg>
-      {createLabel}
     </button>}
     </div>
     {view === "upcoming" && !emptyUpcoming && <SegmentedControl label="Наличие мест" active={seats} onChange={id => setListState(changeGatheringSeats(listState, id as GatheringSeatFilter))} items={[{ id: "all", label: "Все" }, { id: "available", label: "Есть места" }, { id: "full", label: "Мест нет" }]} />}

@@ -72,8 +72,8 @@ it("opens creation from the labelled plus beside the tabs without a standing dat
   vi.mocked(api).mockImplementation(async path => path.startsWith("/gatherings?") ? { items: [fullTable] } : []);
   await act(async () => root.render(<GatheringsPage community={community} bggAvailable={false} onInitialConsumed={() => {}} editRegistration={() => {}} openCollection={() => {}} />));
   const add = host.querySelector<HTMLButtonElement>('.gathering-list-toolbar button[aria-label="Создать сбор"]')!;
-  expect(add.textContent).toContain("Создать сбор");
-  expect(add.querySelector("svg")).not.toBeNull();
+  expect(add.textContent?.trim()).toBe("");
+  expect(add.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
   await act(async () => add.click());
   expect(host.querySelector(".gathering-form-screen")).not.toBeNull();
   expect(host.textContent).not.toContain("Можно выбрать только дату кэмпа");

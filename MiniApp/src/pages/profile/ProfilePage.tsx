@@ -50,5 +50,12 @@ export function ProfileTabs({ active, select, showUpdates }: { active: string; s
   return <div className="profile-toolbar"><Tabs className="profile-tabs" label="Разделы профиля" active={active} onChange={select} items={[
     { id: "collection", label: "Игры" }, { id: "wishes", label: "Хотелки" },
     { id: "settings", label: "Настройки" }
-  ]} />{showUpdates && <button type="button" className="profile-changelog" aria-label="Что нового?" title="Что нового?" onClick={showUpdates}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m12 5 2.2 5.8L20 13l-5.8 2.2L12 21l-2.2-5.8L4 13l5.8-2.2L12 5ZM4 3v4M2 5h4M20 2v4M18 4h4" /></svg></button>}</div>;
+  ]} />
+    {showUpdates && <button type="button" className="profile-changelog" aria-label="Что нового?" title="Что нового?" onClick={showUpdates}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+        <path d="M14 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-10z" />
+        <path d="M14 3.5v5h5M8.5 12h7M8.5 16h7" />
+      </svg>
+    </button>}
+  </div>;
 }

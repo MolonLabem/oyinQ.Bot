@@ -19,6 +19,14 @@ describe("профиль", () => {
     expect(markup).toContain('aria-selected="true"');
   });
 
+  it("показывает изменения кнопкой со значком и доступным названием", () => {
+    const markup = renderToStaticMarkup(<ProfileTabs active="collection" select={vi.fn()} showUpdates={vi.fn()} />);
+    const button = markup.match(/<button[^>]*class="profile-changelog"[^>]*>.*?<\/button>/)?.[0];
+    expect(button).toContain('aria-label="Что нового?"');
+    expect(button).toMatch(/<svg[^>]*aria-hidden="true"/);
+    expect(button?.replace(/<[^>]+>/g, "")).toBe("");
+  });
+
   it("старый раздел mine открывает профиль", () => {
     expect(mainTab("mine")).toBe("profile");
     expect(mainTab("games")).toBe("games");
