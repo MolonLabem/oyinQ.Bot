@@ -25,6 +25,16 @@ async function click(text: string) {
 }
 async function mount() { await act(async () => root.render(<ClubCollection clubId={1} bggAvailable back={() => {}} />)); }
 async function tick() { await act(async () => { await vi.advanceTimersByTimeAsync(3000); }); }
+const memberSearches = () => vi.mocked(api).mock.calls.filter(([path]) => path.endsWith("/members/search"));
+async function typeMember(input: HTMLInputElement, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+const memberKey = (input: HTMLInputElement, key: string) => act(async () => {
+  input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+});
 beforeEach(() => {
   vi.useFakeTimers(); vi.clearAllMocks(); Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
@@ -70,13 +80,23 @@ it('adds through the existing endpoint, closes, reloads and reveals the added ga
 it('imports a verified OyinQ profile with BGG offline only after confirmation', async () => {
   await act(async () => root.render(<ClubCollection clubId={1} bggAvailable={false} back={() => {}} />));
   const input = host.querySelector<HTMLInputElement>('input[name=member]')!;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Участник клуба");
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
-  await click("Найти участника");
+  await typeMember(input, "У");
+  await act(async () => { await vi.advanceTimersByTimeAsync(150); });
+  await typeMember(input, "Учас");
+  await act(async () => { await vi.advanceTimersByTimeAsync(299); });
+  expect(memberSearches()).toHaveLength(0);
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(memberSearches()).toHaveLength(1);
+  expect(JSON.parse(String(memberSearches()[0][1]?.body))).toEqual({ query: "Учас", suggestions: true });
+  expect(host.querySelector('[role="listbox"]')?.textContent).toContain("Участник клуба");
   const imports = () => vi.mocked(api).mock.calls.filter(([path, options]) => path.endsWith("/profile-imports") && options?.method === "POST");
-  expect(host.querySelector('select[name=memberProfile]')).toHaveProperty("value", "member-id");
+  expect(host.textContent).not.toContain("Связать с клубом");
+  await memberKey(input, "ArrowDown");
+  expect(input.getAttribute("aria-activedescendant")).toBe(host.querySelector('[role="option"]')?.id);
+  await memberKey(input, "Enter");
+  expect(input.value).toBe("Участник клуба");
+  expect(host.querySelector('[role="listbox"]')).toBeNull();
+  expect(imports()).toHaveLength(0);
   vi.mocked(telegram.confirm).mockResolvedValue(false);
   await click("Связать с клубом");
   expect(imports()).toHaveLength(0);
@@ -84,7 +104,30 @@ it('imports a verified OyinQ profile with BGG offline only after confirmation', 
   await click("Связать с клубом");
   expect(JSON.parse(String(imports()[0][1]?.body))).toEqual({ profileId: "member-id", expectedRevision: 10 });
   expect(host.textContent).toContain("Добавлено: 1 игра");
-  expect(host.querySelector('select[name=memberProfile]')).toHaveProperty("value", "");
+  expect(input.value).toBe("");
+});
+
+it("cancels superseded member lookups and ignores their results", async () => {
+  let finishEarlier!: (value: object[]) => void;
+  const earlier = new Promise<object[]>(resolve => { finishEarlier = resolve; });
+  vi.mocked(api).mockImplementation(async (url, options) => {
+    if (url.endsWith("/members/search")) return JSON.parse(String(options?.body)).query === "Але"
+      ? earlier : [{ publicId: "member-b", displayName: "Борис", username: "boris" }];
+    return url.endsWith("/profile-imports") ? [] : structuredClone(collection);
+  });
+  await mount();
+  const input = host.querySelector<HTMLInputElement>('input[name=member]')!;
+  await typeMember(input, "Але"); await tick();
+  const oldSignal = memberSearches()[0][1]?.signal;
+  expect(oldSignal?.aborted).toBe(false);
+  await typeMember(input, "@bo");
+  expect(oldSignal?.aborted).toBe(true);
+  await tick();
+  await act(async () => { finishEarlier([{ publicId: "member-a", displayName: "Алексей" }]); });
+  expect(host.querySelector('[role="listbox"]')?.textContent).toContain("@boris");
+  expect(host.textContent).not.toContain("Алексей");
+  await memberKey(input, "Escape");
+  expect(host.querySelector('[role="listbox"]')).toBeNull();
 });
 
 it('lists linked profiles and disconnects the selected source only after confirmation', async () => {

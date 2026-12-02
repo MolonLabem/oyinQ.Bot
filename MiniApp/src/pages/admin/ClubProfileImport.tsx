@@ -1,48 +1,99 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { ApiError, json } from "../../api/client";
 import { clubImportResultText } from "../../app/bggImportProgress";
-import { ErrorState, Field, Notice } from "../../components/Ui";
-import { useAsync } from "../../hooks/useAsync";
+import { ErrorState, Notice } from "../../components/Ui";
+import { useAsync, useDebouncedValue } from "../../hooks/useAsync";
+import { useBackButton } from "../../hooks/useBackButton";
 import { useScreenRequest } from "../../hooks/useScreenRequest";
 import { telegram } from "../../telegram/webApp";
 
 type Profile = { publicId: string; displayName: string; username?: string };
 type ImportResult = Parameters<typeof clubImportResultText>[0];
+type Lookup = { query: string; profiles?: Profile[]; error?: string };
 
 export function ClubProfileImport({ clubId, revision, reload, busy, setBusy }: {
   clubId: number; revision: number; reload: () => Promise<boolean>; busy: boolean; setBusy: (value: boolean) => void;
 }) {
   const request = useScreenRequest();
   const [query, setQuery] = useState("");
-  const [profiles, setProfiles] = useState<Profile[]>();
-  const [selected, setSelected] = useState("");
+  const [lookup, setLookup] = useState<Lookup>();
+  const [selected, setSelected] = useState<Profile>();
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const [composing, setComposing] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const inputId = useId();
+  const hintId = useId();
+  const listId = useId();
   const path = `/admin/clubs/${clubId}/profile-imports`;
   const linked = useAsync(() => request<Profile[]>(path), [path, request]);
+  const term = query.trim();
+  const debounced = useDebouncedValue(term, 300);
+  const showSearch = open && !busy && !selected && !composing && term !== "" && term !== "@";
+  const completed = lookup?.query === term ? lookup : undefined;
+  const profiles = completed?.profiles ?? [];
+  const showOptions = showSearch && profiles.length > 0;
+  const optionId = (person: Profile) => `${listId}-${person.publicId}`;
+  const activeId = showOptions && profiles[active] ? optionId(profiles[active]) : undefined;
 
-  async function search(event: FormEvent) {
-    event.preventDefault();
-    if (busy || !query.trim()) return;
-    setBusy(true); setError(""); setResult(""); setProfiles(undefined); setSelected("");
-    try {
-      const matches = await request<Profile[]>(`${path}/members/search`, json("POST", { query: query.trim() }));
-      setProfiles(matches);
-      if (matches.length === 1) setSelected(matches[0].publicId);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
-    } finally { setBusy(false); }
+  useEffect(() => {
+    if (!showSearch || term !== debounced || completed) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void request<Profile[]>(`${path}/members/search`, { ...json("POST", { query: term, suggestions: true }), signal })
+      .then(profiles => { if (!signal.aborted) setLookup({ query: term, profiles }); })
+      .catch(reason => {
+        if (!signal.aborted) setLookup({ query: term, error: reason instanceof Error ? reason.message : String(reason) });
+      });
+    return () => controller.abort();
+  }, [showSearch, term, debounced, completed, path, request]);
+
+  useEffect(() => {
+    if (activeId) document.getElementById(activeId)?.scrollIntoView({ block: "nearest" });
+  }, [activeId]);
+
+  function closeSearch() { setOpen(false); setActive(-1); }
+  useBackButton(showSearch, () => { closeSearch(); input.current?.blur(); });
+
+  function choose(profile: Profile) {
+    setSelected(profile);
+    setQuery(profile.displayName);
+    setLookup(undefined);
+    setError("");
+    setResult("");
+    closeSearch();
+  }
+
+  function onSearchKey(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing || composing) return;
+    if (event.key === "Escape" && showSearch) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeSearch();
+    } else if (event.key === "Enter" && showOptions && profiles[active]) {
+      event.preventDefault();
+      choose(profiles[active]);
+    } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !selected && term && term !== "@") {
+      event.preventDefault();
+      setOpen(true);
+      const forward = event.key === "ArrowDown";
+      if (profiles.length) setActive(index => index < 0 ? (forward ? 0 : profiles.length - 1)
+        : (index + (forward ? 1 : -1) + profiles.length) % profiles.length);
+    }
   }
 
   async function add() {
-    const profile = profiles?.find(person => person.publicId === selected);
+    const profile = selected;
     if (!profile || busy) return;
     setBusy(true); setError(""); setResult("");
     try {
       if (!await telegram.confirm(`Связать профиль «${profile.displayName}» с клубом? Когда игрок добавит или уберёт игру, каталог клуба обновится. Участники смогут найти игры по имени игрока.`)) return;
-      const saved = await request<ImportResult>(path, json("POST", { profileId: selected, expectedRevision: revision }));
+      const saved = await request<ImportResult>(path, json("POST", { profileId: profile.publicId, expectedRevision: revision }));
       setResult(`Профиль связан с клубом. ${clubImportResultText(saved)}`);
-      setSelected("");
+      setSelected(undefined);
+      setQuery("");
       await Promise.all([reload(), linked.reload()]);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -72,25 +123,40 @@ export function ClubProfileImport({ clubId, revision, reload, busy, setBusy }: {
         <button type="button" disabled={busy} aria-label={`Отвязать профиль: ${person.displayName}`} onClick={() => void unlink(person)}>Отвязать</button>
       </div>)}
     </section>}
-    <form className="stack" onSubmit={search}>
-      <Field label="Участник клуба" hint="Полное имя в OyinQ или @username в Telegram">
-        <input type="search" name="member" autoComplete="off" spellCheck={false} maxLength={160} value={query}
-          disabled={busy} onChange={event => { setQuery(event.target.value); setProfiles(undefined); setSelected(""); setError(""); setResult(""); }} />
-      </Field>
-      <button type="submit" disabled={busy || !query.trim()}>{busy && !profiles ? "Ищем…" : "Найти участника"}</button>
-    </form>
-    {profiles?.length === 0 && <Notice>Профиль участника клуба не найден. Проверьте имя или попробуйте @username.</Notice>}
-    {profiles && profiles.length > 0 && <>
-      <Field label="Профиль OyinQ">
-        <select name="memberProfile" value={selected} disabled={busy} onChange={event => { setSelected(event.target.value); setError(""); setResult(""); }}>
-          <option value="" disabled>Выберите участника</option>
-          {profiles.map(person => <option key={person.publicId} value={person.publicId}>
-            {person.displayName}{person.username ? ` (@${person.username})` : ""}
-          </option>)}
-        </select>
-      </Field>
-      <button disabled={busy || !selected} onClick={add}>{busy && selected ? "Связываем…" : "Связать с клубом"}</button>
-    </>}
+    <div className="field club-member-search" onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) closeSearch();
+    }}>
+      <label htmlFor={inputId}>Участник клуба</label>
+      <input id={inputId} ref={input} type="search" name="member" role="combobox" aria-autocomplete="list"
+        aria-expanded={showOptions} aria-controls={showOptions ? listId : undefined} aria-activedescendant={activeId}
+        aria-describedby={hintId} autoComplete="off" spellCheck={false} maxLength={160} value={query}
+        disabled={busy} onFocus={() => setOpen(true)} onKeyDown={onSearchKey}
+        onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}
+        onChange={event => {
+          setQuery(event.target.value);
+          if (event.target.value.trim() !== term) setLookup(undefined);
+          setSelected(undefined); setOpen(true); setActive(-1); setError(""); setResult("");
+        }} />
+      {showOptions && <div id={listId} className="club-member-options" role="listbox" aria-label="Участники клуба">
+        {profiles.map((person, index) => <button key={person.publicId} id={optionId(person)} type="button"
+          role="option" tabIndex={-1} aria-selected={active === index}
+          onMouseDown={event => event.preventDefault()} onClick={() => choose(person)}>
+          <strong>{person.displayName}</strong>
+          {person.username && <small>@{person.username}</small>}
+        </button>)}
+      </div>}
+      <small id={hintId}>{selected?.username ? `@${selected.username}` : "Имя или @username в Telegram"}</small>
+      {showSearch && !showOptions && <div className="club-member-search-status">
+        <small role="status">{completed?.error ?? (completed
+          ? "Никого не нашли. Уточните имя или попробуйте @username."
+          : "Ищем среди участников клуба…")}</small>
+        {completed?.error && <button type="button" className="ghost" onClick={() => {
+          setLookup(undefined);
+          input.current?.focus();
+        }}>Повторить</button>}
+      </div>}
+    </div>
+    {selected && <button type="button" disabled={busy} onClick={add}>{busy ? "Связываем…" : "Связать с клубом"}</button>}
     {error && <Notice kind="danger">{error}</Notice>}
     {result && <Notice kind="success">{result}</Notice>}
   </>;

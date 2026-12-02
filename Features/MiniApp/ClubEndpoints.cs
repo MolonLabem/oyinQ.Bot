@@ -13,7 +13,7 @@ internal sealed record AddClubGameRequest(long ExpectedRevision, string BggInput
     IReadOnlyCollection<long>? ExpansionBggIds);
 internal sealed record QueueClubBggImportRequest(string BggInput);
 internal sealed record ImportClubProfileRequest(Guid ProfileId, long ExpectedRevision);
-internal sealed record FindClubProfileRequest(string Query);
+internal sealed record FindClubProfileRequest(string Query, bool Suggestions = false);
 
 internal static class ClubEndpoints
 {
@@ -42,7 +42,7 @@ internal static class ClubEndpoints
     {
         request.HttpContext.Response.Headers.CacheControl = "no-store";
         if (await AdminAsync(request, clubId, authenticator, authorization, ct) is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
-        try { return Results.Ok(await service.FindProfilesAsync(clubId, body.Query, membership, ct)); }
+        try { return Results.Ok(await service.FindProfilesAsync(clubId, body.Query, membership, ct, body.Suggestions)); }
         catch (Exception ex) { return MiniAppEndpointSupport.FromException(ex); }
     }
 

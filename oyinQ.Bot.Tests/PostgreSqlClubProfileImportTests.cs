@@ -117,10 +117,46 @@ public sealed partial class PostgreSqlStabilizationTests
         Assert.Single((await catalog.GetAsync(club.Id, default)).Collection.Games);
     }
 
-    private sealed class ImportMembership(long memberId) : ICommunityMembershipVerifier
+    [PostgreSqlFact]
+    public async Task MemberProfileSuggestionsMatchNamesAndUsernamesWithinClubMembership()
+    {
+        await using var database = await Database.CreateAsync();
+        var actor = await SeedAsync(database);
+        await using var db = database.Open();
+        var club = await db.Clubs.AsNoTracking().SingleAsync();
+        var first = await db.Participants.SingleAsync();
+        first.PreferredDisplayName = "Иван";
+        first.TelegramUsername = "ivan";
+        var second = new Participant { TelegramUserId = 900001, DisplayName = "Иван Петров", TelegramUsername = "ivan_petrov" };
+        var outsider = new Participant { TelegramUserId = 900002, DisplayName = "Иван", TelegramUsername = "ivan_outside" };
+        var deleted = new Participant { TelegramUserId = 900003, DisplayName = "Иванов", DeletedAt = Now };
+        db.Participants.AddRange(second, outsider, deleted);
+        db.Participants.AddRange(Enumerable.Range(0, 22).Select(index => new Participant
+            { TelegramUserId = 910000 + index, DisplayName = $"Другой {index}", TelegramUsername = $"dummy_{index}" }));
+        await db.SaveChangesAsync();
+
+        var membership = new ImportMembership(actor.TelegramUserId, second.TelegramUserId, deleted.TelegramUserId);
+        var service = new ClubCollectionService(db);
+        Assert.Equal(new[] { first.PublicId, second.PublicId },
+            (await service.FindProfilesAsync(club.Id, "иВАН", membership, default, suggestions: true)).Select(person => person.PublicId));
+        Assert.Equal(second.PublicId, Assert.Single(await service.FindProfilesAsync(club.Id, "Пет", membership, default, suggestions: true)).PublicId);
+        Assert.Equal(second.PublicId, Assert.Single(await service.FindProfilesAsync(club.Id, "@IVAN_", membership, default, suggestions: true)).PublicId);
+        Assert.Empty(await service.FindProfilesAsync(club.Id, "@ivan%", membership, default, suggestions: true));
+        Assert.Empty(await service.FindProfilesAsync(club.Id, "Пет", membership, default));
+        Assert.DoesNotContain(deleted.TelegramUserId, membership.Checked);
+        membership.Checked.Clear();
+        Assert.Empty(await service.FindProfilesAsync(club.Id, "@du", membership, default, suggestions: true));
+        Assert.InRange(membership.Checked.Count, 1, 16);
+    }
+
+    private sealed class ImportMembership(params long[] memberIds) : ICommunityMembershipVerifier
     {
         public bool IsMember { get; set; } = true;
-        public Task<bool> IsMemberAsync(long chatId, long telegramUserId, CancellationToken ct) =>
-            Task.FromResult(IsMember && chatId == -10012345 && telegramUserId == memberId);
+        public List<long> Checked { get; } = [];
+        public Task<bool> IsMemberAsync(long chatId, long telegramUserId, CancellationToken ct)
+        {
+            Checked.Add(telegramUserId);
+            return Task.FromResult(IsMember && chatId == -10012345 && memberIds.Contains(telegramUserId));
+        }
     }
 }

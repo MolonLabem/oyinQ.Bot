@@ -164,7 +164,7 @@ export function ClubCollection({ clubId, bggAvailable, back, initiallyOpenImport
                 <option value="bgg">BoardGameGeek</option>
               </select>
             </Field>
-            {importSource === "profile" ? <ClubProfileImport clubId={clubId} revision={state.data.revision} reload={state.reload}
+            {importSource === "profile" ? <ClubProfileImport key={clubId} clubId={clubId} revision={state.data.revision} reload={state.reload}
               busy={busy} setBusy={setBusy} /> : <>
             <p className="muted">Повторный импорт сверяет игры и дополнения с отметкой Own в BGG. Игры из других источников сохраняются.</p>
             <Field label="Пользователь BGG" hint="Имя пользователя или ссылка на профиль">

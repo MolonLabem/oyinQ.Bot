@@ -11,23 +11,44 @@ public sealed record ClubProfileImportResult(int FoundGames, int AddedGames, int
 public sealed partial class ClubCollectionService
 {
     public async Task<IReadOnlyList<ClubImportProfile>> FindProfilesAsync(long clubId, string query,
-        ICommunityMembershipVerifier membership, CancellationToken ct)
+        ICommunityMembershipVerifier membership, CancellationToken ct, bool suggestions = false)
     {
         var chatId = await ImportChatAsync(clubId, ct);
         var input = (query ?? "").Trim();
         var usernameOnly = input.StartsWith('@');
         var name = (usernameOnly ? input[1..] : input).ToLowerInvariant();
         if (name.Length is < 1 or > 160) throw new ArgumentException("Введите имя в OyinQ или имя пользователя Telegram.");
-        var matches = await dbContext.Participants.AsNoTracking()
-            .Where(p => p.DeletedAt == null && p.TelegramUserId > 0
-                && ((p.TelegramUsername != null && p.TelegramUsername.ToLower() == name)
-                    || (!usernameOnly && (p.DisplayName.ToLower() == name
-                        || (p.PreferredDisplayName != null && p.PreferredDisplayName.ToLower() == name)))))
-            .OrderBy(p => p.Id).ToArrayAsync(ct);
+        bool partial = suggestions && name.Length >= 2;
+        var wordStart = " " + name;
+        var matches = dbContext.Participants.AsNoTracking()
+            .Where(p => p.DeletedAt == null && p.TelegramUserId > 0)
+            .Select(p => new
+            {
+                Person = p,
+                Username = p.TelegramUsername == null ? "" : p.TelegramUsername.ToLower(),
+                DisplayName = p.DisplayName.ToLower(),
+                PreferredName = p.PreferredDisplayName == null ? "" : p.PreferredDisplayName.ToLower()
+            })
+            .Select(p => new
+            {
+                p.Person,
+                Exact = p.Username == name || !usernameOnly && (p.DisplayName == name || p.PreferredName == name),
+                Prefix = partial && (p.Username.StartsWith(name) || !usernameOnly &&
+                    (p.DisplayName.StartsWith(name) || p.PreferredName.StartsWith(name)
+                        || p.DisplayName.Contains(wordStart) || p.PreferredName.Contains(wordStart)))
+            })
+            .Where(p => p.Exact || p.Prefix)
+            .OrderByDescending(p => p.Exact).ThenBy(p => p.Person.Id)
+            .Select(p => p.Person);
+        // Each candidate needs a live Telegram membership check. Cap the work for an incomplete name.
+        var candidates = await (suggestions ? matches.Take(16) : matches).ToArrayAsync(ct);
         var profiles = new List<ClubImportProfile>();
-        foreach (var person in matches)
+        foreach (var person in candidates)
+        {
             if (await membership.IsMemberAsync(chatId, person.TelegramUserId, ct))
                 profiles.Add(new(person.PublicId, ParticipantPresentation.GetDisplayName(person), person.TelegramUsername));
+            if (suggestions && profiles.Count == 6) break;
+        }
         return profiles;
     }
 
