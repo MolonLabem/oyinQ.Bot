@@ -18,6 +18,12 @@ using oyinQ.Bot.Integrations.Telegram;
 using Telegram.Bot;
 
 var builder = WebApplication.CreateBuilder(args);
+if (args.Contains("--refresh-game-summaries", StringComparer.OrdinalIgnoreCase))
+{
+    Environment.ExitCode = await GameSummaryRefreshCommand.RunAsync(builder.Configuration, args);
+    return;
+}
+
 var syncCollections = args.Contains("--sync-bgg-collections", StringComparer.OrdinalIgnoreCase);
 if (syncCollections) builder.Logging.ClearProviders(); // The command emits its own anonymized per-account results.
 

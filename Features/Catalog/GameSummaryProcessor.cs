@@ -185,6 +185,7 @@ public sealed class GameSummaryProcessor(AppDbContext db, OpenAiGameDescriptionC
                 game.ShortDescriptionRu = text;
                 game.SummarySource = game.Source;
                 game.GeneratedFromHash = game.SourceHash;
+                game.GenerationVersion = OpenAiGameDescriptionClient.GenerationVersion;
                 if (changed) await GameSummaryPublication.MarkChangedAsync(db, game.BggId, now, ct);
             }
             else if (result.Failure is GameDescriptionFailure.Temporary or GameDescriptionFailure.Timeout

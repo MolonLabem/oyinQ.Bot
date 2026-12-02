@@ -1012,6 +1012,9 @@ namespace oyinQ.Bot.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<int>("GenerationVersion")
+                        .HasColumnType("integer");
+
                     b.Property<Guid?>("LeaseId")
                         .HasColumnType("uuid");
 

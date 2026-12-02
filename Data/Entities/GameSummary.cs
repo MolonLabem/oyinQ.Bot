@@ -15,6 +15,7 @@ public sealed class GameSummary
     public string? ShortDescriptionRu { get; set; }
     public GameDescriptionSource? SummarySource { get; set; }
     public string? GeneratedFromHash { get; set; }
+    public int GenerationVersion { get; set; }
     public DateTimeOffset? NextAttemptAt { get; set; }
     public int Attempts { get; set; }
     public Guid? LeaseId { get; set; }

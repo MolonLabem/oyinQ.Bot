@@ -41,7 +41,14 @@ public class OpenAiGameDescriptionTests
             Assert.Equal("none", payload.GetProperty("reasoning").GetProperty("effort").GetString());
             Assert.Equal("text", payload.GetProperty("text").GetProperty("format").GetProperty("type").GetString());
             Assert.Equal(256, payload.GetProperty("max_output_tokens").GetInt32());
-            Assert.Contains("300", payload.GetProperty("instructions").GetString());
+            var instructions = payload.GetProperty("instructions").GetString();
+            Assert.Contains("300 символов", instructions);
+            Assert.Contains("Что это за игра?", instructions);
+            Assert.Contains("без знания настольных терминов", instructions);
+            Assert.Contains("между чем выбирают и что от этого меняется", instructions);
+            Assert.Contains("какое ощущение от партии", instructions);
+            Assert.Contains("опусти порядок хода", instructions);
+            Assert.Contains("Опускай неподтверждённые жанр", instructions);
             using var data = JsonDocument.Parse(payload.GetProperty("input").GetString()!);
             Assert.Equal(new[] { "description", "title" }, data.RootElement.EnumerateObject().Select(x => x.Name).Order());
             Assert.Equal("Island trade", data.RootElement.GetProperty("title").GetString());
@@ -165,6 +172,8 @@ public class OpenAiGameDescriptionTests
     [InlineData("completed", "output_text", "Игроки собирают")]
     [InlineData("completed", "output_text", "Players trade goods between islands.")]
     [InlineData("completed", "output_text", "Вот краткое описание. Игроки торгуют товарами.")]
+    [InlineData("completed", "output_text", "Вы плывёте между островами и доставляете посылки. О других правилах и условиях победы источник не сообщает.")]
+    [InlineData("completed", "output_text", "Вы плывёте между островами и доставляете посылки. Других правил в описании нет.")]
     [InlineData("completed", "output_text", "# Торговля\nИгроки торгуют между островами.")]
     [InlineData("completed", "output_text", "Игроки **прокладывают** пути.")]
     [InlineData("completed", "output_text", "Игроки прокладывают пути. Потом они торгуют. Грузы приносят деньги. Богатейший купец побеждает.")]

@@ -150,6 +150,66 @@ public sealed partial class PostgreSqlStabilizationTests
     }
 
     [PostgreSqlFact]
+    public async Task CachedSummaryRefreshQueuesOnlyOldApprovedTextAndReplacesItOnlyOnSuccess()
+    {
+        await using var database = await Database.CreateAsync();
+        await using var db = database.Open();
+        var settings = SummarySettings(requests: 1);
+        var clock = new RefreshTestClock(Time.GetUtcNow());
+        GameSummary Cached(long id, GameDescriptionSource source = GameDescriptionSource.Licensed) => new()
+        {
+            BggId = id, Source = source, SummarySource = source, Title = "Routes", Description = SourceText,
+            SourceHash = "source", GeneratedFromHash = "source", ShortDescriptionRu = SummaryText
+        };
+        var current = Cached(3);
+        current.GenerationVersion = OpenAiGameDescriptionClient.GenerationVersion;
+        var leased = Cached(4);
+        leased.LeaseId = Guid.NewGuid();
+        leased.LeaseUntil = clock.GetUtcNow().AddDays(2);
+        leased.NextAttemptAt = clock.GetUtcNow();
+        leased.Attempts = 1;
+        var neverGenerated = Cached(5);
+        neverGenerated.ShortDescriptionRu = null;
+        neverGenerated.SummarySource = null;
+        db.GameSummaries.AddRange(Cached(1), Cached(2, GameDescriptionSource.BoardGameGeek), current, leased, neverGenerated);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var inventory = await GameSummaryRefreshCommand.RefreshAsync(db, settings.Value, clock, apply: false, null, default);
+        Assert.Equal(2, inventory.Progress.Stale);
+        Assert.Equal(1, inventory.Progress.Pending);
+        Assert.Equal(0, inventory.Queued);
+        var first = await GameSummaryRefreshCommand.RefreshAsync(db, settings.Value, clock, apply: true, 1, default);
+        Assert.Equal(1, first.Queued);
+        Assert.Equal(2, first.Progress.Pending);
+        Assert.Equal(0, (await GameSummaryRefreshCommand.RefreshAsync(db, settings.Value, clock, true, null, default)).Queued);
+        Assert.Equal(SummaryText, await new GameSummaryService(db, settings, clock).ReadAsync(1, default));
+        Assert.Null((await db.GameSummaries.AsNoTracking().SingleAsync(x => x.BggId == 2)).NextAttemptAt);
+        Assert.Null((await db.GameSummaries.AsNoTracking().SingleAsync(x => x.BggId == 5)).NextAttemptAt);
+
+        Assert.Equal(leased.LeaseId, (await db.GameSummaries.AsNoTracking().SingleAsync(x => x.BggId == 4)).LeaseId);
+        using var invalid = new HttpClient(new SummaryHandler(() => Task.FromResult(SummaryResponse("Incomplete"))));
+        Assert.True(await SummaryProcessor(db, settings, clock, invalid).ProcessOneAsync(default));
+        var failed = await db.GameSummaries.AsNoTracking().SingleAsync(x => x.BggId == 1);
+        Assert.Equal(0, failed.GenerationVersion);
+        Assert.Equal(SummaryText, failed.ShortDescriptionRu);
+        clock.Now = clock.Now.AddDays(1);
+        const string updated = "Игроки спорят за выгодные маршруты и стараются вовремя доставить груз.";
+        using var valid = new HttpClient(new SummaryHandler(() => Task.FromResult(SummaryResponse(updated))));
+        Assert.True(await SummaryProcessor(db, settings, clock, valid).ProcessOneAsync(default));
+        var refreshed = await db.GameSummaries.AsNoTracking().SingleAsync(x => x.BggId == 1);
+        Assert.Equal(OpenAiGameDescriptionClient.GenerationVersion, refreshed.GenerationVersion);
+        Assert.Equal(updated, refreshed.ShortDescriptionRu);
+        Assert.Equal(0, (await GameSummaryRefreshCommand.RefreshAsync(db, settings.Value, clock, true, null, default)).Queued);
+    }
+
+    private sealed class RefreshTestClock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = now;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    [PostgreSqlFact]
     public async Task GameSummarySourcesNeedExplicitDemandAndGenerationNeedsPermission()
     {
         await using var database = await Database.CreateAsync();
