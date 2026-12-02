@@ -6,7 +6,7 @@ import { GameCard } from "../../components/GameCard";
 import { GameSnapshotDialog } from "../../components/GameSnapshotDialog";
 import { RefreshButton } from "../../components/RefreshButton";
 import { useAsync } from "../../hooks/useAsync";
-import { ClubWishActions, ClubWishPlanning, useClubWishPlanning, type WishPlanningActions } from "./ClubWishPlanning";
+import { ClubWishActions, ClubWishPlanning, ClubWishStatus, useClubWishPlanning, type WishPlanningActions } from "./ClubWishPlanning";
 import { BrowseFilterButton, GameBrowseSearch, useGameView } from "../../components/GameBrowseView";
 import { findClubWishes, useClubWishFilters } from "./WishBrowseFilters";
 
@@ -40,9 +40,10 @@ export function CommunityDemand({ communityKey, timeZone, create, open }: WishPl
     <div className="stack" data-game-view={view}>{matches.map(({ game, demand }) => <Card key={game.bggId} className="club-wish wish-card">
       <GameCard game={game} view={view} embedded context="wishlist" open={() => setViewedGame(game)}
         secondary={demand && <span>Хотят сыграть: {demand.interestedParticipants}{demand.scheduledGatherings > 0 && ` · Сборов: ${demand.scheduledGatherings}`}</span>}>
+        {view !== "cards" && <ClubWishStatus polls={planning.byGame.get(game.bggId)} />}
         {demand?.availabilitySummary && <span className="availability">{demand.availabilitySummary}</span>}
       </GameCard>
-      <ClubWishActions view={view} gameName={game.name} polls={planning.byGame.get(game.bggId)}>
+      <ClubWishActions view={view} gameName={game.name}>
         <ClubWishPlanning game={game} communityKey={communityKey} timeZone={timeZone} planning={planning} canPropose={Boolean(demand)} create={create} open={open} />
       </ClubWishActions>
     </Card>)}</div>

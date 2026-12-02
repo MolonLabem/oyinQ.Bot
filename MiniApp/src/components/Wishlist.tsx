@@ -12,7 +12,7 @@ import { GameDetail } from "../pages/games/GameDetail";
 import { WishButton } from "./WishButton";
 import { wishlistCopy } from "../app/productCopy";
 import { BackButtonScope } from "../hooks/useBackButton";
-import { ClubWishActions, ClubWishPlanning, useClubWishPlanning, type WishPlanningActions } from "../pages/games/ClubWishPlanning";
+import { ClubWishActions, ClubWishPlanning, ClubWishStatus, useClubWishPlanning, type WishPlanningActions } from "../pages/games/ClubWishPlanning";
 export { WishButton } from "./WishButton";
 
 export function WishlistPanel({ community, bggAvailable, create, open }: WishPlanningActions & { community: Community; bggAvailable: boolean }) {
@@ -34,8 +34,11 @@ export function WishlistPanel({ community, bggAvailable, create, open }: WishPla
     {state.loading ? <Loading /> : state.error ? <ErrorState message={state.error} retry={state.reload} /> : !state.data?.items.length
       ? <Empty>{wishlistCopy.empty}</Empty>
       : !matches.length ? <Empty>{query.trim() ? "По вашему запросу ничего не найдено." : "Нет игр с такими фильтрами."}</Empty>
-      : <div className="stack" data-game-view={view}>{matches.map(({ game }) => <Card className="wish-card" key={game.bggId}><GameCard view={view} embedded game={game} context="wishlist" secondary={game.interestedParticipants != null ? <span>Хотят сыграть: {game.interestedParticipants}</span> : undefined} open={() => setDetail(game.bggId)} />
-        <ClubWishActions view={view} gameName={game.name} polls={planning.byGame.get(game.bggId)}>
+      : <div className="stack" data-game-view={view}>{matches.map(({ game }) => <Card className="wish-card" key={game.bggId}>
+        <GameCard view={view} embedded game={game} context="wishlist" secondary={game.interestedParticipants != null ? <span>Хотят сыграть: {game.interestedParticipants}</span> : undefined} open={() => setDetail(game.bggId)}>
+          {view !== "cards" && <ClubWishStatus polls={planning.byGame.get(game.bggId)} />}
+        </GameCard>
+        <ClubWishActions view={view} gameName={game.name}>
         <ClubWishPlanning game={game} communityKey={community.key} timeZone={community.timeZoneId} planning={planning}
           canPropose={game.canWish !== false} create={create} open={open} />
         <WishButton communityKey={community.key} bggId={game.bggId} initial={game.isWished} changed={state.reload} />

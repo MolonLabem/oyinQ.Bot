@@ -86,6 +86,48 @@ it("searches the complete club list including poll-only games and keeps the quer
   localStorage.removeItem("oyinq-game-browse-view");
 });
 
+it.each(["compact", "grid"])("uses one planning disclosure in %s view across wish, vote and gathering states", async view => {
+  const voteGame = { ...game, bggId: 43, name: "Азул" };
+  const plannedGame = { ...game, bggId: 44, name: "Крылья" };
+  const games = [game, voteGame, plannedGame];
+  localStorage.setItem("oyinq-game-browse-view", view);
+  vi.mocked(api).mockImplementation(async path => path.startsWith("/catalog?")
+    ? { items: games.map(item => ({ ...item, isWished: true, interestedParticipants: 1 })) }
+    : [
+      { ...proposal, id: "vote", game: voteGame, bggId: voteGame.bggId },
+      { ...proposal, id: "planned", game: plannedGame, bggId: plannedGame.bggId, status: "published", gatheringId: "table" },
+    ]);
+  const open = vi.fn();
+  try {
+    await act(async () => root.render(<WishlistPanel community={{ key: "club", mode: "Club", name: "Клуб", timeZoneId: "UTC" }}
+      bggAvailable={false} create={vi.fn()} open={open} />));
+    for (const name of games.map(item => item.name)) {
+      const toggle = host.querySelector<HTMLButtonElement>(`button[aria-label="Планирование: ${name}"]`)!;
+      expect(toggle).not.toBeNull();
+      expect(toggle.textContent).toBe(view === "compact" ? "" : "Планирование");
+      const iconViewBox = () => toggle.querySelector('svg[aria-hidden="true"]')?.getAttribute("viewBox");
+      expect(iconViewBox()).toBe("0 0 24 24");
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      const panel = document.getElementById(toggle.getAttribute("aria-controls")!)!;
+      expect(panel.hidden).toBe(true);
+      await act(async () => toggle.click());
+      expect(iconViewBox()).toBe("0 0 16 16");
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+      expect(panel.hidden).toBe(false);
+      await act(async () => toggle.click());
+      expect(iconViewBox()).toBe("0 0 24 24");
+      expect(panel.hidden).toBe(true);
+    }
+    const statuses = [...host.querySelectorAll(".game-card .wish-planning-status")].map(item => item.textContent);
+    expect(statuses).toEqual(expect.arrayContaining(["Голосование", "Сбор по игре"]));
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Планирование: Крылья"]')!.click());
+    await act(async () => button("Открыть сбор").click());
+    expect(open).toHaveBeenCalledWith("table");
+  } finally {
+    localStorage.removeItem("oyinq-game-browse-view");
+  }
+});
+
 it("searches only saved wishes and keeps adding a new game as a separate action", async () => {
   vi.mocked(api).mockImplementation(async path => path.startsWith("/catalog?")
     ? { items: [game, { ...game, bggId: 91, name: "Энергосеть", originalName: "Power Grid" }].map(g => ({ ...g, isWished: true })) }
