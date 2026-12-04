@@ -11,6 +11,8 @@ public sealed record RecruitmentDigestMessage(string Text, InlineKeyboardMarkup 
 
 public static class RecruitmentDigestFormatter
 {
+    private const int ButtonLabelLimit = 24;
+
     public static RecruitmentDigestMessage Build(IEnumerable<GameGathering> gatherings, string communityKey,
         string timeZoneId, DateTimeOffset now, string username, bool includeAllUpcoming = false, RecruitmentWeekend? weekend = null)
     {
@@ -27,17 +29,18 @@ public static class RecruitmentDigestFormatter
             var local = TimeZoneInfo.ConvertTime(g.StartsAtUtc, zone);
             var date = DateOnly.FromDateTime(local.DateTime);
             var label = date == today ? "Сегодня" : date == today.AddDays(1) ? "Завтра" : date.ToString("dd'/'MM'/'yyyy");
-            return new { Gathering = g, Name = name, Date = $"{label} в {local:HH:mm}", Button = $"{label} {local:HH:mm} · {Shorten(name, 32)}" };
+            return new { Gathering = g, Name = name, Date = $"{label} в {local:HH:mm}", Button = ShortButtonLabel(name, ButtonLabelLimit) };
         }).ToArray();
         var duplicates = entries.GroupBy(x => x.Button).Where(x => x.Count() > 1).Select(x => x.Key).ToHashSet();
         for (var index = 0; index < entries.Length; index++)
         {
             var entry = entries[index];
-            // Simultaneous tables (or truncated titles) get the same identifier in body and button.
+            // Tables with the same short label get the same identifier in the message and button.
             var table = duplicates.Contains(entry.Button) ? $"№{index + 1} · " : "";
             var link = TelegramBotDeepLinks.BuildMainMiniApp(username, MiniAppStartParameter.ForGathering(communityKey, entry.Gathering.PublicId));
             text.Append($"\n<b>{WebUtility.HtmlEncode(table + entry.Name)}</b>\n{entry.Date}\n{GatheringRecruitment.Describe(entry.Gathering, forAnnouncement: true).Text}\n");
-            buttons.Add([InlineKeyboardButton.WithUrl(table + entry.Button, link)]);
+            var button = table.Length == 0 ? entry.Button : table + ShortButtonLabel(entry.Name, ButtonLabelLimit - table.Length);
+            buttons.Add([InlineKeyboardButton.WithUrl(button, link)]);
         }
         var shown = buttons.Count;
         if (ranked.Count > shown)
@@ -49,6 +52,13 @@ public static class RecruitmentDigestFormatter
         buttons.Add([InlineKeyboardButton.WithUrl("Все сборы",
             TelegramBotDeepLinks.BuildMainMiniApp(username, MiniAppStartParameter.ForCommunity(communityKey)))]);
         return new(text.ToString().TrimEnd(), new InlineKeyboardMarkup(buttons), shown, ranked.Count);
+    }
+
+    private static string ShortButtonLabel(string name, int limit)
+    {
+        if (name.Length <= limit) return name;
+        var space = name.LastIndexOf(' ', limit - 1);
+        return space >= limit / 2 ? name[..space].TrimEnd(' ', ':', ',', '-', '–') + "…" : Shorten(name, limit - 1);
     }
 
     internal static string Shorten(string value, int length) => value.Length <= length ? value

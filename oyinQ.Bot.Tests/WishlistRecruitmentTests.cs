@@ -14,7 +14,7 @@ namespace oyinQ.Bot.Tests;
 public sealed class WishlistRecruitmentTests
 {
     [Fact]
-    public async Task DigestButtonsDistinguishDatesTimesAndSimultaneousTables()
+    public async Task DigestButtonsMatchNumberedTablesWithTimesInTheMessage()
     {
         await using var f = new PlanningFixture();
         var first = f.Gathering("club", f.Clock.Now.AddHours(1));
@@ -23,14 +23,37 @@ public sealed class WishlistRecruitmentTests
         var tomorrow = f.Gathering("club", first.StartsAtUtc.AddDays(1));
         var message = RecruitmentDigestFormatter.Build([first, sameTime, later, tomorrow], "club", "UTC", f.Clock.Now, "TestBot");
         var buttons = message.Keyboard.InlineKeyboard.SelectMany(x => x).Take(4).ToArray();
+        var visibleMessage = System.Net.WebUtility.HtmlDecode(message.Text);
         Assert.Equal(4, buttons.Select(x => x.Text).Distinct().Count());
-        Assert.Contains("09:00", buttons[0].Text); Assert.Contains("№1", buttons[0].Text); Assert.Contains("№1", message.Text);
-        Assert.Contains("№2", buttons[1].Text); Assert.Contains("11:00", buttons[2].Text);
-        Assert.Contains("Завтра 09:00", buttons[3].Text);
+        Assert.Equal(["№1 · Игра", "№2 · Игра", "№3 · Игра", "№4 · Игра"], buttons.Select(x => x.Text));
+        Assert.Contains("<b>№1 · Игра</b>\nСегодня в 09:00", visibleMessage);
+        Assert.Contains("<b>№3 · Игра</b>\nСегодня в 11:00", visibleMessage);
+        Assert.Contains("<b>№4 · Игра</b>\nЗавтра в 09:00", visibleMessage);
         Assert.StartsWith("<b>Сборы со свободными местами</b>", message.Text);
         Assert.Contains("Сегодня в 09:00\nДля старта нужен ещё 1 игрок.", message.Text);
         Assert.Equal("Все сборы", message.Keyboard.InlineKeyboard.Last().Single().Text);
         Assert.Equal(4, buttons.Select(x => x.Url).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task WeekendDigestKeepsShortButtonsAndTheFullTitleInTheMessage()
+    {
+        await using var f = new PlanningFixture();
+        var saturday = new DateOnly(2026, 12, 5);
+        var weekend = RecruitmentWeekend.For(saturday, TimeZoneInfo.Utc);
+        var first = f.Gathering("club", weekend.Start.AddHours(14));
+        var second = f.Gathering("club", weekend.Start.AddHours(15));
+        void Name(GameGathering gathering, string name) => gathering.GameSnapshotJson =
+            GatheringGameSnapshotSerializer.Serialize(GatheringGameSnapshotSerializer.Deserialize(gathering.GameSnapshotJson) with { Name = name });
+        Name(first, "Forbidden Stars");
+        Name(second, "Сумерки империи: Четвёртое издание");
+
+        var message = RecruitmentDigestFormatter.Build([first, second], "club", "UTC", weekend.Start.AddHours(-6), "TestBot", weekend: weekend);
+        var buttons = message.Keyboard.InlineKeyboard.Select(row => Assert.Single(row)).ToArray();
+        Assert.Equal("Forbidden Stars", buttons[0].Text);
+        Assert.Equal("Сумерки империи…", buttons[1].Text);
+        Assert.Contains("<b>Сумерки империи: Четвёртое издание</b>\nЗавтра в 15:00", message.Text);
+        Assert.Equal("Все сборы", buttons[2].Text);
     }
 
     [Fact]
