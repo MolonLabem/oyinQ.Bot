@@ -67,7 +67,7 @@ public sealed class GlobalProfileApiTests
             Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/miniapp/profile/collection/imports/source")).StatusCode);
             client.DefaultRequestHeaders.Add("X-Telegram-Init-Data", SignedData());
             var changelog = await client.GetFromJsonAsync<JsonElement>("/api/miniapp/profile/changelog");
-            Assert.Contains("# Изменения OyinQ", changelog.GetProperty("markdown").GetString());
+            Assert.Contains("# Изменения OiynQ", changelog.GetProperty("markdown").GetString());
             Assert.Contains("## 2026-09-04", changelog.GetProperty("markdown").GetString());
             var profile = await client.GetFromJsonAsync<JsonElement>("/api/miniapp/profile");
             Assert.Equal(JsonValueKind.Null, (await client.GetFromJsonAsync<JsonElement>("/api/miniapp/profile/collection/imports/source")).GetProperty("source").ValueKind);

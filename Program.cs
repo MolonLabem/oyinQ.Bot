@@ -143,7 +143,7 @@ builder.Services.AddScoped<CampBggImportService>();
 builder.Services.AddScoped<CampBggImportCoordinator>();
 builder.Services.AddScoped<CampImportNotificationService>();
 builder.Services.AddScoped<TelegramPeerSelectionService>();
-builder.Services.AddSingleton<ITelegramCommunityOnboardingService, TelegramCommunityOnboardingService>();
+builder.Services.AddScoped<ITelegramCommunityOnboardingService, TelegramCommunityOnboardingService>();
 builder.Services.AddScoped<GatheringGameSelectionService>();
 builder.Services.AddScoped<GatheringService>();
 builder.Services.Configure<GatheringPlanningOptions>(builder.Configuration.GetSection("Gatherings"));

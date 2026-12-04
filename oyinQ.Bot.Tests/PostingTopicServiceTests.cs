@@ -47,7 +47,6 @@ public sealed class PostingTopicServiceTests
         fixture.AddTopic(-1001, 77, "Кэмп");
         await db.SaveChangesAsync();
         await fixture.Service.SetAsync(10, "a", 42, default, topicScoped: true);
-        Assert.True((await fixture.Service.GetAsync(10, "a", default)).CanAddCompanion);
         db.OyinQCommunities.Add(new() { Key = "camp", TelegramChatId = -1001, Name = "Кэмп",
             Mode = BotMode.Camp, TimeZoneId = "UTC", ManagedMessageThreadId = 77 });
         await db.SaveChangesAsync();
@@ -58,7 +57,6 @@ public sealed class PostingTopicServiceTests
         var club = await fixture.Service.GetAsync(10, "a", default);
         Assert.True(club.TopicScoped);
         Assert.False(club.CanUseChatWide);
-        Assert.False(club.CanAddCompanion);
         Assert.Equal(42, Assert.Single(club.KnownTopics).MessageThreadId);
 
         var closed = Message(-1001, 77);
@@ -172,6 +170,41 @@ public sealed class PostingTopicServiceTests
 
         Assert.Equal(42, fixture.Db.OyinQCommunities.Single(x => x.Key == "a").PostingMessageThreadId);
         Assert.Equal("Игровые сборы", fixture.Db.TelegramForumTopics.Single().Name);
+    }
+
+    [Fact]
+    public async Task OlderCreationAndNestedMetadataDoNotUndoAReceivedRename()
+    {
+        await using var fixture = CreateFixture(forumA: true);
+        var renamed = Message(-1001, 42);
+        renamed.ForumTopicEdited = new ForumTopicEdited { Name = "Новое название" };
+        await fixture.Service.ObserveAsync(renamed, default);
+        var created = Message(-1001, 42);
+        created.Id = 42;
+        created.ForumTopicCreated = new ForumTopicCreated { Name = "Старое название" };
+        await fixture.Service.ObserveAsync(created, default);
+
+        var reply = Message(-1001, 42);
+        reply.Id = 200;
+        reply.ReplyToMessage = created;
+        await fixture.Service.ObserveAsync(reply, default);
+        Assert.Equal("Новое название", fixture.Db.TelegramForumTopics.Single().Name);
+    }
+
+    [Fact]
+    public async Task TopicCanBeDiscoveredFromAReplyToItsCreation()
+    {
+        await using var fixture = CreateFixture(forumA: true);
+        var created = Message(-1001, 42);
+        created.Id = 42;
+        created.MessageThreadId = null;
+        created.ForumTopicCreated = new ForumTopicCreated { Name = "Варгеймы" };
+        var reply = Message(-1001, 42);
+        reply.ReplyToMessage = created;
+
+        await fixture.Service.ObserveAsync(reply, default);
+
+        Assert.Equal("Варгеймы", fixture.Db.TelegramForumTopics.Single().Name);
     }
 
     [Fact]

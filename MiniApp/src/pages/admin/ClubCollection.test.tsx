@@ -77,7 +77,7 @@ it('adds through the existing endpoint, closes, reloads and reveals the added ga
   expect(telegram.success).toHaveBeenCalledWith('Игра добавлена в коллекцию');
 });
 
-it('imports a verified OyinQ profile with BGG offline only after confirmation', async () => {
+it('imports a verified OiynQ profile with BGG offline only after confirmation', async () => {
   await act(async () => root.render(<ClubCollection clubId={1} bggAvailable={false} back={() => {}} />));
   const input = host.querySelector<HTMLInputElement>('input[name=member]')!;
   await typeMember(input, "У");

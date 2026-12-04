@@ -315,13 +315,14 @@ public sealed class GameCatalogService(AppDbContext dbContext, EffectiveCampCata
     public async Task<IReadOnlyList<EffectiveGame>> LoadClubAsync(string key, long telegramUserId,
         CancellationToken cancellationToken)
     {
-        var clubId = await dbContext.Clubs.AsNoTracking().Where(x => x.BotChatKey == key)
-            .Select(x => x.Id).SingleAsync(cancellationToken);
-        var source = await new SharedCollectionReader(dbContext).SourceAsync(clubId, cancellationToken);
+        var club = await dbContext.Clubs.AsNoTracking().Where(x => x.BotChatKey == key)
+            .Select(x => new { x.Id, x.UsesSharedCollection }).SingleAsync(cancellationToken);
+        var document = club.UsesSharedCollection
+            ? (await new SharedCollectionReader(dbContext).SourceAsync(club.Id, cancellationToken)).ReadCollection()
+            : ClubCollectionDocument.Empty;
         var personal = await dbContext.ParticipantCollectionItems.AsNoTracking()
             .Where(x => x.Participant.TelegramUserId == telegramUserId).ToArrayAsync(cancellationToken);
         var ownedIds = personal.Select(x => x.BggId).ToHashSet();
-        var document = source.ReadCollection();
         var clubOwnedIds = document.Games.Select(x => x.BggId)
             .Concat(document.Games.SelectMany(x => x.Expansions).Select(x => x.BggId)).ToHashSet();
         var personalSnapshots = personal.Select(x => (Item: x, Snapshot: x.ReadSnapshot())).ToArray();

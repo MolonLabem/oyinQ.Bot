@@ -10,9 +10,9 @@ public sealed class TelegramBotProfileTests
     public void PrivateCommands_HaveExpectedOrderAndDescriptions() =>
         Assert.Equal(
             [
-                "start:Открыть OyinQ",
+                "start:Открыть OiynQ",
                 "menu:Выбрать сообщество",
-                "help:Как пользоваться OyinQ",
+                "help:Как пользоваться OiynQ",
                 "privacy:О ваших данных",
                 "deleteprofile:Удалить мой профиль",
                 "admin:Админ-панель"
@@ -21,7 +21,7 @@ public sealed class TelegramBotProfileTests
 
     [Fact]
     public void GroupCommands_ContainOnlyOyinQ() =>
-        Assert.Equal(["oiynq:Открыть OyinQ"],
+        Assert.Equal(["oiynq:Открыть OiynQ"],
             TelegramBotProfile.GroupCommands.Select(x => $"{x.Command}:{x.Description}"));
 
     [Fact]
@@ -30,8 +30,8 @@ public sealed class TelegramBotProfileTests
         var entry = TelegramGroupEntryPresentation.Build("roll-move", "Roll-Move", false,
             "RuntimeBot", -100123);
 
-        Assert.Contains("OyinQ · Roll-Move", entry.Text);
-        Assert.Equal("Открыть OyinQ", entry.ButtonText);
+        Assert.Contains("OiynQ · Roll-Move", entry.Text);
+        Assert.Equal("Открыть OiynQ", entry.ButtonText);
         Assert.Equal("https://t.me/RuntimeBot?start=community-roll-move", entry.ButtonUrl);
     }
 
@@ -75,8 +75,8 @@ public sealed class TelegramBotProfileTests
     [Fact]
     public void HelpAndPrivacyCopy_AreConciseAndActionable()
     {
-        Assert.InRange(TelegramEntryText.Start.Length, 1, 550);
-        Assert.EndsWith("Нужна инструкция? /help", TelegramEntryText.Start);
+        Assert.InRange(TelegramEntryText.Start.Length, 1, 330);
+        Assert.EndsWith("Как пользоваться? /help", TelegramEntryText.Start);
         Assert.Contains("Сборы", TelegramEntryText.Start);
         Assert.Contains("Игры", TelegramEntryText.Start);
         Assert.Contains("Профиль", TelegramEntryText.Start);

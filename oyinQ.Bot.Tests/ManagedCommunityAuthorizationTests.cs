@@ -43,12 +43,12 @@ public sealed class ManagedCommunityAuthorizationTests
         var permission = await db.ChatAdminPermissions.SingleAsync();
         Assert.Equal((key, 42L, 42L), (permission.CommunityKey, permission.TelegramUserId, permission.GrantedByTelegramUserId));
         Assert.Null(permission.RevokedAt);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.CreateClubAsync(new("Other", -2001, "UTC", 43), default));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.CreateClubAsync(new("Other", -2001, "UTC", 43), default));
         Assert.Equal(1, await db.ChatAdminPermissions.CountAsync());
     }
 
     [Fact]
-    public async Task SameForumRequiresDistinctTopicsAndPreservesClosedCampBinding()
+    public async Task SameForumRequiresDistinctOpenTopics()
     {
         await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
@@ -61,9 +61,13 @@ public sealed class ManagedCommunityAuthorizationTests
         var club = await service.CreateClubAsync(new("Вечера", chat, "UTC", 42, ManagedMessageThreadId: 12), default);
         var start = DateTimeOffset.UtcNow.AddDays(1);
         var draft = new CreateCampCommand("Осенний кэмп", chat, "UTC", 42, null, start, start.AddDays(2),
-            ExpectedCompanionCommunityKey: club.BotChatKey);
+            ManagedMessageThreadId: null);
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.CreateCampAsync(draft, default));
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.CreateCampAsync(draft with { ManagedMessageThreadId = 12 }, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            service.CreateCampAsync(draft with { ManagedMessageThreadId = 34 }, default));
+        db.TelegramForumTopics.Single(x => x.MessageThreadId == 34).IsClosed = false;
+        await db.SaveChangesAsync();
         var camp = await service.CreateCampAsync(draft with { ManagedMessageThreadId = 34 }, default);
         Assert.Equal(12, club.BotChat.ManagedMessageThreadId);
         Assert.True(club.BotChat.IsActive);

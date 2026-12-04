@@ -32,7 +32,7 @@ export function MessageDeliveryPage({ messageId }: { messageId?: string }) {
   if (state.error || !state.data) return <ErrorState message={state.error ?? "Сообщение недоступно"} retry={state.reload} />;
   const data = state.data;
   const queueable = selected.filter(key => data.targets.some(t => t.key === key && t.canQueue));
-  return <Page as="section" title={messageId ? "Своё сообщение" : "Обновление OyinQ"} subtitle={!messageId && data.releaseDate ? formatDate(data.releaseDate) : undefined}><Card>
+  return <Page as="section" title={messageId ? "Своё сообщение" : "Обновление OiynQ"} subtitle={!messageId && data.releaseDate ? formatDate(data.releaseDate) : undefined}><Card>
     {messageId && <pre className="release-preview">{data.text}</pre>}
     <fieldset className="delivery-targets"><legend>Получатели</legend>
     {data.targets.map(t => <label className="check" key={t.key}><input type="checkbox" disabled={!t.canQueue || busy} checked={queueable.includes(t.key)} onChange={e => { setReview(undefined); setSelected(old => e.target.checked ? [...old, t.key] : old.filter(x => x !== t.key)); }} /><span>{t.name} · {t.state ? labels[t.state] : t.canPost ? "Готово к отправке" : "Нет доступа для публикации"}{t.error && <small>{t.error}</small>}</span></label>)}
@@ -43,7 +43,7 @@ export function MessageDeliveryPage({ messageId }: { messageId?: string }) {
       <button disabled={!queueable.length || busy} onClick={() => setReview({ keys: queueable, retry: false })}>Предпросмотр</button>
       {data.targets.some(x => x.canRetry) && <button disabled={busy} onClick={() => setReview({ keys: data.targets.filter(x => x.canRetry).map(x => x.key), retry: true })}>Повторить неудачные отправки</button>}
     </div>
-    {review && <section className="page-section" aria-label="Предпросмотр сообщения"><h2>{review.retry ? "Повторная отправка" : "Перед отправкой"}</h2><pre className="release-preview">{data.text}</pre><p>Кнопка под сообщением: «Открыть OyinQ»</p><p>Получатели: {data.targets.filter(x => review.keys.includes(x.key)).map(x => x.name).join(", ")}</p><div className="row"><button className="primary" disabled={busy} onClick={publish}>{busy ? "Добавляем в очередь…" : "Опубликовать"}</button><button disabled={busy} onClick={() => setReview(undefined)}>Отмена</button></div></section>}
+    {review && <section className="page-section" aria-label="Предпросмотр сообщения"><h2>{review.retry ? "Повторная отправка" : "Перед отправкой"}</h2><pre className="release-preview">{data.text}</pre><p>Кнопка под сообщением: «Открыть OiynQ»</p><p>Получатели: {data.targets.filter(x => review.keys.includes(x.key)).map(x => x.name).join(", ")}</p><div className="row"><button className="primary" disabled={busy} onClick={publish}>{busy ? "Добавляем в очередь…" : "Опубликовать"}</button><button disabled={busy} onClick={() => setReview(undefined)}>Отмена</button></div></section>}
     {data.targets.some(x => x.state === "DeliveryUnknown") && <Notice kind="warning">Результат части отправок неизвестен. Проверьте эти чаты вручную: автоматического повтора не будет.</Notice>}
     {error && <Notice kind="danger">{error}</Notice>}
   </Card></Page>;

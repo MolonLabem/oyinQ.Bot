@@ -15,7 +15,7 @@ describe("community lifecycle admin controls", () => {
   });
 
   it("names the target and irreversible consequence in confirmation", () => {
-    expect(deletionConfirmation("clubs", "RollMove")).toContain("Удалить клуб «RollMove» из OyinQ?");
+    expect(deletionConfirmation("clubs", "RollMove")).toContain("Удалить клуб «RollMove» из OiynQ?");
     expect(deletionConfirmation("camps", "Лето")).toContain("Отменить это действие нельзя");
     expect(cancellationConfirmation("Лето")).toContain("Возобновить кэмп после отмены нельзя");
   });

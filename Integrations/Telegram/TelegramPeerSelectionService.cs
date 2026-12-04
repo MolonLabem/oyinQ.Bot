@@ -117,8 +117,8 @@ public sealed class TelegramPeerSelectionService(
         if (pending.Status != TelegramPeerSelectionStatus.Pending || pending.ExpiresAt <= timeProvider.GetUtcNow())
             throw new InvalidOperationException("Запрос выбора больше не активен.");
         var instruction = pending.Purpose == TelegramPeerSelectionPurpose.AddAdministrator
-            ? "Выберите администратора, затем вернитесь в OyinQ."
-            : "Выберите группу, затем вернитесь в OyinQ.";
+            ? "Выберите администратора, затем вернитесь в OiynQ."
+            : "Выберите группу, затем вернитесь в OiynQ.";
         await botClient.SendMessage(administratorId, instruction,
             replyMarkup: new ReplyKeyboardMarkup([[TelegramPeerSelectionRules.CreateButton(pending.Purpose, pending.RequestId)]])
             { ResizeKeyboard = true, OneTimeKeyboard = true }, cancellationToken: cancellationToken);

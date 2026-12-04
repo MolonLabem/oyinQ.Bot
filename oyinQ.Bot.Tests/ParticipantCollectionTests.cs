@@ -124,6 +124,27 @@ public sealed class ParticipantCollectionTests
     }
 
     [Fact]
+    public async Task GatheringOnlyClubOmitsSharedGamesAndRetainsPersonalGamesAndSavedCollection()
+    {
+        await using var db = CreateDb();
+        db.Participants.Add(new Participant { Id = 1, TelegramUserId = 42, DisplayName = "Игрок" });
+        var original = ClubCollectionSerializer.Serialize(new(ClubCollectionDocument.CurrentVersion,
+            [Item(10).Snapshot.ToCollectionGame(10)]));
+        var club = new Club { BotChatKey = "club", Name = "Клуб", CollectionJson = original, UsesSharedCollection = false };
+        db.Clubs.Add(club);
+        await db.SaveChangesAsync();
+        await new ParticipantCollectionService(db).UpsertAsync(1, [Item(20)], CollectionItemSource.Manual, Now, default);
+
+        var catalog = new GameCatalogService(db, new EffectiveCampCatalogService(db, Contributions(db)));
+        var game = Assert.Single(await catalog.LoadClubAsync("club", 42, default));
+        Assert.Equal(20, game.Game.BggId);
+        Assert.True(game.IsOwned);
+        Assert.False(game.IsInBaseCollection);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => new ClubCollectionService(db).GetAsync(club.Id, default));
+        Assert.Equal(original, (await db.Clubs.SingleAsync()).CollectionJson);
+    }
+
+    [Fact]
     public async Task OwnershipSurvivesUnregistrationAndCanBeSelectedForAnotherCamp()
     {
         await using var db = CreateDb();

@@ -52,7 +52,7 @@ public sealed class GatheringTelegramSignup(AppDbContext db, ITelegramBotClient 
             }
         }
         catch (GatheringScheduleConflictException) { answer = "На это время у вас уже есть игра. Чтобы подтвердить запись, нажмите «Открыть сбор»."; }
-        catch (ProfileDeletedException) { answer = "Ваш профиль удалён. Восстановить доступ можно в OyinQ."; }
+        catch (ProfileDeletedException) { answer = "Ваш профиль удалён. Восстановить доступ можно в OiynQ."; }
         catch (UnauthorizedAccessException e) { answer = e.Message; }
         catch (CampAttendanceDateRequiredException e) { answer = e.Message; }
         catch (KeyNotFoundException) { answer = "Сбор недоступен."; }

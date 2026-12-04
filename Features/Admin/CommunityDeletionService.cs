@@ -29,7 +29,7 @@ public sealed class CommunityDeletionService(
         foreach (var job in jobs)
         {
             job.Status = ClubMetadataRefreshStatus.Failed;
-            job.Error = "Клуб удалён из OyinQ.";
+            job.Error = "Клуб удалён из OiynQ.";
             job.LeaseId = null;
             job.LeaseExpiresAt = null;
             job.UpdatedAt = now;
@@ -40,7 +40,7 @@ public sealed class CommunityDeletionService(
         foreach (var import in imports)
         {
             import.Status = ClubBggImportStatus.Failed;
-            import.Error = "Клуб удалён из OyinQ.";
+            import.Error = "Клуб удалён из OiynQ.";
             import.LeaseId = null;
             import.LeaseExpiresAt = null;
             import.UpdatedAt = now;
@@ -64,7 +64,7 @@ public sealed class CommunityDeletionService(
         {
             import.Status = CampBggImportStatus.Cancelled;
             import.CancellationRequestedAt = now;
-            import.Error = "Кэмп удалён из OyinQ.";
+            import.Error = "Кэмп удалён из OiynQ.";
             import.LeaseId = null;
             import.LeaseExpiresAt = null;
             import.UpdatedAt = now;
@@ -95,7 +95,7 @@ public sealed class CommunityDeletionService(
             .ToArrayAsync(cancellationToken);
         foreach (var gathering in future)
         {
-            GatheringRules.Cancel(gathering, "Сообщество удалено из OyinQ", now);
+            GatheringRules.Cancel(gathering, "Сообщество удалено из OiynQ", now);
             GatheringPublication.Request(gathering);
         }
         var polls = await dbContext.WishTimeProposals.Where(p => p.CommunityKey == community.Key

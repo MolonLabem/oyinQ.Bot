@@ -150,7 +150,7 @@ public sealed partial class ReleaseAnnouncementService(AppDbContext db, IAdminAu
                 var release = await db.ReleaseAnnouncements.AsNoTracking().SingleAsync(x => x.Id == row.ReleaseId, ct);
                 var url = TelegramBotDeepLinks.BuildMainMiniApp(me.Username ?? "", MiniAppStartParameter.ForCommunity(community.Key));
                 var send = await sender.PrepareMessageAsync(community.Key, System.Net.WebUtility.HtmlEncode(release.Text), ParseMode.Html,
-                    new InlineKeyboardMarkup(InlineKeyboardButton.WithUrl("Открыть OyinQ", url)), ct);
+                    new InlineKeyboardMarkup(InlineKeyboardButton.WithUrl("Открыть OiynQ", url)), ct);
                 ct.ThrowIfCancellationRequested();
                 var sendTime = clock.GetUtcNow();
                 if (db.Database.IsRelational())

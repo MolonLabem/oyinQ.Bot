@@ -17,7 +17,7 @@ public sealed partial class ClubCollectionService
         var input = (query ?? "").Trim();
         var usernameOnly = input.StartsWith('@');
         var name = (usernameOnly ? input[1..] : input).ToLowerInvariant();
-        if (name.Length is < 1 or > 160) throw new ArgumentException("Введите имя в OyinQ или имя пользователя Telegram.");
+        if (name.Length is < 1 or > 160) throw new ArgumentException("Введите имя в OiynQ или имя пользователя Telegram.");
         bool partial = suggestions && name.Length >= 2;
         var wordStart = " " + name;
         var matches = dbContext.Participants.AsNoTracking()
@@ -114,7 +114,7 @@ public sealed partial class ClubCollectionService
             .Select(x => (long?)x.Id).SingleOrDefaultAsync(ct);
         if (clubId is null || personId is null) return;
         await using var tx = dbContext.Database.IsRelational() ? await dbContext.Database.BeginTransactionAsync(ct) : null;
-        var club = await LockClubAsync(clubId.Value, ct);
+        var club = await ClubLiveCollection.LockClubAsync(dbContext, clubId.Value, ct);
         if (club.SourceClubId == null) await RemoveLinkAsync(club, personId.Value, now, ct);
         if (tx is not null) await tx.CommitAsync(ct);
     }
@@ -129,7 +129,7 @@ public sealed partial class ClubCollectionService
     }
 
     private async Task<long> ImportChatAsync(long clubId, CancellationToken ct) =>
-        await dbContext.Clubs.AsNoTracking().Where(c => c.Id == clubId && c.BotChat.DeletedAt == null && c.SourceClubId == null)
+        await dbContext.Clubs.AsNoTracking().Where(c => c.Id == clubId && c.BotChat.DeletedAt == null && c.SourceClubId == null && c.UsesSharedCollection)
             .Select(c => (long?)c.BotChat.TelegramChatId).SingleOrDefaultAsync(ct)
         ?? throw new InvalidOperationException("Для импорта откройте редактируемую коллекцию клуба.");
 }

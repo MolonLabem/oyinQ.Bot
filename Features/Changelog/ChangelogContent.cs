@@ -39,7 +39,7 @@ public static class ChangelogContent
         body = Regex.Replace(body, @"^- +", "• ", RegexOptions.Multiline);
         body = Regex.Replace(body, @"`([^`\n]+)`", "$1");
         var releaseDate = latest.Date!.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        var text = $"🎲 Что нового в OyinQ · {releaseDate}\n\n{body}";
+        var text = $"🎲 Что нового в OiynQ · {releaseDate}\n\n{body}";
         if (text.Length > MaxAnnouncementLength)
             throw new InvalidOperationException("Последний выпуск слишком длинный для рассылки. Сократите запись в CHANGELOG.md.");
         // Same-day edits require a fresh review; unchanged content keeps delivery deduplication.

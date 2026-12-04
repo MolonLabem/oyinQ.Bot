@@ -60,14 +60,14 @@ internal sealed class TelegramWebhookMonitor(
             logger.LogWarning("Telegram webhook incident {Transition}. New signals: {Signals}. Pending updates: {PendingUpdates}.",
                 opening ? "opened" : "escalated", newSignals, info?.PendingUpdateCount);
             var reportedSignals = _pendingAlert?.Signals is { } pendingSignals ? newSignals | pendingSignals : newSignals;
-            _pendingAlert = new($"OyinQ · {Describe(reportedSignals)}", reportedSignals);
+            _pendingAlert = new($"OiynQ · {Describe(reportedSignals)}", reportedSignals);
         }
         else if (_incident != Signal.None && _healthyChecks == 2)
         {
             var previousIncident = _incident;
             _incident = Signal.None;
             logger.LogInformation("Telegram webhook incident recovered. Previous signals: {Signals}.", previousIncident);
-            _pendingAlert = new($"OyinQ · Проверки Telegram webhook снова проходят. Предыдущий сигнал — {Describe(previousIncident)} Проверьте ответ на /menu или /oiynq.");
+            _pendingAlert = new($"OiynQ · Проверки Telegram webhook снова проходят. Предыдущий сигнал — {Describe(previousIncident)} Проверьте ответ на /menu или /oiynq.");
         }
 
         await SendPendingAlertAsync(cancellationToken);

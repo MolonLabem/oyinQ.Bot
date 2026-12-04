@@ -90,19 +90,16 @@ public sealed class TelegramGroupMessageSender(
         Func<TelegramChatDestination, CancellationToken, Task<Message>> send,
         CancellationToken cancellationToken, int? topicOverride = null)
     {
-        // A queued send may have been prepared before this community became topic-bound.
-        var destination = await ResolveAsync(communityKey, cancellationToken, topicOverride);
-        return await SendResolvedAsync(communityKey, destination, send, cancellationToken);
-    }
-
-    private async Task<Message> SendResolvedAsync(string communityKey, TelegramChatDestination destination,
-        Func<TelegramChatDestination, CancellationToken, Task<Message>> send, CancellationToken cancellationToken)
-    {
+        TelegramChatDestination? attempted = null;
         try
         {
-            return await send(destination, cancellationToken);
+            return await SendWithBindingLockAsync(communityKey, (target, ct) =>
+            {
+                attempted = target;
+                return send(target, ct);
+            }, cancellationToken, topicOverride);
         }
-        catch (ApiRequestException exception) when (destination.MessageThreadId is { } threadId
+        catch (ApiRequestException exception) when (attempted is { MessageThreadId: { } threadId } destination
                                                     && IsUnavailableThread(exception))
         {
             bool canRetryInGeneral;
@@ -121,10 +118,27 @@ public sealed class TelegramGroupMessageSender(
                 canRetryInGeneral = false;
             }
             if (!canRetryInGeneral) throw;
-            var fallback = await ResolveAsync(communityKey, cancellationToken, topicOverride: 0);
-            if (fallback.IsTopicBound || fallback.ChatId != destination.ChatId) throw;
-            return await send(fallback, cancellationToken);
+            return await SendWithBindingLockAsync(communityKey, (fallback, ct) =>
+                fallback.IsTopicBound || fallback.ChatId != destination.ChatId
+                    ? Task.FromException<Message>(exception)
+                    : send(fallback, ct), cancellationToken, topicOverride: 0);
         }
+    }
+
+    private async Task<Message> SendWithBindingLockAsync(string key,
+        Func<TelegramChatDestination, CancellationToken, Task<Message>> send, CancellationToken ct, int? topicOverride)
+    {
+        var target = await ResolveAsync(key, ct, topicOverride);
+        if (!dbContext.Database.IsNpgsql()) return await send(target, ct);
+        // A rebinding must wait until any send using the old destination has crossed the Bot API boundary.
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
+        await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock_shared({target.ChatId})", ct);
+        var current = await ResolveAsync(key, ct, topicOverride);
+        if (current.ChatId != target.ChatId)
+            throw new TelegramGroupDestinationException("Telegram-группа изменилась. Повторите публикацию.");
+        var message = await send(current, ct);
+        await transaction.CommitAsync(ct);
+        return message;
     }
 
     private async Task<TelegramChatDestination> ResolveAsync(string communityKey,
@@ -136,6 +150,7 @@ public sealed class TelegramGroupMessageSender(
             var community = await (
                 from binding in dbContext.OyinQCommunities.AsNoTracking()
                 where binding.Key == communityKey && binding.DeletedAt == null
+                    && binding.TopicReleasedAt == null && binding.IsActive
                 join topic in dbContext.TelegramForumTopics.AsNoTracking()
                     on new { binding.TelegramChatId, ThreadId = binding.ManagedMessageThreadId }
                     equals new { topic.TelegramChatId, ThreadId = (int?)topic.MessageThreadId } into topics
@@ -185,7 +200,7 @@ public sealed class TelegramGroupMessageSender(
             ? await dbContext.Database.BeginTransactionAsync(cancellationToken) : null;
         await CommunityTopicBinding.LockChatAsync(dbContext, destination.ChatId, cancellationToken);
         var current = await CommunityMutationLock.AcquireAsync(dbContext, communityKey, cancellationToken);
-        if (current.TelegramChatId != destination.ChatId || current.DeletedAt != null) return false;
+        if (current.TelegramChatId != destination.ChatId || current.DeletedAt != null || current.TopicReleasedAt != null) return false;
         var canRetryInGeneral = !destination.IsTopicBound && current.ManagedMessageThreadId is null;
         var isBoundTopic = current.ManagedMessageThreadId == threadId;
         if (!isBoundTopic && current.PostingMessageThreadId != threadId && current.RecruitmentTopicOverride != threadId)

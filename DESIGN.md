@@ -1,6 +1,6 @@
 ---
-name: "OyinQ"
-description: "The visual system for OyinQ’s Russian-language Telegram Mini App."
+name: "OiynQ"
+description: "The visual system for OiynQ’s Russian-language Telegram Mini App."
 colors:
   primary: "#2878c8"
   button-text: "#fff"
@@ -86,10 +86,10 @@ components:
     padding: "16px"
 ---
 
-# OyinQ Design System
+# OiynQ Design System
 
 <!-- impeccable:design-map -->
-Name: OyinQ
+Name: OiynQ
 Colors: primary: primary #2878c8; secondary: success #287a50; neutral: button-text #fff; secondary: attention #8a6500; secondary: danger #c63e3e; secondary: interest #6d50aa; secondary: club #3f82c5 (+4 more in the sidecar)
 Fonts: Inter (page, body)
 Spacing: space-1 4px, space-2 8px, space-3 12px, space-4 16px, space-5 24px, space-6 32px

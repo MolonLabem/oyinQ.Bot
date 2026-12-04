@@ -1,4 +1,5 @@
 using Telegram.Bot;
+using Telegram.Bot.Types.Enums;
 using Telegram.Bot.Types.ReplyMarkups;
 
 namespace oyinQ.Bot.Integrations.Telegram;
@@ -13,6 +14,7 @@ public interface ITelegramCommunityOnboardingService
 
 public sealed class TelegramCommunityOnboardingService(
     ITelegramBotClient botClient,
+    ITelegramGroupMessageSender groups,
     ILogger<TelegramCommunityOnboardingService> logger) : ITelegramCommunityOnboardingService
 {
     public async Task<TelegramCommunityOnboardingResult> SendAsync(long telegramChatId, int? messageThreadId,
@@ -24,9 +26,9 @@ public sealed class TelegramCommunityOnboardingService(
             {
                 var bot = await botClient.GetMe(token);
                 var url = TelegramBotDeepLinks.BuildMainMiniApp(bot.Username!, MiniAppStartParameter.ForCommunity(communityKey));
-                var entry = new InlineKeyboardMarkup(InlineKeyboardButton.WithUrl("Открыть OyinQ", url));
-                await botClient.SendMessage(telegramChatId, TelegramEntryText.CommunityOnboarding,
-                    messageThreadId: messageThreadId, replyMarkup: entry, cancellationToken: token);
+                var entry = new InlineKeyboardMarkup(InlineKeyboardButton.WithUrl("Открыть OiynQ", url));
+                await groups.SendMessageAsync(communityKey, TelegramEntryText.CommunityOnboarding,
+                    ParseMode.None, entry, token);
             }, cancellationToken,
             exception => logger.LogWarning(exception,
                 "Community was created, but Telegram onboarding could not be sent to chat {TelegramChatId}.",

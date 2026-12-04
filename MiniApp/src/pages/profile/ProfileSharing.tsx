@@ -23,7 +23,7 @@ export function ProfileSharing() {
       : settings.data && <>
         <label className="check"><input name="profileVisible" type="checkbox" checked={settings.data.visible} disabled={saving}
           onChange={event => void change(event.target.checked)} />Открыть профиль по ссылке</label>
-        <p className="muted">Участники OyinQ, у которых есть ссылка, смогут увидеть ваше имя, игры и дополнения. Если закрыть профиль, ссылка перестанет открывать коллекцию.</p>
+        <p className="muted">Участники OiynQ, у которых есть ссылка, смогут увидеть ваше имя, игры и дополнения. Если закрыть профиль, ссылка перестанет открывать коллекцию.</p>
         {settings.data.visible && <ShareLink disabled={saving} />}
       </>}
     {error && <Notice kind="danger">{error}</Notice>}

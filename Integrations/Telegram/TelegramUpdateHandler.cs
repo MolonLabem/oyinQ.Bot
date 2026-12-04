@@ -85,8 +85,8 @@ public sealed class TelegramUpdateHandler(
             if (command == "/privacy") await SendPrivacyAsync(user.Id, cancellationToken);
             else if (command is "/start" or "/menu" or "/help" or "/admin" or "/deleteprofile")
                 await botClient.SendMessage(user.Id,
-                    command == "/deleteprofile" ? "Удаление профиля доступно в настройках OyinQ. Перед удалением приложение попросит подтверждение."
-                        : "Ваш профиль удалён. Создать новый можно в OyinQ; прежние данные не восстановятся.",
+                    command == "/deleteprofile" ? "Удаление профиля доступно в настройках OiynQ. Перед удалением приложение попросит подтверждение."
+                        : "Ваш профиль удалён. Создать новый можно в OiynQ; прежние данные не восстановятся.",
                     replyMarkup: new InlineKeyboardMarkup(InlineKeyboardButton.WithWebApp("Открыть настройки профиля",
                         new WebAppInfo { Url = links.ProfileSettings() })), cancellationToken: cancellationToken);
             return;
@@ -123,7 +123,7 @@ public sealed class TelegramUpdateHandler(
         {
             if (TelegramUpdateRouting.IsPostingTopicSelectionRequest(message.Text, command))
             {
-                await SelectPostingTopicAsync(message, user.Id, cancellationToken);
+                await SelectPostingTopicAsync(message, user.Id, TelegramUpdateRouting.PostingTopicLabel(message.Text), cancellationToken);
             }
             else if (TelegramUpdateRouting.IsGroupEntryRequest(message.Text, command))
             {
@@ -135,7 +135,7 @@ public sealed class TelegramUpdateHandler(
 
         if (callback?.Message is { Chat.Type: not ChatType.Private })
         {
-            await botClient.AnswerCallbackQuery(callback.Id, "Откройте OyinQ через кнопку объявления.", showAlert: true, cancellationToken: cancellationToken);
+            await botClient.AnswerCallbackQuery(callback.Id, "Откройте OiynQ через кнопку объявления.", showAlert: true, cancellationToken: cancellationToken);
             return;
         }
 
@@ -144,7 +144,7 @@ public sealed class TelegramUpdateHandler(
             if (await peerSelectionService.CompleteUsersAsync(
                     usersShared.RequestId, user.Id, usersShared.Users, cancellationToken))
             {
-                await botClient.SendMessage(user.Id, "Выбор получен. Вернитесь в OyinQ.",
+                await botClient.SendMessage(user.Id, "Выбор получен. Вернитесь в OiynQ.",
                     replyMarkup: new ReplyKeyboardRemove(), cancellationToken: cancellationToken);
             }
             return;
@@ -155,7 +155,7 @@ public sealed class TelegramUpdateHandler(
             if (await peerSelectionService.CompleteChatAsync(
                     chatShared.RequestId, user.Id, chatShared, cancellationToken))
             {
-                await botClient.SendMessage(user.Id, "Группа выбрана. Вернитесь в OyinQ.",
+                await botClient.SendMessage(user.Id, "Группа выбрана. Вернитесь в OiynQ.",
                     replyMarkup: new ReplyKeyboardRemove(), cancellationToken: cancellationToken);
             }
             return;
@@ -176,12 +176,12 @@ public sealed class TelegramUpdateHandler(
 
         if (callback is not null)
         {
-            await botClient.AnswerCallbackQuery(callback.Id, "Откройте OyinQ, чтобы продолжить.", cancellationToken: cancellationToken);
+            await botClient.AnswerCallbackQuery(callback.Id, "Откройте OiynQ, чтобы продолжить.", cancellationToken: cancellationToken);
         }
 
         if (participant is null)
         {
-            await botClient.SendMessage(user.Id, "Откройте OyinQ командой /start.", cancellationToken: cancellationToken);
+            await botClient.SendMessage(user.Id, "Откройте OiynQ командой /start.", cancellationToken: cancellationToken);
             return;
         }
 
@@ -339,20 +339,22 @@ public sealed class TelegramUpdateHandler(
     }
 
     private async Task SelectPostingTopicAsync(Message message, long telegramUserId,
-        CancellationToken cancellationToken)
+        string? label, CancellationToken cancellationToken)
     {
         var threadId = message.MessageThreadId;
         try
         {
-            await postingTopics.SelectFromTelegramAsync(telegramUserId, message, cancellationToken);
+            if (label is null) await postingTopics.SelectFromTelegramAsync(telegramUserId, message, cancellationToken);
+            else await postingTopics.ConfirmNameFromTelegramAsync(telegramUserId, message, label, cancellationToken);
             await botClient.SendMessage(message.Chat.Id,
-                "Готово. Сообщения OyinQ будут публиковаться в этой теме.",
+                label is null ? "Готово. Сообщения OiynQ будут публиковаться в этой теме."
+                    : "Тема доступна в настройках OiynQ. Привязки сообществ сохранены.",
                 messageThreadId: threadId, cancellationToken: cancellationToken);
         }
         catch (UnauthorizedAccessException)
         {
             await botClient.SendMessage(message.Chat.Id,
-                "У вас нет доступа к настройкам OyinQ для этой группы.",
+                "У вас нет доступа к настройкам OiynQ для этой группы.",
                 messageThreadId: threadId, cancellationToken: cancellationToken);
         }
         catch (InvalidOperationException exception)
@@ -380,8 +382,7 @@ public sealed class TelegramUpdateHandler(
     private async Task SendGroupEntryPointAsync(long groupChatId, long telegramUserId,
         CancellationToken cancellationToken, DateTimeOffset? addedAt = null, int? incomingThreadId = null)
     {
-        var bindings = await dbContext.OyinQCommunities.AsNoTracking()
-            .Where(value => value.TelegramChatId == groupChatId && value.DeletedAt == null)
+        var bindings = await CommunityTopicBinding.Reservations(dbContext, groupChatId)
             .Select(value => new { value.Key, value.Name, value.ManagedMessageThreadId, value.IsActive })
             .ToArrayAsync(cancellationToken);
         if (addedAt.HasValue && bindings.Length != 0) return;
@@ -390,8 +391,16 @@ public sealed class TelegramUpdateHandler(
                 ? bindings.SingleOrDefault(value => value.ManagedMessageThreadId == threadId)
                 : null
             : bindings.SingleOrDefault();
-        if (community is null && bindings.Length != 0) return;
-        if (community is { ManagedMessageThreadId: not null, IsActive: false })
+        var configured = bindings.Length != 0 || await dbContext.OyinQCommunities.AsNoTracking()
+            .AnyAsync(x => x.TelegramChatId == groupChatId && x.DeletedAt == null, cancellationToken);
+        if (addedAt.HasValue && configured) return;
+        if (community is null && configured)
+        {
+            await botClient.SendMessage(groupChatId, "К этой теме не привязано сообщество OiynQ.",
+                messageThreadId: incomingThreadId, cancellationToken: cancellationToken);
+            return;
+        }
+        if (community is { IsActive: false })
         {
             await botClient.SendMessage(groupChatId, "Сообщество в этой теме сейчас закрыто.",
                 messageThreadId: incomingThreadId, cancellationToken: cancellationToken);
@@ -428,7 +437,7 @@ public sealed class TelegramUpdateHandler(
                     && !dbContext.OyinQCommunities.Any(c => c.TelegramChatId == groupChatId && c.DeletedAt == null))
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.LastSetupInvitationAt, joined), cancellationToken) == 0) return;
             await botClient.SendMessage(groupChatId, entry.Text, replyMarkup: keyboard,
-                cancellationToken: cancellationToken);
+                messageThreadId: incomingThreadId, cancellationToken: cancellationToken);
         }
     }
 
@@ -457,13 +466,13 @@ public sealed class TelegramUpdateHandler(
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning(exception, "Could not verify OyinQ community access for {TelegramUserId}.", telegramUserId);
+            logger.LogWarning(exception, "Could not verify OiynQ community access for {TelegramUserId}.", telegramUserId);
             communities = [];
         }
 
         if (communities.Count == 0 && !isAdministrator && entryMessage is null && startContext is not null)
         {
-            await botClient.SendMessage(privateChatId, "Не удалось подтвердить доступ к сообществу OyinQ. Откройте бота кнопкой из нужного группового чата.", replyMarkup: new ReplyKeyboardRemove(), cancellationToken: cancellationToken);
+            await botClient.SendMessage(privateChatId, "Не удалось подтвердить доступ к сообществу OiynQ. Откройте бота кнопкой из нужного группового чата.", replyMarkup: new ReplyKeyboardRemove(), cancellationToken: cancellationToken);
             return;
         }
 
@@ -477,10 +486,10 @@ public sealed class TelegramUpdateHandler(
         var appUrl = startContext is not null && communities.Count != 0
             ? links.FromStartContext(startContext)
             : communities.Count == 1 ? links.Community(communities[0].Key) : links.App();
-        var keyboard = new InlineKeyboardMarkup(InlineKeyboardButton.WithWebApp("Открыть OyinQ", new WebAppInfo { Url = appUrl }));
+        var keyboard = new InlineKeyboardMarkup(InlineKeyboardButton.WithWebApp("Открыть OiynQ", new WebAppInfo { Url = appUrl }));
         var text = entryMessage?.Text ?? (startContext is not null && communities.Count == 1
-            ? $"🎲 {communities[0].Name}\n\nОткройте OyinQ кнопкой ниже."
-            : "Откройте OyinQ, чтобы выбрать сообщество и посмотреть сборы.");
+            ? $"🎲 {communities[0].Name}\n\nОткройте OiynQ кнопкой ниже."
+            : "Откройте OiynQ, чтобы выбрать сообщество и посмотреть сборы.");
         await botClient.SendMessage(privateChatId, text, parseMode: entryMessage?.ParseMode ?? ParseMode.None,
             replyMarkup: keyboard, cancellationToken: cancellationToken);
     }
@@ -493,7 +502,7 @@ public sealed class TelegramUpdateHandler(
                 privateChatId,
                 new MenuButtonWebApp
                 {
-                    Text = "Открыть OyinQ",
+                    Text = "Открыть OiynQ",
                     WebApp = new WebAppInfo { Url = links.App() }
                 },
                 cancellationToken);

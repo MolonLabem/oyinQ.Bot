@@ -31,8 +31,8 @@ export function App() {
   const [sharedProfileId, setSharedProfileId] = useState(launchContext.sharedProfileId);
   useEffect(() => {
     if (sharedProfileId) {
-      document.title = "OyinQ — Профиль игрока";
-      return () => { document.title = "OyinQ"; };
+      document.title = "OiynQ — Профиль игрока";
+      return () => { document.title = "OiynQ"; };
     }
   }, [sharedProfileId]);
   useEffect(() => {
@@ -102,11 +102,11 @@ function ActiveApp({ launchContext }: { launchContext: ReturnType<typeof miniApp
   const sectionTitle = adminMode ? "Администрирование" : profileVisit || activeTab === "profile" ? "Профиль"
     : tab === "calendar" ? "Календарь" : community ? tabs.find(item => item.id === activeTab)?.label : "Сообщества";
   useEffect(() => {
-    document.title = sectionTitle ? `OyinQ — ${sectionTitle}` : "OyinQ";
-    return () => { document.title = "OyinQ"; };
+    document.title = sectionTitle ? `OiynQ — ${sectionTitle}` : "OiynQ";
+    return () => { document.title = "OiynQ"; };
   }, [sectionTitle]);
-  if (capabilityState.error) return <Page title="OyinQ"><ErrorState message={capabilityState.error} retry={capabilityState.reload} /></Page>;
-  if (!capabilities) return <Page title="OyinQ"><Loading /></Page>;
+  if (capabilityState.error) return <Page title="OiynQ"><ErrorState message={capabilityState.error} retry={capabilityState.reload} /></Page>;
+  if (!capabilities) return <Page title="OiynQ"><Loading /></Page>;
   const unavailable = <Page title="Сообщества">{discovery.error
     ? <><Notice kind="warning">Не удалось проверить доступ к сообществам. Личный профиль и коллекция доступны.</Notice><ErrorState message={discovery.error} retry={discovery.reload} /></>
     : <Loading />}</Page>;
@@ -193,7 +193,7 @@ function ActiveApp({ launchContext }: { launchContext: ReturnType<typeof miniApp
 export function GlobalProfileShell({ active, select, children }: {
   active: "communities" | "calendar" | "profile"; select: (tab: string) => void; children: React.ReactNode;
 }) {
-  return <div className="app-shell">{telegram.canFullscreen && <header className="context-bar"><span className="context-name">OyinQ</span><FullscreenButton /></header>}<div className="content">{children}</div>
+  return <div className="app-shell">{telegram.canFullscreen && <header className="context-bar"><span className="context-name">OiynQ</span><FullscreenButton /></header>}<div className="content">{children}</div>
     <Navigation tabs={[{ id: "communities", label: "Сообщества", icon: "communities" }, { id: "calendar", label: "Сборы", icon: "gatherings" }, { id: "profile", label: "Профиль", icon: "profile" }]}
       active={active} onChange={select} /></div>;
 }

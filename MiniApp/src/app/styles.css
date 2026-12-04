@@ -523,6 +523,14 @@ body.game-picker-open { overflow: hidden; }.game-picker { position: relative; }.
 .admin-directory-unavailable { border-block: var(--surface-border); }
 .admin-directory-unavailable summary { color: var(--muted); }
 .admin-create-menu .admin-directory-mode-actions { margin-top: var(--space-2); }
+.admin-group-section { display: grid; gap: var(--space-2); min-width: 0; }
+.admin-group-rows { list-style: none; padding: 0; margin: 0; border: var(--surface-border); border-radius: var(--radius-control); background: var(--surface); }
+.admin-group-rows > li + li { border-top: var(--surface-border); }
+.admin-group-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); padding-inline-end: var(--space-3); }
+.admin-group-row > button, .admin-group-row > span:first-child { display: grid; justify-items: start; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; padding: var(--space-2) var(--space-3); text-align: start; }
+.admin-group-row > button { background: transparent; border-color: transparent; box-shadow: none; }
+.admin-group-row small, .admin-group-status { color: var(--muted); font-size: var(--font-small); }
+.admin-release-topic { margin: 0 var(--space-2) var(--space-2); }
 .admin-directory-tools .admin-task-list { margin: 0; }
 .admin-task-list .admin-directory-download::after { content: none; }
 .admin-directory-download svg { width: 18px; height: 18px; flex: none; margin-inline-end: var(--space-1); fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

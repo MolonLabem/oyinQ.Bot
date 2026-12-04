@@ -9,7 +9,7 @@ public sealed class ChangelogContentTests
     {
         var release = ChangelogContent.LatestFrom("# Изменения\n\n## Unreleased\nЧерновик\n\n## 2026-09-07\nСтарое\n\n## 2026-09-16\n\n### Игры\n\n- Команда `/help`\n- <клуб> & друзья\n\n## 2026-09-10\nДругое");
         Assert.Equal("2026-09-16", release.Date);
-        Assert.Equal("🎲 Что нового в OyinQ · 2026-09-16\n\nИгры\n\n• Команда /help\n• <клуб> & друзья", release.Text);
+        Assert.Equal("🎲 Что нового в OiynQ · 2026-09-16\n\nИгры\n\n• Команда /help\n• <клуб> & друзья", release.Text);
         Assert.StartsWith("2026-09-16-", release.Id);
         Assert.InRange(release.Id.Length, 1, 64);
     }

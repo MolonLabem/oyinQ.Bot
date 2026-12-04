@@ -3,6 +3,8 @@ import { json } from "../../api/client";
 import { Card, ErrorState, Field, Loading, Notice, Pagination } from "../../components/Ui";
 import { useAsync } from "../../hooks/useAsync";
 import { useScreenRequest } from "../../hooks/useScreenRequest";
+import { TopicDiscoveryHint } from "./CommunityTopics";
+import { unknownTopicName } from "./postingTopicState";
 import { telegram } from "../../telegram/webApp";
 
 type Settings = { enabled: boolean; leadHours: number; topicOverride: number | null };
@@ -73,6 +75,8 @@ export function AutoRecruitmentSettings({ communityKey }: { communityKey: string
         <option value="">Как для сборов · {data.destination}</option><option value="0">Общая тема</option>
         {data.topics.map(topic => <option key={topic.id} value={topic.id}>{topic.name}</option>)}
       </select></Field> : <p className="muted">{data.topicBound ? "Тема для объявлений" : "Чат для объявлений"} · {data.destination}</p>}
+      {(data.destination === unknownTopicName || data.topics.some(topic => topic.name === unknownTopicName)) &&
+        <TopicDiscoveryHint disabled={pending} reload={() => void state.reload()} />}
       {changed && <button className="primary" disabled={pending} type="submit">Сохранить настройки</button>}
     </form>
     <details><summary>Предпросмотр и ручная отправка</summary><div className="form-grid">

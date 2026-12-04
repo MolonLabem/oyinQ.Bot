@@ -14,7 +14,7 @@ public static class GatheringCalendarExport
             lines.AddRange(["BEGIN:VEVENT", $"UID:{item.PublicId:N}@oyinq", $"DTSTAMP:{Date(now)}",
                 $"DTSTART:{Date(item.StartsAtUtc)}", $"DTEND:{Date(item.EstimatedEndsAtUtc ?? item.StartsAtUtc.AddMinutes(GatheringPlayTiming.FallbackMinutes))}",
                 $"SUMMARY:{Escape(item.GameName)}", $"LOCATION:{Escape(item.CommunityName)}",
-                $"DESCRIPTION:{Escape(item.WaitlistPosition is { } position ? $"Лист ожидания: {position}. Место пока не подтверждено." : "Окончание оценочное. Актуальный состав и время — в OyinQ.")}",
+                $"DESCRIPTION:{Escape(item.WaitlistPosition is { } position ? $"Лист ожидания: {position}. Место пока не подтверждено." : "Окончание оценочное. Актуальный состав и время — в OiynQ.")}",
                 $"URL:{links.Gathering(item.CommunityKey, item.PublicId)}",
                 item.WaitlistPosition is null ? "STATUS:CONFIRMED" : "STATUS:TENTATIVE", "END:VEVENT"]);
         }

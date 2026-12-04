@@ -52,7 +52,7 @@ it.each([true, false])("shows administration in the Mini App only with the serve
   await act(async () => root.render(<App />));
   const link = host.querySelector('a[href="?admin=1&adminCommunity=club"]');
   expect(Boolean(link)).toBe(canOpenAdminPanel);
-  expect(host.textContent).toContain("Как пользоваться OyinQ");
+  expect(host.textContent).toContain("Как пользоваться OiynQ");
 });
 
 it("opens a linked BGG import even when profile settings was the last tab", async () => {

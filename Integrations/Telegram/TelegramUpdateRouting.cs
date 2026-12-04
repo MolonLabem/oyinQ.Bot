@@ -10,8 +10,14 @@ public static class TelegramUpdateRouting
     public static bool IsPostingTopicSelectionRequest(string? text, string? command)
     {
         if (command is not ("/oiynq" or "/oyinq") || string.IsNullOrWhiteSpace(text)) return false;
-        var parts = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return parts.Length == 2 && string.Equals(parts[1], "topic", StringComparison.OrdinalIgnoreCase);
+        var parts = text.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length >= 2 && string.Equals(parts[1], "topic", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static string? PostingTopicLabel(string? text)
+    {
+        var parts = text?.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
+        return parts?.Length == 3 ? parts[2].Trim() : null;
     }
 
     public static async Task<string?> GetCommandAsync(string? text, ITelegramBotClient botClient,

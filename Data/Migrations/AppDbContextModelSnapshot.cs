@@ -524,6 +524,11 @@ namespace oyinQ.Bot.Data.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("UsesSharedCollection")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
                     b.HasKey("Id");
 
                     b.HasIndex("BotChatKey")
@@ -1492,6 +1497,9 @@ namespace oyinQ.Bot.Data.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<DateTimeOffset?>("TopicReleasedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1512,11 +1520,15 @@ namespace oyinQ.Bot.Data.Migrations
 
                     b.HasIndex("TelegramChatId", "ManagedMessageThreadId")
                         .IsUnique()
-                        .HasFilter("\"DeletedAt\" IS NULL AND \"ManagedMessageThreadId\" IS NOT NULL");
+                        .HasFilter("\"DeletedAt\" IS NULL AND \"TopicReleasedAt\" IS NULL AND \"ManagedMessageThreadId\" IS NOT NULL");
 
-                    b.HasIndex("TelegramChatId", "Mode")
+                    b.HasIndex(new[] { "TelegramChatId" }, "IX_OyinQCommunities_ChatWide")
                         .IsUnique()
-                        .HasFilter("\"DeletedAt\" IS NULL");
+                        .HasFilter("\"DeletedAt\" IS NULL AND \"TopicReleasedAt\" IS NULL AND \"ManagedMessageThreadId\" IS NULL");
+
+                    b.HasIndex(new[] { "TelegramChatId" }, "IX_OyinQCommunities_OneClubPerChat")
+                        .IsUnique()
+                        .HasFilter("\"DeletedAt\" IS NULL AND \"Mode\" = 0");
 
                     b.ToTable("OyinQCommunities", null, t =>
                         {
@@ -1844,7 +1856,13 @@ namespace oyinQ.Bot.Data.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsNameManuallyConfirmed")
+                        .HasColumnType("boolean");
+
                     b.Property<int?>("LastLifecycleMessageId")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("LastNameMessageId")
                         .HasColumnType("integer");
 
                     b.Property<DateTimeOffset>("LastSeenAt")
@@ -1859,6 +1877,23 @@ namespace oyinQ.Bot.Data.Migrations
                     b.HasIndex("TelegramChatId", "IsDeleted", "IsClosed");
 
                     b.ToTable("TelegramForumTopics", (string)null);
+                });
+
+            modelBuilder.Entity("oyinQ.Bot.Data.Entities.TelegramForumTopicCreation", b =>
+                {
+                    b.Property<long>("TelegramChatId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("RequestedName")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<DateTimeOffset>("RequestedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("TelegramChatId", "RequestedName");
+
+                    b.ToTable("TelegramForumTopicCreations");
                 });
 
             modelBuilder.Entity("oyinQ.Bot.Data.Entities.TelegramMessageCleanup", b =>

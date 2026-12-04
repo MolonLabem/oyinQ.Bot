@@ -1,4 +1,4 @@
-# OyinQ
+# OiynQ
 
 <!-- impeccable:product-schema 1 -->
 
@@ -8,7 +8,7 @@ web
 
 ## Users
 
-Russian-speaking board-game players use OyinQ inside Telegram to find a game, organize a table and keep track of the games they own. Club and camp organizers manage their communities in the same Mini App.
+Russian-speaking board-game players use OiynQ inside Telegram to find a game, organize a table and keep track of the games they own. Club and camp organizers manage their communities in the same Mini App.
 
 ## Product Purpose
 
@@ -18,7 +18,7 @@ A player can find a game, see who can bring the box, and reserve a seat. Organiz
 
 Players enter through a Telegram group or a private conversation with the bot. The Mini App hosts the catalog, gatherings, profile and administration. Telegram carries group announcements and private notifications. The interface uses Russian terms including «сбор», «клуб», «кэмп» and «хотелки».
 
-The Mini App is the default place to complete a task. Show the next action in plain Russian and keep frequent paths easy to find. Use Telegram for opening OyinQ, announcements, notifications and actions that require Telegram's native controls. Chat commands remain shortcuts.
+The Mini App is the default place to complete a task. Show the next action in plain Russian and keep frequent paths easy to find. Use Telegram for opening OiynQ, announcements, notifications and actions that require Telegram's native controls. Chat commands remain shortcuts.
 
 ## Capabilities and Constraints
 

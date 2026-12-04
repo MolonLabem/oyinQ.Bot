@@ -61,7 +61,7 @@ export function ProfileSettings({ community, profile, reloadProfile, section, op
     : privacy ? `${privacy.shareCollection ? "Коллекция видна" : "Коллекция скрыта"} · ${privacy.shareWishes ? "Хотелки с именем" : "Хотелки без имени"}` : "Коллекция и хотелки";
   return <section ref={overview} className="profile-settings-overview" aria-label="Разделы настроек">
     <div className="settings-group"><h2>Личный профиль</h2>
-    <SettingsRow id="identity" title="Имя в OyinQ" summary={profile.preferredDisplayName || profile.telegramDisplayName} open={open} />
+    <SettingsRow id="identity" title="Имя в OiynQ" summary={profile.preferredDisplayName || profile.telegramDisplayName} open={open} />
     <SettingsRow id="sharing" title="Профиль по ссылке" summary="Доступ к вашей коллекции и ссылка для друзей" open={open} />
     <SettingsRow id="notifications" title="Уведомления" summary={profile.botStartRequired ? "Для личных уведомлений запустите бота" : "Личный чат с ботом открыт"} open={open} />
     </div>
@@ -70,7 +70,7 @@ export function ProfileSettings({ community, profile, reloadProfile, section, op
       <SettingsRow id="privacy" title="Видимость в этом кэмпе" summary={privacySummary} open={open} />
     </div>}
     <div className="settings-group"><h2>{adminHref ? "Помощь и управление" : "Помощь"}</h2>
-      <SettingsRow id="help" title="Как пользоваться OyinQ" summary="Создание сбора, запись и игры" open={open} />
+      <SettingsRow id="help" title="Как пользоваться OiynQ" summary="Создание сбора, запись и игры" open={open} />
       {adminHref && <a className="settings-row" href={adminHref}><span><strong>Управление сообществами</strong><small>Настройки клуба или кэмпа</small></span><span className="settings-chevron" aria-hidden="true">›</span></a>}
     </div>
     <div className="settings-group"><h2>Управление данными</h2>
@@ -82,7 +82,7 @@ export function ProfileSettings({ community, profile, reloadProfile, section, op
 
 function ProfileHelp({ camp }: { camp: boolean }) {
   return <section className="profile-help">
-    <h2>Как пользоваться OyinQ</h2>
+    <h2>Как пользоваться OiynQ</h2>
     <h3>Записаться на игру</h3>
     <p>В разделе «Сборы» откройте игру и нажмите «Записаться». Если мест нет, можно встать в лист ожидания.</p>
     <h3>Организовать игру</h3>
@@ -112,7 +112,7 @@ function IdentitySettings({ profile, reload }: { profile: Profile; reload: () =>
     finally { setBusy(false); }
   }
   return <section className="content-section form-grid profile-identity">
-    <h2>Имя в OyinQ</h2>
+    <h2>Имя в OiynQ</h2>
     <Field label="Имя" hint="Оставьте пустым, чтобы использовать имя из Telegram.">
       <input maxLength={128} value={name} onChange={event => setName(event.target.value)} placeholder={profile.telegramDisplayName} />
     </Field>

@@ -96,7 +96,7 @@ public sealed partial class PostgreSqlStabilizationTests
         Assert.True(await Service(verify).PublishAsync(id, default));
         Assert.Equal(1, sender.Calls); Assert.Equal(1, handler.EditCount);
         using var edited = System.Text.Json.JsonDocument.Parse(handler.LastBody);
-        Assert.Contains("Сообщество удалено из OyinQ", edited.RootElement.GetProperty("caption").GetString());
+        Assert.Contains("Сообщество удалено из OiynQ", edited.RootElement.GetProperty("caption").GetString());
         Assert.Equal(oyinQ.Bot.Data.Entities.GatheringPublicationStatus.Published, saved.PublicationStatus);
     }
 

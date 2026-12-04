@@ -149,10 +149,10 @@ public sealed class RecruitmentAnnouncementService(AppDbContext db, TimeProvider
         var topics = isForum && !topicBound ? await db.TelegramForumTopics.AsNoTracking()
             .Where(t => t.TelegramChatId == community.TelegramChatId && !t.IsClosed && !t.IsDeleted)
             .OrderBy(t => t.Name).ThenBy(t => t.MessageThreadId)
-            .Select(t => new AnnouncementTopic(t.MessageThreadId, t.Name ?? $"Тема №{t.MessageThreadId}")).ToArrayAsync(ct) : [];
+            .Select(t => new AnnouncementTopic(t.MessageThreadId, t.Name ?? TelegramForumTopic.UnknownName)).ToArrayAsync(ct) : [];
         var destination = community.ManagedMessageThreadId is { } boundTopic
             ? await db.TelegramForumTopics.AsNoTracking().Where(t => t.TelegramChatId == community.TelegramChatId
-                && t.MessageThreadId == boundTopic).Select(t => t.Name).SingleOrDefaultAsync(ct) ?? $"Тема №{boundTopic}"
+                && t.MessageThreadId == boundTopic).Select(t => t.Name).SingleOrDefaultAsync(ct) ?? TelegramForumTopic.UnknownName
             : topics.FirstOrDefault(t => t.Id == community.PostingMessageThreadId)?.Name ?? (isForum ? "Общая тема" : community.Name);
         var games = await Candidates(clock.GetUtcNow(), false)
             .Where(g => g.CommunityKey == key && !db.RecruitmentDigests.Any(r => r.GatheringId == g.Id

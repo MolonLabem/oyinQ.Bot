@@ -63,9 +63,7 @@ async function changeDate(index: number, value: string) { await changeDateTime(h
 
 async function createCampFromKnownChat() {
   await mount(); await click("Управление сообществами");
-  const card = Array.from(host.querySelectorAll(".card")).find(item => item.textContent?.includes("Новая группа"))!;
-  const button = Array.from(card.querySelectorAll("button")).find(item => item.textContent === "Создать кэмп")!;
-  await act(async () => button.click());
+  await click("Новая группа"); await click("Добавить сообщество"); await click("Кэмп");
 }
 function title() { return host.querySelector("h1")?.textContent; }
 
@@ -93,6 +91,7 @@ beforeEach(() => {
     if (pending) return await pending as T;
     if (path === "/admin/overview") return data as T;
     if (options?.method) return {} as T;
+    if (path.startsWith("/admin/groups/")) return { isForum: false, hasReservations: false, hasClub: false, knownTopics: [] } as T;
     if (path.endsWith("/posting-topic")) return { isForum: false } as T;
     if (path.endsWith("/recruitment")) return { hours: 4 } as T;
     if (path.endsWith("/administrator-candidates")) return [] as T;
@@ -117,6 +116,25 @@ describe("admin fullscreen", () => {
 });
 
 describe("admin directory layout", () => {
+  it("opens one Telegram group and includes active and archived camps", async () => {
+    const telegramChatId = data.clubs[0].telegramChatId;
+    data.clubs[0] = { ...data.clubs[0], managedTopicName: "Варгеймы", managedMessageThreadId: 87 };
+    data.camps[0] = { ...data.camps[0], telegramChatId, status: "Closed" };
+    data.camps.push({ ...data.camps[1], id: 5, communityKey: "camp-5", name: "Кэмп 5", telegramChatId });
+    intercept = path => path.startsWith("/admin/groups/") ? Promise.resolve({
+      isForum: true, hasClub: true, hasReservations: true, knownTopics: [],
+    }) : undefined;
+    await mount(); await click("Управление сообществами"); await click("Группа 1");
+    expect(host.textContent).toContain("Активные клубы");
+    expect(host.textContent).toContain("Варгеймы");
+    expect(host.textContent).toContain("Архив");
+    expect(host.textContent).toContain("Кэмп 3");
+    expect(host.textContent).not.toContain("Кэмп 4");
+    await click("Добавить сообщество");
+    expect(host.textContent).toContain("Кэмп");
+    expect([...host.querySelectorAll("button")].some(button => button.textContent === "Клуб")).toBe(false);
+  });
+
   it("puts the return link after the page content and preserves the selected community", async () => {
     await mount(); await switchTo("camp-3");
     const link = host.querySelector<HTMLAnchorElement>(".admin-exit")!;
@@ -157,7 +175,7 @@ describe("setup from the Telegram group invitation", () => {
     await mount(-100006);
     expect(host.textContent).toContain("Новая группа");
     expect(host.textContent).not.toContain("Закрытый клуб");
-    await click("Создать клуб");
+    await click("Добавить сообщество"); await click("Клуб");
     expect(host.textContent).toContain("Новая группа");
     expect(host.textContent).not.toContain("Выбрать другую");
   });
@@ -171,7 +189,7 @@ describe("setup from the Telegram group invitation", () => {
 describe("separate club and camp topics in one Telegram group", () => {
   const settings = {
     isForum: true, messageThreadId: 21, topicName: "Игры клуба", needsSelection: false,
-    topicScoped: true, canUseChatWide: true, canAddCompanion: true,
+    topicScoped: true, canUseChatWide: true,
     knownTopics: [
       { messageThreadId: 1, name: "General", isClosed: false },
       { messageThreadId: 21, name: "Игры клуба", isClosed: false },
@@ -182,40 +200,61 @@ describe("separate club and camp topics in one Telegram group", () => {
 
   it("keeps the assigned topic visible when the Telegram group has disabled topics", async () => {
     intercept = path => path === "/admin/communities/club-1/posting-topic"
-      ? Promise.resolve({ ...settings, isForum: false, canAddCompanion: false, knownTopics: [] }) : undefined;
+      ? Promise.resolve({ ...settings, isForum: false,  knownTopics: [] }) : undefined;
     await mount(); await click("Настройки");
     expect([...host.querySelectorAll('[role="status"]')].map(element => element.textContent))
       .toContain("Сообщество закреплено за темой «Игры клуба». Публикации возобновятся, когда в группе снова будут доступны темы.");
     expect(host.textContent).not.toContain("Публикации отправляются в группу");
   });
 
-  it("adds a camp draft to an unused named topic, including a closed topic", async () => {
-    intercept = path => path === "/admin/communities/club-1/posting-topic" ? Promise.resolve(settings) : undefined;
-    await mount(); await click("Настройки"); await click("Добавить кэмп в этой группе");
-    expect(host.textContent).toContain("Группа 1");
+  it("converts an existing chat-wide club as part of creating a camp in another topic", async () => {
+    intercept = path => path.startsWith("/admin/groups/") ? Promise.resolve({
+      isForum: true, timeZoneId: "Asia/Almaty", hasClub: true, hasReservations: true,
+      chatWideBinding: { communityKey: "club-1", name: "Клуб 1", canAssign: true, postingMessageThreadId: 21, recruitmentTopicOverride: 0 },
+      knownTopics: settings.knownTopics.slice(1),
+    }) : undefined;
+    await mount(); await click("Управление сообществами"); await click("Группа 1");
+    await click("Добавить сообщество"); await click("Кэмп");
     expect(host.querySelector(".admin-community-trigger")).toBeNull();
     expect(writes()).toHaveLength(0);
-    const select = [...host.querySelectorAll("label")].find(label => label.firstElementChild?.textContent === "Тема кэмпа")!.querySelector("select")!;
-    expect([...select.options].map(option => option.value)).toEqual(["", "22", "23"]);
-    await act(async () => { select.value = "22"; select.dispatchEvent(new Event("change", { bubbles: true })); });
-    expect(host.textContent).toContain("Откройте тему в Telegram перед публикацией");
+    const select = [...host.querySelectorAll("label")].find(label => label.firstElementChild?.textContent === "Тема нового сообщества")!.querySelector("select")!;
+    expect([...select.options].find(option => option.value === "22")?.disabled).toBe(true);
+    expect([...select.options].find(option => option.value === "21")?.disabled).toBe(true);
+    await act(async () => { select.value = "23"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    await click("Продолжить");
+    expect(host.querySelector<HTMLInputElement>('input[name="communityName"]')?.value).toBe("Игры по выходным");
     await changeDate(0, "2026-12-10T18:30"); await changeDate(1, "2026-12-12T11:45");
+    await click("Проверить настройки");
+    expect(host.querySelector(".review-list")?.textContent).toContain("Игры клуба");
+    expect(writes()).toHaveLength(0);
     await click("Создать кэмп");
     expect(JSON.parse(String(writes().find(([path]) => path === "/admin/camps")![1]?.body))).toMatchObject({
-      knownTelegramChatId: data.clubs[0].telegramChatId, managedMessageThreadId: 22,
+      knownTelegramChatId: data.clubs[0].telegramChatId, managedMessageThreadId: 23, timeZoneId: "Asia/Almaty",
+      existingTopicAssignment: { communityKey: "club-1", messageThreadId: 21, previousPostingThreadId: 21, previousRecruitmentTopicOverride: 0 },
     });
   });
 
-  it("offers only a different open named topic for a club", async () => {
-    intercept = path => path === "/admin/communities/camp-3/posting-topic" ? Promise.resolve(settings) : undefined;
-    await mount(); await switchTo("camp-3"); await click("Настройки"); await click("Добавить клуб в этой группе");
-    const select = [...host.querySelectorAll("label")].find(label => label.firstElementChild?.textContent === "Тема клуба")!.querySelector("select")!;
-    expect([...select.options].map(option => option.value)).toEqual(["", "23"]);
-    await act(async () => { select.value = "23"; select.dispatchEvent(new Event("change", { bubbles: true })); });
-    await click("Создать клуб");
-    expect(JSON.parse(String(writes().find(([path]) => path === "/admin/clubs")![1]?.body))).toMatchObject({
-      knownTelegramChatId: data.camps[0].telegramChatId, managedMessageThreadId: 23,
+  it("creates a new Telegram topic from the camp setup without making a community", async () => {
+    const knownTopics = [...settings.knownTopics.slice(1)];
+    intercept = (path, options) => {
+      if (!path.startsWith("/admin/groups/")) return;
+      if (options?.method === "POST") {
+        const topic = { messageThreadId: 50, name: "Осень", isClosed: false };
+        knownTopics.push(topic);
+        return Promise.resolve(topic);
+      }
+      return Promise.resolve({ isForum: true, hasClub: true, hasReservations: true, knownTopics: [...knownTopics] });
+    };
+    await mount(); await click("Управление сообществами"); await click("Группа 1");
+    await click("Добавить сообщество"); await click("Кэмп");
+    const input = host.querySelector<HTMLInputElement>('input[name="topicName"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Осень");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
     });
+    await click("Создать тему");
+    expect(host.querySelector<HTMLSelectElement>("select")?.value).toBe("50");
+    expect(writes().map(([path]) => path)).toEqual([`/admin/groups/${data.clubs[0].telegramChatId}/topics`]);
   });
 });
 
@@ -230,7 +269,7 @@ describe("first gathering", () => {
       if (path === "/games?community=club-8") return Promise.resolve([]);
     };
     vi.stubGlobal("alert", vi.fn());
-    await mount(); await click("Управление сообществами"); await click("Создать клуб"); await click("Создать клуб");
+    await mount(); await click("Управление сообществами"); await click("Новая группа"); await click("Добавить сообщество"); await click("Клуб"); await click("Проверить настройки"); await click("Создать клуб");
     expect(localStorage.getItem("oyinq-admin-community")).toBe("club-8");
     await click("Импортировать коллекцию");
     expect(api).toHaveBeenCalledWith("/admin/clubs/8/collection", undefined);
@@ -311,44 +350,31 @@ describe("camp creation", () => {
     data.lockedCommunities[1].canInitialize = true;
     await mount();
     expect(title()).toBe("Управление сообществами");
-    const locked = [...host.querySelectorAll(".card")].find(card => card.textContent?.includes("Закрытый клуб"));
-    expect(locked?.querySelector("button")).toBeNull();
-    await click("Создать клуб");
+    await click("Закрытый клуб");
+    expect(host.textContent).toContain("Нет доступа к управлению");
+    expect(host.textContent).not.toContain("Добавить сообщество");
+    await click("Назад"); await click("Новая группа"); await click("Добавить сообщество"); await click("Клуб");
     expect(title()).toBe("Новый клуб");
-    await click("Создать клуб");
+    await click("Проверить настройки"); await click("Создать клуб");
     const call = writes().find(([path]) => path === "/admin/clubs")!;
     expect(JSON.parse(String(call[1]?.body)).knownTelegramChatId).toBe(-100006);
   });
-  it("selects a Telegram group before dates are filled and submits its selection token", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout"] });
-    try {
-      const selectionId = "camp-selection";
-      intercept = path => {
-        if (path.startsWith("/admin/peer-selections")) return Promise.resolve({
-          publicId: selectionId, preparedButtonId: "prepared", status: path.endsWith(selectionId) ? "Completed" : "Pending",
-          result: { chat: { title: "Группа кэмпа" } },
-        });
-        return undefined;
-      };
-      vi.mocked(telegram.requestPeer).mockResolvedValue(true);
-      await mount(); await click("Управление сообществами"); await click("Новый кэмп"); await click("Выбрать группу");
-      await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
-      expect(telegram.requestPeer).toHaveBeenCalledWith("prepared");
-      expect(host.querySelectorAll('[role="alert"]')).toHaveLength(0);
-      expect(host.querySelector(".review-list")?.textContent).toContain("Группа кэмпа");
-      await changeDate(0, "2026-10-10T18:30"); await changeDate(1, "2026-10-12T11:45");
-      await click("Создать кэмп");
-      const request = writes().find(([path]) => path === "/admin/camps")!;
-      expect(JSON.parse(String(request[1]?.body))).toMatchObject({
-        selectionId, name: "Группа кэмпа", startsAtLocal: "2026-10-10T18:30", endsAtLocal: "2026-10-12T11:45",
-      });
-    } finally { vi.useRealTimers(); }
+  it("allows the club to be created without a shared collection", async () => {
+    await mount(); await click("Управление сообществами"); await click("Новая группа");
+    await click("Добавить сообщество"); await click("Клуб");
+    const select = [...host.querySelectorAll("label")].find(label => label.firstElementChild?.textContent === "Режим клуба")!.querySelector("select")!;
+    await act(async () => { select.value = "gatherings"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    await click("Проверить настройки"); await click("Создать клуб");
+    expect(JSON.parse(String(writes().find(([path]) => path === "/admin/clubs")![1]?.body))).toMatchObject({
+      knownTelegramChatId: -100006, usesSharedCollection: false,
+    });
   });
 
   it("reviews and submits exact local times for a known Telegram group", async () => {
     await createCampFromKnownChat();
     await changeDate(0, "2026-10-10T18:30");
     await changeDate(1, "2026-10-12T11:45");
+    await click("Проверить настройки");
     expect(host.querySelector(".review-list")?.textContent).toContain("10.10.2026, 18:30");
     expect(host.querySelector(".review-list")?.textContent).toContain("12.10.2026, 11:45");
     await click("Создать кэмп");
@@ -362,14 +388,14 @@ describe("camp creation", () => {
 
   it("keeps invalid dates editable and submits only after correction", async () => {
     await createCampFromKnownChat();
-    await click("Создать кэмп");
+    await click("Проверить настройки");
     expect(host.querySelectorAll('[role="alert"]')).toHaveLength(2);
     expect(writes()).toHaveLength(0);
     await changeDate(0, "2026-10-10T18:30"); await changeDate(1, "2026-10-10T18:30");
-    await click("Создать кэмп");
+    await click("Проверить настройки");
     expect(host.textContent).toContain("Окончание должно быть позже начала.");
     expect(writes()).toHaveLength(0);
-    await changeDate(1, "2026-10-10T19:30"); await click("Создать кэмп");
+    await changeDate(1, "2026-10-10T19:30"); await click("Проверить настройки"); await click("Создать кэмп");
     expect(writes()).toHaveLength(1);
   });
 
@@ -380,9 +406,9 @@ describe("camp creation", () => {
     expect(host.querySelector(".date-range")?.textContent).toContain("Местное время (Asia/Almaty)");
     await changeDate(0, "2026-10-10T18:30"); await changeDate(1, "2026-10-12T11:45");
     intercept = path => path === "/admin/camps" ? Promise.reject(new Error("Группа недоступна.")) : undefined;
-    await click("Создать кэмп");
+    await click("Проверить настройки"); await click("Создать кэмп");
     expect(host.textContent).toContain("Группа недоступна.");
-    expect(readDateTime(host)).toBe("2026-10-10T18:30");
+    expect(host.querySelector(".review-list")?.textContent).toContain("10.10.2026, 18:30");
     intercept = undefined;
     await click("Создать кэмп");
     const requests = writes().filter(([path]) => path === "/admin/camps");
@@ -419,7 +445,7 @@ describe("camp customization", () => {
     await act(async () => { pricingMode.value = "choices"; pricingMode.dispatchEvent(new Event("change", { bubbles: true })); });
     const amount = Array.from(host.querySelectorAll("label")).find(label => label.textContent === "Цена участия")!.querySelector("input")!;
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(amount, "10000"); amount.dispatchEvent(new Event("input", { bubbles: true })); });
-    await click("Создать кэмп");
+    await click("Проверить настройки"); await click("Создать кэмп");
     const body = JSON.parse(String(writes().find(([path]) => path === "/admin/camps")![1]?.body));
     expect(body.configuration.pricing).toEqual({ currency: "KZT", amount: 10000, perDay: false });
     expect(body.configuration.registrationFields).toEqual([expect.objectContaining({ label: "Время приезда", type: "Text", required: false })]);
@@ -499,7 +525,7 @@ describe("persistent admin community context", () => {
     await mount();
     if (kind === "camp") await switchTo("camp-3");
     expect(host.textContent).toContain("Бот недоступен в Telegram-группе");
-    await click("Настройки"); await click("Удалить из OyinQ");
+    await click("Настройки"); await click("Удалить из OiynQ");
     expect(writes()).toContainEqual([`/admin/${kind === "club" ? "clubs/1" : "camps/3"}`, expect.objectContaining({ method: "DELETE" })]);
   });
 
@@ -573,9 +599,9 @@ describe("persistent admin community context", () => {
   it("preserves locked discovery and creation when there are no managed communities", async () => {
     data.clubs = []; data.camps = [];
     await mount();
-    expect(host.textContent).toContain("Нет доступных сообществ");
-    expect(host.textContent).toContain("Доступ к управлению OyinQ пока не выдан");
-    expect(host.textContent).toContain("Создать клуб");
+    expect(host.textContent).toContain("Новая группа");
+    await click("Закрытый клуб");
+    expect(host.textContent).toContain("Нет доступа к управлению");
     expect(localStorage.getItem("oyinq-admin-community")).toBeNull();
   });
 

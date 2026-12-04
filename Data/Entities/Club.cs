@@ -9,6 +9,7 @@ public sealed class Club
     public string BotChatKey { get; set; } = string.Empty;
     public BotMode BotChatMode { get; private set; } = BotMode.Club;
     public string Name { get; set; } = string.Empty;
+    public bool UsesSharedCollection { get; set; } = true;
     public string CollectionJson { get; set; } = ClubCollectionSerializer.Serialize(ClubCollectionDocument.Empty);
     public string? ManualCollectionJson { get; set; }
     public long CollectionRevision { get; set; } = 1;

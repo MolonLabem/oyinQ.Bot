@@ -21,6 +21,7 @@ public sealed partial class ClubCollectionService(AppDbContext dbContext)
     public async Task<ClubCollectionState> GetAsync(long clubId, CancellationToken cancellationToken)
     {
         var club = await dbContext.Clubs.AsNoTracking().SingleAsync(x => x.Id == clubId, cancellationToken);
+        EnsureEnabled(club);
         var source = await new SharedCollectionReader(dbContext).SourceAsync(clubId, cancellationToken);
         return new(source.ReadCollection(), source.CollectionRevision, source.UpdatedAt, club.SourceClubId is null,
             club.SourceClubId is null ? null : source.Id);
@@ -44,7 +45,7 @@ public sealed partial class ClubCollectionService(AppDbContext dbContext)
             if (manual is null) throw LinkedGameError();
             var inherited = published.Expansions.Select(x => x.BggId).Except(manual.Expansions.Select(x => x.BggId)).ToHashSet();
             if (inherited.Except(game.Expansions.Select(x => x.BggId)).Any())
-                throw new InvalidOperationException("Уберите дополнение в связанном профиле OyinQ или коллекции BGG.");
+                throw new InvalidOperationException("Уберите дополнение в связанном профиле OiynQ или коллекции BGG.");
             game = game with { Expansions = game.Expansions.Where(x => !inherited.Contains(x.BggId)).ToArray() };
         }
         await ReplaceAndPruneAsync(dbContext, club, ClubCollectionEditor.AddOrReplace(current, game), now, cancellationToken);
@@ -107,6 +108,8 @@ public sealed partial class ClubCollectionService(AppDbContext dbContext)
         await dbContext.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(719834215)", cancellationToken);
         var club = await LockClubAsync(clubId, cancellationToken);
         EnsureRevision(club, expectedRevision);
+        EnsureEnabled(club);
+        EnsureEnabled(await dbContext.Clubs.AsNoTracking().SingleAsync(x => x.Id == sourceClubId, cancellationToken));
         _ = await new SharedCollectionReader(dbContext).SourceAsync(sourceClubId, cancellationToken, clubId);
         if (club.SourceClubId == sourceClubId) { await transaction.CommitAsync(cancellationToken); return; }
         await dbContext.ClubImportItems.Where(x => x.ClubId == clubId).ExecuteDeleteAsync(cancellationToken);
@@ -128,11 +131,21 @@ public sealed partial class ClubCollectionService(AppDbContext dbContext)
         return revision != club.CollectionRevision;
     }
 
-    private async Task<Club> LockClubAsync(long clubId, CancellationToken cancellationToken) =>
-        await ClubLiveCollection.LockClubAsync(dbContext, clubId, cancellationToken);
+    private async Task<Club> LockClubAsync(long clubId, CancellationToken cancellationToken)
+    {
+        var club = await ClubLiveCollection.LockClubAsync(dbContext, clubId, cancellationToken);
+        EnsureEnabled(club);
+        return club;
+    }
+
+    internal static void EnsureEnabled(Club club)
+    {
+        if (!club.UsesSharedCollection)
+            throw new InvalidOperationException("Клуб работает в режиме сборов без общей коллекции.");
+    }
 
     private static InvalidOperationException LinkedGameError() =>
-        new("Игра входит в связанную коллекцию. Измените её в профиле OyinQ или в коллекции BGG.");
+        new("Игра входит в связанную коллекцию. Измените её в профиле OiynQ или в коллекции BGG.");
 
     private static void EnsureRevision(Club club, long expectedRevision)
     {

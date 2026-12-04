@@ -6,15 +6,15 @@ public static class TelegramBotProfile
 {
     public const string ShortDescription = "Настольные игры, сборы и коллекции клубов и кэмпов.";
     public const string Description =
-        "OyinQ помогает настольным клубам и кэмпам организовывать игры: находить настолки, " +
+        "OiynQ помогает настольным клубам и кэмпам организовывать игры: находить настолки, " +
         "вести личные и клубные коллекции, создавать сборы, записываться и вставать в лист ожидания, " +
         "договариваться, кто привезёт коробку, получать напоминания и вести историю сыгранных партий.";
 
     public static IReadOnlyList<BotCommand> PrivateCommands { get; } =
     [
-        new() { Command = "start", Description = "Открыть OyinQ" },
+        new() { Command = "start", Description = "Открыть OiynQ" },
         new() { Command = "menu", Description = "Выбрать сообщество" },
-        new() { Command = "help", Description = "Как пользоваться OyinQ" },
+        new() { Command = "help", Description = "Как пользоваться OiynQ" },
         new() { Command = "privacy", Description = "О ваших данных" },
         new() { Command = "deleteprofile", Description = "Удалить мой профиль" },
         new() { Command = "admin", Description = "Админ-панель" }
@@ -22,7 +22,7 @@ public static class TelegramBotProfile
 
     public static IReadOnlyList<BotCommand> GroupCommands { get; } =
     [
-        new() { Command = "oiynq", Description = "Открыть OyinQ" }
+        new() { Command = "oiynq", Description = "Открыть OiynQ" }
     ];
 }
 
@@ -66,7 +66,7 @@ public static class TelegramGroupEntryPresentation
                 ? TelegramBotDeepLinks.BuildMainMiniApp(runtimeUsername, FormattableString.Invariant($"setup{groupChatId}"))
                 : null;
             return adminUrl is null ? new(TelegramEntryText.GroupUnknown, null, null)
-                : new("Чтобы начать пользоваться OyinQ, подключите эту группу как клуб или кэмп. Это может сделать владелец или администратор группы.",
+                : new("Чтобы начать пользоваться OiynQ, подключите эту группу как клуб или кэмп. Это может сделать владелец или администратор группы.",
                     "Подключить группу", adminUrl);
         }
 
@@ -76,6 +76,6 @@ public static class TelegramGroupEntryPresentation
                 MiniAppStartParameter.ForCommunity(communityKey));
         var text = TelegramEntryText.GroupConnected(communityName ?? communityKey);
         if (url is null) text += "\n\nОткройте личный чат с ботом, чтобы продолжить.";
-        return new(text, url is null ? null : "Открыть OyinQ", url);
+        return new(text, url is null ? null : "Открыть OiynQ", url);
     }
 }

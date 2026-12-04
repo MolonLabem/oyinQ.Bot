@@ -40,6 +40,10 @@ public interface IAdminAuthorizationService
 {
     bool IsSuperAdmin(long telegramUserId);
     Task<bool> CanInitializeChatAsync(long telegramUserId, long chatId, CancellationToken cancellationToken);
+    async Task<bool> CanConfigureChatAsync(long telegramUserId, long chatId, CancellationToken ct) =>
+        await CanInitializeChatAsync(telegramUserId, chatId, ct)
+        || (await GetAdminPanelChatsAsync(telegramUserId, ct)).Any(x =>
+            x.TelegramChatId == chatId && x.IsApproved && !x.IsBotUnavailable);
     Task<bool> CanOpenAdminPanelAsync(long telegramUserId, CancellationToken cancellationToken);
     Task<bool> CanAdministerCommunityAsync(long telegramUserId, string communityKey,
         CancellationToken cancellationToken);
@@ -74,6 +78,17 @@ public sealed class AdminAuthorizationService(
         await dbContext.KnownTelegramChats.AnyAsync(chat => chat.TelegramChatId == chatId && chat.IsBotPresent && chat.BotRemovedAt == null
             && !dbContext.OyinQCommunities.Any(c => c.TelegramChatId == chatId && c.DeletedAt == null), cancellationToken)
         && (IsSuperAdmin(telegramUserId) || await telegramVerifier.IsAdministratorAsync(chatId, telegramUserId, cancellationToken));
+
+    public async Task<bool> CanConfigureChatAsync(long telegramUserId, long chatId, CancellationToken ct)
+    {
+        if (!await dbContext.KnownTelegramChats.AnyAsync(x =>
+                x.TelegramChatId == chatId && x.IsBotPresent && x.BotRemovedAt == null, ct)) return false;
+        if (IsSuperAdmin(telegramUserId)) return true;
+        var bindings = dbContext.OyinQCommunities.Where(x => x.TelegramChatId == chatId && x.DeletedAt == null);
+        return (!await bindings.AnyAsync(ct) || await bindings.AnyAsync(x =>
+                x.AdminPermissions.Any(p => p.TelegramUserId == telegramUserId && p.RevokedAt == null), ct))
+            && await telegramVerifier.IsAdministratorAsync(chatId, telegramUserId, ct);
+    }
 
     public async Task<bool> CanOpenAdminPanelAsync(long telegramUserId, CancellationToken cancellationToken)
     {

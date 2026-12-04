@@ -22,7 +22,7 @@ public sealed class TelegramGroupTopicEntryTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task RemovingBotDisconnectsBothBindingsUntilAConfirmedRejoin(bool wasKicked)
+    public async Task RemovingBotDisconnectsAllBindingsUntilAConfirmedRejoin(bool wasKicked)
     {
         await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
@@ -31,7 +31,9 @@ public sealed class TelegramGroupTopicEntryTests
             ManagedMessageThreadId = 42, TimeZoneId = "UTC", IsActive = true };
         var camp = new OyinQCommunity { Key = "camp", Name = "Кэмп", TelegramChatId = chatId, Mode = BotMode.Camp,
             ManagedMessageThreadId = 43, TimeZoneId = "UTC", IsActive = true };
-        db.OyinQCommunities.AddRange(club, camp);
+        var anotherCamp = new OyinQCommunity { Key = "another-camp", Name = "Другой кэмп", TelegramChatId = chatId,
+            Mode = BotMode.Camp, ManagedMessageThreadId = 44, TimeZoneId = "UTC", IsActive = true };
+        db.OyinQCommunities.AddRange(club, camp, anotherCamp);
         await db.SaveChangesAsync();
         using var transport = new UserInfoTransport();
         using var http = new HttpClient(transport);
@@ -58,7 +60,7 @@ public sealed class TelegramGroupTopicEntryTests
                 OldChatMember = previous, NewChatMember = current }
         };
 
-        Assert.Equal(2, (await admin.GetAdminPanelChatsAsync(77, default)).Count);
+        Assert.Equal(3, (await admin.GetAdminPanelChatsAsync(77, default)).Count);
         await handler.HandleAsync(Membership(101, eventTime, joined, removed), default);
 
         Assert.Empty(await admin.GetAdminPanelChatsAsync(77, default));
@@ -80,10 +82,11 @@ public sealed class TelegramGroupTopicEntryTests
         // Telegram may pick a new update ID after a long idle period.
         await handler.HandleAsync(Membership(3, eventTime.AddDays(8), removed, joined), default);
         await handler.HandleAsync(Membership(101, eventTime, joined, removed), default);
-        Assert.Equal(2, (await admin.GetAdminPanelChatsAsync(77, default)).Count);
-        Assert.Equal(2, (await store.ListActiveAsync(default)).Count);
+        Assert.Equal(3, (await admin.GetAdminPanelChatsAsync(77, default)).Count);
+        Assert.Equal(3, (await store.ListActiveAsync(default)).Count);
         Assert.Equal(42, club.ManagedMessageThreadId);
         Assert.Equal(43, camp.ManagedMessageThreadId);
+        Assert.Equal(44, anotherCamp.ManagedMessageThreadId);
         Assert.Null(club.DeletedAt);
         Assert.Null(camp.DeletedAt);
     }
@@ -91,6 +94,7 @@ public sealed class TelegramGroupTopicEntryTests
     [Theory]
     [InlineData(42, "club")]
     [InlineData(43, "camp")]
+    [InlineData(44, "another-camp")]
     [InlineData(71, null)]
     [InlineData(null, null)]
     public async Task ForumEntryUsesOnlyTheBindingForTheIncomingTopic(int? threadId, string? expectedKey)
@@ -102,7 +106,11 @@ public sealed class TelegramGroupTopicEntryTests
             new OyinQCommunity { Key = "club", Name = "Клуб", TelegramChatId = chatId, Mode = BotMode.Club,
                 ManagedMessageThreadId = 42, TimeZoneId = "UTC", IsActive = true },
             new OyinQCommunity { Key = "camp", Name = "Кэмп", TelegramChatId = chatId, Mode = BotMode.Camp,
-                ManagedMessageThreadId = 43, TimeZoneId = "UTC", IsActive = true });
+                ManagedMessageThreadId = 43, TimeZoneId = "UTC", IsActive = true },
+            new OyinQCommunity { Key = "another-camp", Name = "Другой кэмп", TelegramChatId = chatId, Mode = BotMode.Camp,
+                ManagedMessageThreadId = 44, TimeZoneId = "UTC", IsActive = true },
+            new OyinQCommunity { Key = "archive", Name = "Архивный кэмп", TelegramChatId = chatId, Mode = BotMode.Camp,
+                ManagedMessageThreadId = 44, TimeZoneId = "UTC", IsActive = false, TopicReleasedAt = DateTimeOffset.UtcNow });
         await db.SaveChangesAsync();
         using var botTransport = new UserInfoTransport();
         using var http = new HttpClient(botTransport);
@@ -122,7 +130,7 @@ public sealed class TelegramGroupTopicEntryTests
         if (expectedKey is null)
         {
             Assert.Empty(routed.Replies);
-            Assert.Empty(botTransport.RequestPaths);
+            Assert.EndsWith("/sendMessage", Assert.Single(botTransport.RequestPaths));
         }
         else
         {

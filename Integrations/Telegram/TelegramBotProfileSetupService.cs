@@ -17,10 +17,11 @@ public sealed class TelegramBotProfileSetupService(
                 await botClient.SetChatMenuButton(
                     menuButton: new MenuButtonWebApp
                     {
-                        Text = "Открыть OyinQ",
+                        Text = "Открыть OiynQ",
                         WebApp = new WebAppInfo { Url = miniAppUrl }
                     },
                     cancellationToken: attemptToken);
+                await botClient.SetMyName("OiynQ", cancellationToken: attemptToken);
                 await botClient.SetMyShortDescription(TelegramBotProfile.ShortDescription,
                     cancellationToken: attemptToken);
                 await botClient.SetMyDescription(TelegramBotProfile.Description,

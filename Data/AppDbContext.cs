@@ -35,6 +35,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         KnownTelegramChats.Where(chat => chat.BotRemovedAt != null);
     internal IQueryable<OyinQCommunity> TelegramConnectedCommunities =>
         OyinQCommunities.Where(community => !RemovedTelegramChats.Any(chat => chat.TelegramChatId == community.TelegramChatId));
+    public DbSet<TelegramForumTopicCreation> TelegramForumTopicCreations => Set<TelegramForumTopicCreation>();
     public DbSet<TelegramForumTopic> TelegramForumTopics => Set<TelegramForumTopic>();
     public DbSet<Club> Clubs => Set<Club>();
     public DbSet<Camp> Camps => Set<Camp>();
@@ -254,10 +255,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.ToTable("OyinQCommunities", table => table.HasCheckConstraint(
                 "CK_OyinQCommunities_ManagedMessageThreadId", "\"ManagedMessageThreadId\" IS NULL OR \"ManagedMessageThreadId\" > 1"));
             entity.HasKey(x => x.Key);
-            entity.HasIndex(x => new { x.TelegramChatId, x.Mode }).IsUnique()
-                .HasFilter("\"DeletedAt\" IS NULL");
+            entity.HasIndex(x => x.TelegramChatId, "IX_OyinQCommunities_OneClubPerChat").IsUnique()
+                .HasFilter("\"DeletedAt\" IS NULL AND \"Mode\" = 0");
+            entity.HasIndex(x => x.TelegramChatId, "IX_OyinQCommunities_ChatWide").IsUnique()
+                .HasFilter("\"DeletedAt\" IS NULL AND \"TopicReleasedAt\" IS NULL AND \"ManagedMessageThreadId\" IS NULL");
             entity.HasIndex(x => new { x.TelegramChatId, x.ManagedMessageThreadId }).IsUnique()
-                .HasFilter("\"DeletedAt\" IS NULL AND \"ManagedMessageThreadId\" IS NOT NULL");
+                .HasFilter("\"DeletedAt\" IS NULL AND \"TopicReleasedAt\" IS NULL AND \"ManagedMessageThreadId\" IS NOT NULL");
             entity.HasAlternateKey(x => new { x.Key, x.Mode });
             entity.Property(x => x.Key).HasMaxLength(32);
             entity.Property(x => x.Name).HasMaxLength(160);
@@ -290,6 +293,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.HasIndex(x => x.IsBotPresent);
         });
 
+        modelBuilder.Entity<TelegramForumTopicCreation>(entity =>
+        {
+            entity.HasKey(x => new { x.TelegramChatId, x.RequestedName });
+            entity.Property(x => x.RequestedName).HasMaxLength(128);
+        });
         modelBuilder.Entity<TelegramForumTopic>(entity =>
         {
             entity.ToTable("TelegramForumTopics");
@@ -306,6 +314,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         {
             entity.ToTable("Clubs", table =>
                 table.HasCheckConstraint("CK_Clubs_BotChatMode", "\"BotChatMode\" = 0"));
+            entity.Property(x => x.UsesSharedCollection).HasDefaultValue(true);
             entity.HasKey(x => x.Id);
             entity.HasIndex(x => x.BotChatKey).IsUnique();
             entity.Property(x => x.BotChatKey).HasMaxLength(32);

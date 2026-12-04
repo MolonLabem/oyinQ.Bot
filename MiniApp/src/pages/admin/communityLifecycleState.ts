@@ -5,7 +5,7 @@ export const canDeleteCommunity = (isSuperAdmin: boolean) => isSuperAdmin;
 
 export function deletionConfirmation(kind: CommunityKind, name: string) {
   const label = kind === "clubs" ? "клуб" : "кэмп";
-  return `Удалить ${label} «${name}» из OyinQ?\n\nПривязка к Telegram-группе и настройки будут отключены, будущие сборы — отменены. Регистрации, коллекции и история сохранятся. Отменить это действие нельзя.`;
+  return `Удалить ${label} «${name}» из OiynQ?\n\nПривязка к Telegram-группе и настройки будут отключены, будущие сборы — отменены. Регистрации, коллекции и история сохранятся. Отменить это действие нельзя.`;
 }
 
 export function cancellationConfirmation(name: string) {

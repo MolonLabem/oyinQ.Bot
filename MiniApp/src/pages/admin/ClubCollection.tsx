@@ -154,13 +154,13 @@ export function ClubCollection({ clubId, bggAvailable, back, initiallyOpenImport
           {state.error && <ErrorState message={state.error} retry={state.reload} />}
           {state.data.canEdit === false && <Notice>Общая коллекция обновляется автоматически. Для изменений откройте клуб-источник, если у вас есть права на его управление.</Notice>}
           {state.data.canEdit !== false && <>
-          {!bggAvailable && <Notice kind="warning">BGG временно недоступен. Игры можно добавить из профиля OyinQ.</Notice>}
+          {!bggAvailable && <Notice kind="warning">BGG временно недоступен. Игры можно добавить из профиля OiynQ.</Notice>}
           <details className="club-collection-import" open={initiallyOpenImport}>
             <summary>Импортировать коллекцию <small>Из профиля участника или BoardGameGeek</small></summary>
             <div className="form-grid">
             <Field label="Источник коллекции">
               <select name="collectionSource" value={importSource} disabled={busy} onChange={event => setImportSource(event.target.value)}>
-                <option value="profile">Профиль OyinQ</option>
+                <option value="profile">Профиль OiynQ</option>
                 <option value="bgg">BoardGameGeek</option>
               </select>
             </Field>

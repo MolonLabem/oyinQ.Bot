@@ -22,6 +22,7 @@ public sealed class OyinQCommunity
     public DateTimeOffset? LastRecruitmentDigestAt { get; set; }
     public int? PostingMessageThreadId { get; set; }
     public int? ManagedMessageThreadId { get; set; }
+    public DateTimeOffset? TopicReleasedAt { get; set; }
     public DateTimeOffset? PostingTopicInvalidatedAt { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; }

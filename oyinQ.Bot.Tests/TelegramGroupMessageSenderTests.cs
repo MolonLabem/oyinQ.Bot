@@ -214,9 +214,13 @@ public sealed class TelegramGroupMessageSenderTests
     [Fact]
     public async Task NewCommunityOnboardingOpensItsMiniAppFromTheAssignedTopic()
     {
-        await using var fixture = new Fixture();
+        await using var fixture = new Fixture(42);
+        var binding = await fixture.Db.OyinQCommunities.SingleAsync();
+        binding.ManagedMessageThreadId = 42;
+        binding.PostingMessageThreadId = null;
+        await fixture.Db.SaveChangesAsync();
         ITelegramCommunityOnboardingService onboarding = new TelegramCommunityOnboardingService(fixture.Bot,
-            NullLogger<TelegramCommunityOnboardingService>.Instance);
+            fixture.Sender, NullLogger<TelegramCommunityOnboardingService>.Instance);
 
         var result = await onboarding.SendAsync(-1001, 42, "club", default);
 
@@ -227,13 +231,17 @@ public sealed class TelegramGroupMessageSenderTests
     }
 
     [Fact]
-    public async Task NewCampOnboardingAttemptsOnlyItsAssignedTopicEvenWhenClosed()
+    public async Task TopicBoundOnboardingNeverFallsBackToGeneral()
     {
-        await using var fixture = new Fixture(failFirstAsMissingThread: true, threadError: "TOPIC_CLOSED");
+        await using var fixture = new Fixture(42, failFirstAsMissingThread: true, threadError: "TOPIC_CLOSED");
+        var binding = await fixture.Db.OyinQCommunities.SingleAsync();
+        binding.ManagedMessageThreadId = 42;
+        binding.PostingMessageThreadId = null;
+        await fixture.Db.SaveChangesAsync();
         ITelegramCommunityOnboardingService onboarding = new TelegramCommunityOnboardingService(fixture.Bot,
-            NullLogger<TelegramCommunityOnboardingService>.Instance);
+            fixture.Sender, NullLogger<TelegramCommunityOnboardingService>.Instance);
 
-        var result = await onboarding.SendAsync(-1001, 42, "camp", default);
+        var result = await onboarding.SendAsync(-1001, 42, "club", default);
 
         Assert.False(result.Sent);
         Assert.NotNull(result.Warning);

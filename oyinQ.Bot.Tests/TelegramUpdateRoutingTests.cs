@@ -42,7 +42,7 @@ public sealed class TelegramUpdateRoutingTests
     [InlineData("/oyinq@OtherBot topic", false)]
     [InlineData("/oiynq", false)]
     [InlineData("/oiynq other", false)]
-    [InlineData("/oiynq topic extra", false)]
+    [InlineData("/oiynq topic Название темы", true)]
     public void PostingTopicSelection_UsesOyinQSubcommand(string text, bool expected) =>
         Assert.Equal(expected, TelegramUpdateRouting.IsPostingTopicSelectionRequest(
             text, TelegramUpdateRouting.GetCommand(text, "CurrentBot")));

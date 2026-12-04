@@ -20,8 +20,10 @@ export function rememberAdminPath(communityKey: string, path: AdminSection[]) {
 }
 export type AdminCommunityOption = CommunityPickerItem & { id: string; communityKey: string; mode: CommunityMode; label: string; club?: AdminClub; camp?: AdminCamp };
 
-function managedTopic(binding: AdminClub | AdminCamp) {
-  return binding.managedMessageThreadId ? `Тема «${binding.managedTopicName ?? `#${binding.managedMessageThreadId}`}»` : undefined;
+export function managedTopic(binding: { managedMessageThreadId?: number | null; managedTopicName?: string | null; topicReleasedAt?: string | null }) {
+  if (binding.topicReleasedAt) return "Привязка освобождена";
+  if (binding.managedTopicName) return binding.managedTopicName;
+  return binding.managedMessageThreadId ? "Название темы не определено" : undefined;
 }
 
 export function adminCommunityOptions(overview: AdminOverview): AdminCommunityOption[] {

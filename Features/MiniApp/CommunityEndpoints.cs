@@ -24,18 +24,32 @@ internal static class CommunityEndpoints
     private static async Task<IResult> GetCommunitiesAsync(HttpRequest request,
         TelegramMiniAppAuthenticator authenticator, CommunityContextResolver resolver,
         IAdminAuthorizationService authorization, TelegramCommunityPhotoService photos,
-        CancellationToken cancellationToken)
+        AppDbContext db, CancellationToken cancellationToken)
     {
         var identity = MiniAppEndpointSupport.Authenticate(request, authenticator);
         if (identity is null) return Results.Unauthorized();
         var communities = await resolver.ResolveAuthorizedAsync(identity.TelegramUserId, cancellationToken);
         var canOpenAdminPanel = await authorization.CanOpenAdminPanelAsync(identity.TelegramUserId, cancellationToken);
+        var keys = communities.Select(x => x.Key).ToArray();
+        var topics = await db.OyinQCommunities.AsNoTracking()
+            .Where(x => keys.Contains(x.Key) && x.ManagedMessageThreadId != null)
+            .Select(x => new
+            {
+                x.Key,
+                Name = db.TelegramForumTopics.Where(t => t.TelegramChatId == x.TelegramChatId &&
+                    t.MessageThreadId == x.ManagedMessageThreadId).Select(t => t.Name).FirstOrDefault()
+                    ?? Data.Entities.TelegramForumTopic.UnknownName
+            }).ToDictionaryAsync(x => x.Key, x => x.Name, cancellationToken);
+        var gatheringClubs = await db.Clubs.AsNoTracking().Where(x => keys.Contains(x.BotChatKey) && !x.UsesSharedCollection)
+            .Select(x => x.BotChatKey).ToArrayAsync(cancellationToken);
         var items = new List<object>();
         foreach (var community in communities)
             items.Add(new
             {
                 community.Key, community.Name, Mode = community.Mode.ToString(), community.TimeZoneId,
                 community.StartDate, community.EndDate, community.StartsAtUtc, community.EndsAtUtc,
+                UsesSharedCollection = community.Mode == BotMode.Club ? !gatheringClubs.Contains(community.Key) : (bool?)null,
+                TopicLabel = topics.GetValueOrDefault(community.Key),
                 AvatarUrl = await photos.GetDataUrlAsync(community.TelegramChatId, cancellationToken)
             });
         return Results.Ok(new

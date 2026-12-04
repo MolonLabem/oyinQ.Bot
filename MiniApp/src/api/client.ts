@@ -11,7 +11,7 @@ export function fallbackApiError(status: number) {
   if (status === 401) return "Не удалось подтвердить вход. Закройте приложение и снова откройте его из Telegram.";
   if (status === 403) return "У вас нет доступа к этому действию.";
   if (status === 404) return "Ничего не найдено. Возможно, запись уже удалена.";
-  if (status >= 500) return "OyinQ временно недоступен. Попробуйте ещё раз позже.";
+  if (status >= 500) return "OiynQ временно недоступен. Попробуйте ещё раз позже.";
   return "Не удалось выполнить запрос. Проверьте данные и попробуйте ещё раз.";
 }
 
@@ -22,7 +22,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   if (options.body && !(options.body instanceof FormData)) headers.set("Content-Type", "application/json");
   let response: Response;
   try { response = await fetch(`/api/miniapp${path}`, { ...options, headers }); }
-  catch { throw new ApiError("Нет соединения с OyinQ. Проверьте интернет и попробуйте ещё раз.", 0, "network_error"); }
+  catch { throw new ApiError("Нет соединения с OiynQ. Проверьте интернет и попробуйте ещё раз.", 0, "network_error"); }
   if (!response.ok) {
     const body = await response.json().catch(() => ({} as ApiErrorBody)) as ApiErrorBody;
     if (body.code === "profile_deleted" && generation === profileGeneration()) profileWasDeleted();
@@ -37,7 +37,7 @@ export async function download(path: string, fileName: string, signal?: AbortSig
   const generation = profileGeneration();
   let response: Response;
   try { response = await fetch(`/api/miniapp${path}`, { headers: { "X-Telegram-Init-Data": telegram.initData }, signal, cache: "no-store" }); }
-  catch (error) { if (signal?.aborted) throw error; throw new ApiError("Нет соединения с OyinQ. Не удалось скачать файл.", 0, "network_error"); }
+  catch (error) { if (signal?.aborted) throw error; throw new ApiError("Нет соединения с OiynQ. Не удалось скачать файл.", 0, "network_error"); }
   if (!response.ok) {
     const body = await response.json().catch(() => ({})) as ApiErrorBody;
     if (body.code === "profile_deleted" && generation === profileGeneration()) profileWasDeleted();
