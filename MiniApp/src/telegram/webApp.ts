@@ -52,6 +52,10 @@ export const telegram = {
   back: backButtonStack(app?.BackButton),
   success(message = "Готово") { app?.HapticFeedback?.notificationOccurred("success"); window.dispatchEvent(new CustomEvent(successEventName, { detail: message })); },
   warning() { app?.HapticFeedback?.notificationOccurred("warning"); },
+  setClosingConfirmation(enabled: boolean) {
+    if (enabled) app?.enableClosingConfirmation?.();
+    else app?.disableClosingConfirmation?.();
+  },
   confirm(message: string): Promise<boolean> {
     if (app?.showConfirm) return new Promise(resolve => app.showConfirm!(message, resolve));
     return Promise.resolve(window.confirm(message));

@@ -7,7 +7,7 @@ import type { AdminOverview } from "../../api/types";
 
 vi.mock("../../telegram/webApp", () => ({ telegram: {
   canFullscreen: true, isFullscreen: false, onFullscreenChanged: vi.fn(() => () => {}), requestFullscreen: vi.fn(), exitFullscreen: vi.fn(),
-  back: vi.fn(() => () => {}), success: vi.fn(), warning: vi.fn(), confirm: vi.fn(), requestPeer: vi.fn(),
+  back: vi.fn(() => () => {}), success: vi.fn(), warning: vi.fn(), confirm: vi.fn(), requestPeer: vi.fn(), setClosingConfirmation: vi.fn(),
 }, successEventName: "test:success" }));
 vi.mock("../../api/client", async importOriginal => ({
   ...await importOriginal<typeof import("../../api/client")>(), api: vi.fn(), download: vi.fn(),
@@ -47,7 +47,9 @@ const writes = () => vi.mocked(api).mock.calls.filter(([, options]) => options?.
 
 async function mount(initialSetupChatId?: number) { await act(async () => root.render(<AdminPage bggAvailable={false} isSuperAdmin={data.isSuperAdmin} initialSetupChatId={initialSetupChatId} />)); }
 async function click(text: string) {
-  const button = Array.from(host.querySelectorAll("button")).find(item => item.textContent?.trim() === text || item.getAttribute("aria-label") === text);
+  const button = Array.from(host.querySelectorAll("button")).find(item => !item.closest("[hidden]") &&
+    (item.textContent?.trim() === text || item.getAttribute("aria-label") === text
+      || item.closest(".settings-registration-menu") && item.querySelector("strong")?.textContent === text));
   expect(button, `Button: ${text}`).toBeDefined();
   await act(async () => button!.click());
 }
@@ -105,6 +107,71 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
 
+async function settingsTab(label: string) {
+  const tab = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(item => item.textContent === label);
+  expect(tab, label).toBeDefined();
+  await act(async () => tab!.click());
+}
+
+async function enterValue(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  await act(async () => {
+    const prototype = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+describe("tabbed community settings", () => {
+  it("keeps both Camp edits across tabs and saves them together without leaving settings", async () => {
+    await mount(); await switchTo("camp-3"); await click("Настройки");
+    expect(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Основное");
+    expect(host.querySelector('button.settings-save')).toHaveProperty("disabled", true);
+    await enterValue(host.querySelector<HTMLInputElement>('input[maxlength="160"]')!, "Новое название");
+    await settingsTab("Регистрация"); await click("Описание");
+    await enterValue(host.querySelector<HTMLTextAreaElement>('textarea[maxlength="6000"]')!, "Новая программа");
+    await settingsTab("Telegram"); await settingsTab("Основное");
+    expect(host.querySelector<HTMLInputElement>('input[maxlength="160"]')?.value).toBe("Новое название");
+    await click("Сохранить");
+    expect(JSON.parse(String(writes()[0][1]?.body))).toMatchObject({
+      name: "Новое название", configuration: { description: "Новая программа" },
+    });
+    expect(title()).toBe("Настройки кэмпа");
+    expect(host.querySelector('button.settings-save')).toHaveProperty("disabled", true);
+  });
+
+  it("shows released archived Camp settings as summaries and keeps historical management available", async () => {
+    data.camps[0].status = "Closed";
+    data.camps[0].topicReleasedAt = "2026-11-01T00:00:00Z";
+    intercept = path => path === "/admin/communities/camp-3/posting-topic"
+      ? Promise.resolve({ isForum: true, topicReleased: true, messageThreadId: 90, topicName: "Старая тема", knownTopics: [] }) : undefined;
+    await mount(); await switchTo("camp-3"); await click("Настройки");
+    expect(host.querySelector('[role="tabpanel"]:not([hidden]) input')).toBeNull();
+    expect(host.textContent).toContain("Закрыт");
+    await settingsTab("Telegram");
+    const visible = host.querySelector('[role="tabpanel"]:not([hidden])')!;
+    expect(visible.textContent).toContain("Нет привязки к теме");
+    expect(visible.querySelector("select")).toBeNull();
+    await settingsTab("Управление");
+    await click("Экспорт статистики");
+    expect(title()).toBe("Экспорт");
+  });
+
+  it("lets the admin keep a draft when switching communities is declined", async () => {
+    await mount(); await click("Настройки");
+    await enterValue(host.querySelector<HTMLInputElement>('input[maxlength="160"]')!, "Черновик клуба");
+    expect(telegram.setClosingConfirmation).toHaveBeenLastCalledWith(true);
+    vi.mocked(telegram.confirm).mockResolvedValue(false);
+    await switchTo("camp-3");
+    expect(title()).toBe("Настройки клуба");
+    expect(host.querySelector<HTMLInputElement>('input[maxlength="160"]')?.value).toBe("Черновик клуба");
+    expect(writes()).toHaveLength(0);
+    vi.mocked(telegram.confirm).mockResolvedValue(true);
+    await switchTo("camp-3");
+    expect(host.querySelector<HTMLInputElement>('input[maxlength="160"]')?.value).toBe("Кэмп 3");
+    expect(telegram.setClosingConfirmation).toHaveBeenLastCalledWith(false);
+  });
+});
+
 describe("admin fullscreen", () => {
   it("keeps the shared expand control available while creating a camp", async () => {
     await createCampFromKnownChat();
@@ -116,6 +183,25 @@ describe("admin fullscreen", () => {
 });
 
 describe("admin directory layout", () => {
+  it("shows Telegram avatars for managed and unconfigured groups and falls back when a photo fails", async () => {
+    const managedAvatar = "data:image/jpeg;base64,AQ==";
+    const unconfiguredAvatar = "data:image/jpeg;base64,Ag==";
+    data.camps[0] = { ...data.camps[0], telegramChatId: data.clubs[0].telegramChatId, avatarUrl: managedAvatar };
+    Object.assign(data.lockedCommunities[1], { avatarUrl: unconfiguredAvatar });
+
+    await mount(); await click("Управление сообществами");
+    const managed = host.querySelector('button[aria-label="Группа 1"]')!;
+    const unconfigured = host.querySelector('button[aria-label="Новая группа"]')!;
+    expect(managed.querySelector("img")?.getAttribute("src")).toBe(managedAvatar);
+    expect(unconfigured.querySelector("img")?.getAttribute("src")).toBe(unconfiguredAvatar);
+    expect(unconfigured.querySelector("img")?.getAttribute("alt")).toBe("");
+    await act(async () => unconfigured.querySelector("img")!.dispatchEvent(new Event("error")));
+    expect(unconfigured.querySelector("img")).toBeNull();
+    expect(unconfigured.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    await click("Новая группа");
+    expect(title()).toBe("Новая группа");
+  });
+
   it("opens one Telegram group and includes active and archived camps", async () => {
     const telegramChatId = data.clubs[0].telegramChatId;
     data.clubs[0] = { ...data.clubs[0], managedTopicName: "Варгеймы", managedMessageThreadId: 87 };
@@ -201,9 +287,10 @@ describe("separate club and camp topics in one Telegram group", () => {
   it("keeps the assigned topic visible when the Telegram group has disabled topics", async () => {
     intercept = path => path === "/admin/communities/club-1/posting-topic"
       ? Promise.resolve({ ...settings, isForum: false,  knownTopics: [] }) : undefined;
-    await mount(); await click("Настройки");
-    expect([...host.querySelectorAll('[role="status"]')].map(element => element.textContent))
-      .toContain("Сообщество закреплено за темой «Игры клуба». Публикации возобновятся, когда в группе снова будут доступны темы.");
+    await mount(); await click("Настройки"); await settingsTab("Telegram");
+    const panel = host.querySelector('[role="tabpanel"]:not([hidden])')!;
+    expect(panel.textContent).toContain("Темы недоступны в этой группе.");
+    expect(panel.textContent).toContain("Игры клуба");
     expect(host.textContent).not.toContain("Публикации отправляются в группу");
   });
 
@@ -416,18 +503,19 @@ describe("camp creation", () => {
     expect(JSON.parse(String(requests[1][1]?.body))).toMatchObject({ sourceClubId: 1, timeZoneId: "Asia/Almaty" });
   });
 
-  it("edits the same local-time fields and validates the range before saving", async () => {
+  it("keeps exact local times, shows the locked timezone once and blocks invalid ranges", async () => {
     await mount(); await switchTo("camp-3"); await click("Настройки");
     expect(readDateTime(host)).toBe("2026-10-01T05:00");
     expect(host.querySelector(".calendar-input")?.textContent).toBe("01/10/2026");
-    expect(host.querySelector(".date-range")?.textContent).toContain("Местное время (Asia/Almaty)");
+    expect(host.querySelector(".date-range")?.textContent).not.toContain("Asia/Almaty");
+    expect(host.querySelector(".settings-zone-lock")?.textContent).toContain("Алматы · UTC+05:00");
     await changeDate(0, "2026-10-01T18:30"); await changeDate(1, "2026-10-01T18:00");
-    await click("Сохранить настройки");
     expect(host.querySelector('[aria-invalid="true"]')).not.toBeNull();
+    expect(host.querySelector('button.settings-save')).toHaveProperty("disabled", true);
     expect(writes()).toHaveLength(0);
-    await changeDate(1, "2026-10-05T11:45"); await click("Сохранить настройки");
+    await changeDate(1, "2026-10-05T11:45"); await click("Сохранить");
     expect(JSON.parse(String(writes()[0][1]?.body))).toEqual({
-      name: "Кэмп 3", timeZoneId: "Asia/Almaty", startsAtLocal: "2026-10-01T18:30", endsAtLocal: "2026-10-05T11:45", configuration: { version: 1, registrationFields: [] },
+      name: "Кэмп 3", timeZoneId: "Asia/Almaty", startsAtLocal: "2026-10-01T18:30", endsAtLocal: "2026-10-05T11:45",
     });
   });
 });
@@ -453,19 +541,20 @@ describe("camp customization", () => {
   });
   it("preserves answered questions and allows adding and saving optional questions", async () => {
     data.camps[0].configuration = { version: 1, description: "Описание", registrationFields: [{ id: "question", label: "Приезд", type: "Text", required: false, amount: 0, perDay: false, options: [] }] };
-    await mount(); await switchTo("camp-3"); await click("Настройки");
+    await mount(); await switchTo("camp-3"); await click("Настройки"); await settingsTab("Регистрация"); await click("Вопросы");
     const name = Array.from(host.querySelectorAll("label")).find(label => label.textContent === "Название вопроса 1")!.querySelector("input")!;
     expect(name.matches(":disabled")).toBe(true);
     expect(host.querySelector("textarea")!.matches(":disabled")).toBe(false);
     const existing = data.camps[0].configuration.registrationFields[0];
     await click("Добавить вопрос");
+    expect(host.querySelector('[role="tabpanel"]:not([hidden]) button.settings-save')).toHaveProperty("disabled", true);
     const added = Array.from(host.querySelectorAll("label")).find(label => label.textContent === "Название вопроса 2")!.querySelector("input")!;
     expect(added.matches(":disabled")).toBe(false);
     expect(document.activeElement).toBe(added);
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(added, "Комментарий"); added.dispatchEvent(new Event("input", { bubbles: true })); });
     const required = Array.from(host.querySelectorAll("label")).filter(label => label.textContent === "Обязательный ответ").at(-1)!.querySelector("input")!;
     expect(required.matches(":disabled")).toBe(true);
-    await click("Сохранить настройки");
+    await click("Сохранить");
     const body = JSON.parse(String(writes().find(([path]) => path === "/admin/camps/3")![1]?.body));
     expect(body.configuration.registrationFields).toEqual([existing, expect.objectContaining({ label: "Комментарий", required: false })]);
   });
@@ -525,7 +614,7 @@ describe("persistent admin community context", () => {
     await mount();
     if (kind === "camp") await switchTo("camp-3");
     expect(host.textContent).toContain("Бот недоступен в Telegram-группе");
-    await click("Настройки"); await click("Удалить из OiynQ");
+    await click("Настройки"); await settingsTab("Управление"); await click("Удалить из OiynQ");
     expect(writes()).toContainEqual([`/admin/${kind === "club" ? "clubs/1" : "camps/3"}`, expect.objectContaining({ method: "DELETE" })]);
   });
 
@@ -578,7 +667,7 @@ describe("persistent admin community context", () => {
     await act(async () => trigger.click());
     await click("Управление сообществами"); expect(host.textContent).toContain("Новая группа"); await click("Назад");
     await switchTo("camp-3");
-    await click("Настройки"); await click("Экспорт статистики");
+    await click("Настройки"); await settingsTab("Управление"); await click("Экспорт статистики");
     await click("Обзор");
     expect(title()).toBe("Кэмп 3");
     expect(localStorage.getItem("oyinq-community")).toBe("camp-4");
@@ -613,14 +702,17 @@ describe("persistent admin community context", () => {
     await switchTo("camp-3");
     expect(title()).toBe("Настройки кэмпа");
     expect(host.querySelector<HTMLInputElement>('input[maxlength="160"]')?.value).toBe("Кэмп 3");
+    await settingsTab("Telegram");
     expect(api).toHaveBeenCalledWith("/admin/communities/camp-3/posting-topic", undefined);
-    await click("Сохранить настройки");
+    await settingsTab("Основное");
+    await enterValue(host.querySelector<HTMLInputElement>('input[maxlength="160"]')!, "Кэмп на осень");
+    await click("Сохранить");
     expect(writes().map(([path]) => path)).toEqual(["/admin/camps/3"]);
-    expect(title()).toBe("Кэмп 3");
+    expect(title()).toBe("Настройки кэмпа");
   });
 
   it("restores the scoped settings route and its back destination on reload", async () => {
-    await mount(); await switchTo("club-2"); await click("Настройки"); await click("Администраторы");
+    await mount(); await switchTo("club-2"); await click("Настройки"); await settingsTab("Управление"); await click("Администраторы");
     await act(async () => root.unmount()); root = createRoot(host);
     await mount(); expect(title()).toBe("Администраторы");
     expect(api).toHaveBeenCalledWith("/admin/communities/club-2/administrators", undefined);
@@ -645,7 +737,7 @@ describe("persistent admin community context", () => {
     expect(title()).toBe("Сборы");
     expect(api).toHaveBeenCalledWith("/admin/gatherings?community=camp-3&scope=upcoming&view=upcoming&page=1", {cache: "no-store"});
     await click("Обзор");
-    await click("Настройки"); await click("Экспорт статистики"); await switchTo("club-2");
+    await click("Настройки"); await settingsTab("Управление"); await click("Экспорт статистики"); await switchTo("club-2");
     expect(title()).toBe("Экспорт"); await click("Скачать «Клуб 2»");
     expect(download).toHaveBeenCalledWith("/admin/exports/statistics.zip?community=club-2", "oyinq-club-2-statistics.zip");
     await click("Обзор"); await click("Управление сообществами"); await click("Скачать статистику всех сообществ");
@@ -657,7 +749,7 @@ describe("persistent admin community context", () => {
     intercept = path => {
       if (path === "/admin/communities/club-1/administrators" && first) { first = false; return pending.promise; }
     };
-    await mount(); await click("Настройки"); await click("Администраторы"); await switchTo("camp-3");
+    await mount(); await click("Настройки"); await settingsTab("Управление"); await click("Администраторы"); await switchTo("camp-3");
     expect(title()).toBe("Администраторы");
     expect(host.textContent).toContain("Админ camp-3");
     await switchTo("club-1");
@@ -668,7 +760,7 @@ describe("persistent admin community context", () => {
 
   it("does not submit a confirmation from a previous context", async () => {
     const pending = deferred<boolean>(); vi.mocked(telegram.confirm).mockReturnValue(pending.promise);
-    await mount(); await click("Настройки"); await click("Администраторы"); await click("Отозвать доступ");
+    await mount(); await click("Настройки"); await settingsTab("Управление"); await click("Администраторы"); await click("Отозвать доступ");
     await switchTo("camp-3");
     await act(async () => pending.resolve(true));
     expect(writes()).toEqual([]);
@@ -679,7 +771,9 @@ describe("persistent admin community context", () => {
   it("does not apply late settings completion to the replacement screen", async () => {
     const pending = deferred<unknown>();
     intercept = (path, options) => path === "/admin/clubs/1" && options?.method === "PUT" ? pending.promise : undefined;
-    await mount(); await click("Настройки"); await click("Сохранить настройки"); await switchTo("club-2");
+    await mount(); await click("Настройки");
+    await enterValue(host.querySelector<HTMLInputElement>('input[maxlength="160"]')!, "Клуб осенью");
+    await click("Сохранить"); await switchTo("club-2");
     await act(async () => pending.resolve({}));
     expect(writes().map(([path]) => path)).toEqual(["/admin/clubs/1"]);
     expect(title()).toBe("Настройки клуба");
@@ -690,7 +784,7 @@ describe("persistent admin community context", () => {
   it("stops a native Telegram selection after switching context", async () => {
     const pending = deferred<boolean>(); vi.mocked(telegram.requestPeer).mockReturnValue(pending.promise);
     intercept = path => path === "/admin/peer-selections" ? Promise.resolve({ publicId: "ticket-a", preparedButtonId: "button-a" }) : undefined;
-    await mount(); await click("Настройки"); await click("Администраторы"); await click("Выбрать в Telegram");
+    await mount(); await click("Настройки"); await settingsTab("Управление"); await click("Администраторы"); await click("Выбрать в Telegram");
     await switchTo("camp-3");
     await act(async () => pending.resolve(false));
     expect(writes().map(([path]) => path)).toEqual(["/admin/peer-selections"]);

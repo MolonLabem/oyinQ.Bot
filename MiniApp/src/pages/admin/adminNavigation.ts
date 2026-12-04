@@ -21,7 +21,7 @@ export function rememberAdminPath(communityKey: string, path: AdminSection[]) {
 export type AdminCommunityOption = CommunityPickerItem & { id: string; communityKey: string; mode: CommunityMode; label: string; club?: AdminClub; camp?: AdminCamp };
 
 export function managedTopic(binding: { managedMessageThreadId?: number | null; managedTopicName?: string | null; topicReleasedAt?: string | null }) {
-  if (binding.topicReleasedAt) return "Привязка освобождена";
+  if (binding.topicReleasedAt) return "Нет привязки к теме";
   if (binding.managedTopicName) return binding.managedTopicName;
   return binding.managedMessageThreadId ? "Название темы не определено" : undefined;
 }

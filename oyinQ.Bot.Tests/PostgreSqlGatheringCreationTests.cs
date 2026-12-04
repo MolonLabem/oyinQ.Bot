@@ -117,14 +117,17 @@ public sealed partial class PostgreSqlStabilizationTests
         Assert.Equal(results[0].PublicId, replay.PublicId);
         await Assert.ThrowsAsync<InvalidOperationException>(() => Management(verify, new Bgg()).CreateAsync(community,
             new(actor.TelegramUserId), command with { MaximumPlayers = 3 }, default));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Management(verify, new Bgg()).CreateAsync(community,
+            new(actor.TelegramUserId), command with { IncludeGameSummary = false }, default));
         Assert.Equal(1, await verify.GameGatherings.CountAsync());
     }
 
     private sealed class PublicationSender(TaskCompletionSource entered, TaskCompletionSource resume) : ITelegramGroupMessageSender
     {
         public int Calls;
+        public string LastText { get; private set; } = "";
         public async Task<Message> SendMessageAsync(string key, string text, ParseMode mode, ReplyMarkup? markup, CancellationToken ct)
-        { Interlocked.Increment(ref Calls); entered.TrySetResult(); await resume.Task.WaitAsync(TimeSpan.FromSeconds(10), ct); return new Message { Id = 123, Chat = new Chat { Id = -10012345 } }; }
+        { LastText = text; Interlocked.Increment(ref Calls); entered.TrySetResult(); await resume.Task.WaitAsync(TimeSpan.FromSeconds(10), ct); return new Message { Id = 123, Chat = new Chat { Id = -10012345 } }; }
         public Task<Message> SendPhotoAsync(string key, InputFile photo, string caption, ParseMode mode, ReplyMarkup? markup, CancellationToken ct) => SendMessageAsync(key, caption, mode, markup, ct);
     }
 

@@ -272,7 +272,7 @@ public sealed class GatheringPresentationServiceTests
     }
 
     [Fact]
-    public void AuthorQuoteRetainsOriginalWordsAndLinesBeforeFallingBackToSavedGameText()
+    public void OrganizerTextAndExpandableGameSummaryAreIndependent()
     {
         var g = CreateGathering(false);
         var service = new GatheringPresentationService();
@@ -281,12 +281,38 @@ public sealed class GatheringPresentationServiceTests
         g.Description = author;
         var html = service.BuildTelegramAnnouncement(g, Community, gameDescription: fallback).HtmlCaption;
         Assert.Contains("<blockquote>Го &lt;форбик&gt;\n\n  Как есть &amp; без правок!</blockquote>", html);
-        Assert.DoesNotContain("Game", html);
+        Assert.Contains("<b>От организатора</b>", html);
+        Assert.Contains("<b>Об игре</b>\n<blockquote expandable>Game &amp; goal.</blockquote>", html);
+        Assert.True(html.IndexOf("Как есть", StringComparison.Ordinal) < html.IndexOf("Об игре", StringComparison.Ordinal));
+        var organizerOnly = service.BuildTelegramAnnouncement(g, Community).HtmlCaption;
+        Assert.Contains("Как есть", organizerOnly);
+        Assert.DoesNotContain("От организатора", organizerOnly);
+        g.HideGameSummary = true;
+        Assert.Equal(organizerOnly, service.BuildTelegramAnnouncement(g, Community, gameDescription: fallback).HtmlCaption);
+        g.HideGameSummary = false;
         g.Description = "  \t";
         var automatic = service.BuildTelegramAnnouncement(g, Community, gameDescription: fallback).HtmlCaption;
-        Assert.Contains("<blockquote>Game &amp; goal.</blockquote>", automatic);
+        Assert.Contains("<blockquote expandable>Game &amp; goal.</blockquote>", automatic);
+        Assert.DoesNotContain("От организатора", automatic);
         Assert.DoesNotContain("<blockquote", service.BuildTelegramAnnouncement(g, Community).HtmlText);
         Assert.Equal("  \t", service.BuildDetails(g, Community).Description);
+    }
+
+    [Fact]
+    public void CaptionShortensGameSummaryBeforeOrganizerTextOrGatheringFacts()
+    {
+        var g = CreateGathering(true);
+        g.Description = "  Вход со двора. " + new string('я', 250) + "\n  До встречи!  ";
+        var summary = string.Concat(Enumerable.Repeat("🎲<&> ", 290)) + "Конец описания.";
+        var service = new GatheringPresentationService();
+        var announcement = service.BuildTelegramAnnouncement(g, Community, gameDescription: summary);
+        var caption = Visible(announcement.HtmlCaption);
+        Assert.InRange(caption.Length, 1, 1024);
+        Assert.Contains(g.Description, caption);
+        Assert.Contains("📖 Правила объясню", caption);
+        Assert.Contains("<blockquote expandable>", announcement.HtmlCaption);
+        Assert.DoesNotContain("Конец описания.", caption);
+        Assert.Contains(summary, Visible(announcement.HtmlText));
     }
 
     [Fact]

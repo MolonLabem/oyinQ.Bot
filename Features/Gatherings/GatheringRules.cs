@@ -62,7 +62,7 @@ public static class GatheringRules
             MinimumPlayers = minimumPlayers,
             DesiredPlayers = desiredPlayers,
             MaximumPlayers = maximumPlayers,
-            Description = NormalizeDescription(description),
+            Description = ValidateDescription(description),
             CanTeachRules = canTeachRules,
             PublicationStatus = GatheringPublicationStatus.Pending,
             Status = GatheringStatus.Recruiting,
@@ -132,7 +132,7 @@ public static class GatheringRules
         gathering.MinimumPlayers = minimumPlayers;
         gathering.DesiredPlayers = desiredPlayers;
         gathering.MaximumPlayers = maximumPlayers;
-        gathering.Description = NormalizeDescription(description);
+        gathering.Description = ValidateDescription(description);
         gathering.CanTeachRules = canTeachRules;
         var promoted = GatheringCapacity.PromoteWaitlistedToCapacity(gathering);
         GatheringCapacity.SynchronizeScheduledStatus(gathering);
@@ -178,17 +178,16 @@ public static class GatheringRules
         gathering.UpdatedAt = now.ToUniversalTime();
     }
 
-    public static string? NormalizeDescription(string? description)
+    public static string? ValidateDescription(string? description)
     {
-        var normalized = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
-        if (normalized?.Length > DescriptionMaxLength)
+        if (description?.Length > DescriptionMaxLength)
         {
             throw new ArgumentException(
                 $"Описание сбора не может быть длиннее {DescriptionMaxLength} символов.",
                 nameof(description));
         }
 
-        return normalized;
+        return description;
     }
 
     public static GatheringParticipantWithdrawal? WithdrawParticipant(GameGathering gathering,

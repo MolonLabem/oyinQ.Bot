@@ -15,13 +15,14 @@ public sealed record CreateGatheringCommand(string CommunityKey, string GameSour
     int DesiredPlayers, int MaximumPlayers, string? Description, bool CanTeachRules, bool ConfirmScheduleConflict = false, bool AddToCollection = false, bool BringToCamp = false,
     IReadOnlyCollection<long>? AddExpansionToCollectionIds = null, IReadOnlyCollection<long>? BringExpansionIds = null, Guid? OperationId = null, Guid? CopyFromPublicId = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? ProposalId = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyCollection<Guid>? PreferredVoterIds = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyCollection<Guid>? PreferredVoterIds = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? IncludeGameSummary = null);
 
 public sealed record UpdateGatheringCommand(DateTimeOffset StartsAt, int MinimumPlayers,
     int DesiredPlayers, int MaximumPlayers, string? Description, bool CanTeachRules,
     IReadOnlyCollection<long> SelectedExpansionIds, bool ConfirmScheduleConflict = false,
     IReadOnlyCollection<long>? AddExpansionToCollectionIds = null, IReadOnlyCollection<long>? BringExpansionIds = null,
-    IReadOnlyCollection<GatheringParticipantNameChange>? ParticipantNames = null);
+    IReadOnlyCollection<GatheringParticipantNameChange>? ParticipantNames = null, bool? IncludeGameSummary = null);
 public sealed record GatheringUpdateResult(GameGathering Gathering,
     IReadOnlyList<GatheringPromotion> Promotions);
 
@@ -97,6 +98,7 @@ public sealed class GatheringManagementService(
         var gathering = GatheringRules.Create(community.Key, snapshot, participant.Id,
             command.StartsAt, command.MinimumPlayers, command.DesiredPlayers, command.MaximumPlayers,
             command.Description, command.CanTeachRules, now);
+        gathering.HideGameSummary = command.IncludeGameSummary == false;
         if (proposal != null)
         {
             if (proposal.AutoEnrollVoters)
@@ -135,7 +137,8 @@ public sealed class GatheringManagementService(
         if (command.OperationId is null) return null;
         var saved = await dbContext.GameGatherings.SingleOrDefaultAsync(x => x.CommunityKey == command.CommunityKey
             && x.OrganizerParticipantId == participantId && x.CreationOperationId == command.OperationId, ct);
-        if (saved is not null && saved.CreationRequestHash != hash)
+        if (saved is not null && saved.CreationRequestHash != hash &&
+            (command.IncludeGameSummary == false || saved.CreationRequestHash != GatheringCreationIdentity.Hash(command, legacy: true)))
             throw new InvalidOperationException("Эта операция уже создала сбор с другими параметрами. Откройте сохранённый сбор.");
         return saved;
     }
@@ -200,6 +203,7 @@ public sealed class GatheringManagementService(
             promoted = GatheringRules.Update(gathering, command.StartsAt, command.MinimumPlayers,
                 command.DesiredPlayers, command.MaximumPlayers, command.Description, command.CanTeachRules,
                 command.SelectedExpansionIds, now);
+            if (command.IncludeGameSummary is { } includeSummary) gathering.HideGameSummary = !includeSummary;
             await SaveExpansionOwnershipAsync(gathering.OrganizerParticipantId, campId, command.StartsAt,
                 expansionOwnership, command.BringExpansionIds ?? [], now, cancellationToken);
             GatheringPublication.Request(gathering);

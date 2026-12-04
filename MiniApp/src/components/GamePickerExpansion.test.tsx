@@ -2,7 +2,7 @@
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { BggDetails } from "../api/types";
+import type { BggDetails, ClubGame } from "../api/types";
 
 vi.mock("../api/client", () => ({ api: vi.fn() }));
 import { api } from "../api/client";
@@ -93,6 +93,35 @@ it.each([false, true])("hands the first response to the expansion form without a
     await act(async () => [...host.querySelectorAll("button")].find(x => x.textContent === "Повторить загрузку дополнений")!.click());
     expect(api).toHaveBeenCalledTimes(2);
   }
+});
+
+it.each(["Нейро", "2786"])("opens a saved gathering game before BGG responds (%s)", async query => {
+  const { useGatheringExpansions } = await import("../pages/gatherings/useGatheringExpansions");
+  const game = { bggId: 2786, name: "Нейрошима-6", isInBaseCollection: true, expansions: [{ bggId: 77, name: "Сохранённое дополнение" }] };
+  let finish!: (value: BggDetails) => void;
+  vi.mocked(api).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  function Form() {
+    const [selected, setSelected] = useState<{ game: ClubGame; initial?: import("./gamePickerModel").ExpansionLookup }>();
+    const lookup = useGatheringExpansions(selected?.game.bggId, selected?.game.expansions ?? [], selected?.initial);
+    return selected ? <><h2>{selected.game.name}</h2>{lookup.notice}{lookup.expansions.map(expansion => <p key={expansion.bggId}>{expansion.name}</p>)}</>
+      : <GamePicker catalog={[game]} bggAvailable preferSavedGame onSelect={(game, _source, _ids, initial) => setSelected({ game, initial })} />;
+  }
+  await act(async () => root.render(<Form />));
+  const input = host.querySelector("input")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, query);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const choice = host.querySelector<HTMLButtonElement>('[role="option"]') ?? [...host.querySelectorAll("button")].find(button => button.textContent === "Найти")!;
+  await act(async () => choice.click());
+  expect(host.querySelector("h2")?.textContent).toBe(game.name);
+  expect(host.textContent).toContain("Сохранённое дополнение");
+  expect(host.textContent).toContain("Загружаем дополнения BGG");
+  expect(api).toHaveBeenCalledTimes(1);
+  await act(async () => finish({ game, expansions: [{ bggId: 99, name: "Новое дополнение" }] }));
+  expect(host.textContent).toContain("Сохранённое дополнение");
+  expect(host.textContent).toContain("Новое дополнение");
+  expect(host.textContent).not.toContain("Загружаем дополнения");
 });
 
 it.each(["candidate", "reference"])("ignores a pending %s selection after the picker is dismissed", async path => {

@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { ClubGame, Community, GatheringDetail } from "../../api/types";
+import type { BggDetails, ClubGame, Community, GatheringDetail } from "../../api/types";
 import { changeDateTime, readDateTime } from "../../components/dateTimeTestHelper";
 
 vi.mock("../../api/client", async original => ({ ...await original<object>(), api: vi.fn(), gatheringMutation: vi.fn() }));
@@ -11,7 +11,7 @@ vi.mock("../../components/GamePicker", () => ({ GameMeta: () => null, GamePicker
 import { ApiError, api, gatheringMutation } from "../../api/client";
 import { telegram } from "../../telegram/webApp";
 import { profileWasDeleted } from "../../app/profileLifecycle";
-import { CreateGathering, GatheringsPage } from "./GatheringsPage";
+import { CreateGathering, EditGathering, GatheringsPage } from "./GatheringsPage";
 import { clearGatheringDraft, readGatheringDraft, saveGatheringDraft, type GatheringDraft } from "./gatheringDraft";
 import { creationOperation } from "./gatheringCreationOperation";
 import type { TimeProposal } from "../games/timeProposal";
@@ -48,6 +48,65 @@ async function leave() { await act(async () => root.render(<div>Профиль</
 async function create(community = club, onDone = vi.fn(), initialGameId?: number, copy?: GatheringDetail) {
   await act(async () => root.render(<CreateGathering community={community} initialGameId={initialGameId} copy={copy} bggAvailable onDone={onDone} editRegistration={() => {}} />));
 }
+
+const summaryCheckbox = () => [...host.querySelectorAll("label")].find(label => label.textContent === "Добавить описание игры")!.querySelector("input")!;
+
+it("lets the organizer keep editing while BGG refreshes and confirms narrower limits explicitly", async () => {
+  const base = vi.mocked(api).getMockImplementation()!;
+  let finish!: (details: BggDetails) => void;
+  vi.mocked(api).mockImplementation((path, options) => path === `/bgg/game?input=${game.bggId}&mode=base`
+    ? new Promise(resolve => { finish = resolve; }) : base(path, options));
+  await create(club, vi.fn(), game.bggId);
+  expect(button("Создать сбор").disabled).toBe(false);
+  await changeDateTime(host, "2030-09-10T18:30");
+  await description("  Встречаемся у входа.  ");
+  const maximum = () => host.querySelector<HTMLSelectElement>('select[aria-label="Максимум"]')!.value;
+  expect(maximum()).toBe("4");
+  await act(async () => finish({ game: { ...game, maxPlayers: 3 }, expansions: game.expansions }));
+  expect(maximum()).toBe("4");
+  await act(async () => button("Создать сбор").click());
+  expect(gatheringMutation).not.toHaveBeenCalled();
+  await act(async () => button("Обновить число игроков").click());
+  expect(maximum()).toBe("3");
+  await act(async () => button("Создать сбор").click());
+  expect(JSON.parse(vi.mocked(gatheringMutation).mock.calls[0][1]!.body as string)).toMatchObject({
+    maximumPlayers: 3, description: "  Встречаемся у входа.  ", startsAtLocal: "2030-09-10T18:30"
+  });
+});
+
+it("previews the cached summary by default and retains opting out in a resumed draft", async () => {
+  const base = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, options) => path === `/games/${game.bggId}/summary`
+    ? { shortDescriptionRu: "Собираем союзы и торгуем пряностью." } : base(path, options));
+  await create(club, vi.fn(), game.bggId);
+  expect(summaryCheckbox().checked).toBe(true);
+  expect(host.querySelector(".gathering-summary-preview")?.textContent).toContain("торгуем пряностью");
+  await act(async () => summaryCheckbox().click());
+  expect(host.querySelector(".gathering-summary-preview")).toBeNull();
+  await description("  Вход со двора.\n\nДверь открыта.  ");
+  await changeDateTime(host, "2030-09-10T18:30"); await leave(); await create();
+  expect(summaryCheckbox().checked).toBe(false);
+  await act(async () => button("Создать сбор").click());
+  expect(JSON.parse(vi.mocked(gatheringMutation).mock.calls[0][1]!.body as string)).toMatchObject({
+    includeGameSummary: false, description: "  Вход со двора.\n\nДверь открыта.  "
+  });
+});
+
+it("allows a Camp organizer to re-enable the game summary without rewriting their note", async () => {
+  const value = {
+    gathering: { publicId: "original", bggId: 10 }, startsAtLocal: "2030-09-10T18:30",
+    minimumPlayers: 2, desiredPlayers: 3, maximumPlayers: 4, selectedExpansionIds: [], knownExpansions: [],
+    description: "  Мой текст\n\n  Вторая строка.  ", includeGameSummary: false,
+    confirmedParticipants: [], waitlistedParticipants: [],
+  } as unknown as GatheringDetail;
+  await act(async () => root.render(<EditGathering community={camp} id="original" value={value} done={vi.fn()} cancel={vi.fn()} />));
+  expect(summaryCheckbox().checked).toBe(false);
+  await act(async () => summaryCheckbox().click());
+  await act(async () => button("Сохранить").click());
+  expect(JSON.parse(vi.mocked(gatheringMutation).mock.calls[0][1]!.body as string)).toMatchObject({
+    includeGameSummary: true, description: value.description
+  });
+});
 
 it("only asks for a missing date after submission and clears the warning on correction", async () => {
   await create(club, vi.fn(), game.bggId);
@@ -186,7 +245,9 @@ it("does not replace a saved draft with a preselected game without confirmed dis
   vi.mocked(telegram.confirm).mockResolvedValueOnce(false);
   await act(async () => button("Начать новый сбор").click());
   expect(readGatheringDraft(club.key)!.description).toBe("Мой черновик");
-  await act(async () => button("Удалить черновик").click());
+  const discard = host.querySelector<HTMLButtonElement>('.page-header button[aria-label="Удалить черновик"]');
+  expect(discard?.textContent?.trim()).toBe("");
+  await act(async () => discard!.click());
   expect(readGatheringDraft(club.key)).toBeUndefined();
 });
 

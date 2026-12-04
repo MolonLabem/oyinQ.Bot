@@ -30,7 +30,7 @@ function availableTimeZones(current: string) {
   return [...new Set([current, ...preferredTimeZones, ...supported].filter(Boolean))];
 }
 
-function zoneLabel(zone: string, localStart: string | undefined) {
+export function zoneLabel(zone: string, localStart: string | undefined) {
   const city = cityNames[zone] ?? zone.split("/").at(-1)!.replaceAll("_", " ");
   try {
     const formatter = new Intl.DateTimeFormat("en-GB", { timeZone: zone, timeZoneName: "longOffset" });

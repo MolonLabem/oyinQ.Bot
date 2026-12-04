@@ -28,6 +28,26 @@ beforeEach(() => {
 });
 
 describe("gathering detail action hierarchy", () => {
+  it.each(["Club", "Camp"] as const)("keeps organizer text and game summary independent in %s", mode => {
+    state.data.description = "  Вход со двора.\n\n  Возьму коробку.  ";
+    state.data.gathering.description = state.data.description;
+    state.data.shortDescriptionRu = "Выкладываем тайлы, строим дороги и города.";
+    const both = render(mode);
+    expect(both).toContain(state.data.description);
+    expect(both).toContain("<h2>От организатора</h2>");
+    expect(both).toContain("<summary>Об игре</summary>");
+    expect(both.indexOf("От организатора")).toBeLessThan(both.indexOf("Об игре"));
+    expect(both).toContain("Выкладываем тайлы");
+    state.data.includeGameSummary = false;
+    expect(render(mode)).toContain(state.data.description);
+    expect(render(mode)).not.toContain("Выкладываем тайлы");
+    state.data.includeGameSummary = true;
+    state.data.description = "  ";
+    state.data.gathering.description = "  ";
+    expect(render(mode)).toContain("Об игре");
+    expect(render(mode)).not.toContain("От организатора");
+  });
+
   it("shows an unconfirmed box before signup without repeating an empty provider section", () => {
     state.data.provider = { state: "NoKnownProvider", summary: "Коробка пока не подтверждена", warning: "Коробка пока не подтверждена", isConfirmed: false, canBring: false, providers: [] };
     const markup = render("Camp");

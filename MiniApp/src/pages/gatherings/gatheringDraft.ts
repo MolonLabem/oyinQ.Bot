@@ -16,6 +16,7 @@ export type GatheringDraft = {
   desired: number;
   maximum: number;
   description: string;
+  includeGameSummary?: boolean;
   teach: boolean;
   copySourceId?: string;
   proposal?: { id: string; availableTimes: string[]; autoEnrollVoters?: boolean; preferredVoterIds?: string[] };
@@ -41,6 +42,7 @@ export function readGatheringDraft(communityKey: string): GatheringDraft | undef
       || !ids(value.expansions) || !ids(value.expansionOwnership?.add) || !ids(value.expansionOwnership?.bring)
       || ![value.minimum, value.desired, value.maximum].every(Number.isSafeInteger)
       || typeof value.starts !== "string" || typeof value.description !== "string"
+      || value.includeGameSummary !== undefined && typeof value.includeGameSummary !== "boolean"
       || ![value.teach, value.addToCollection, value.bringToCamp].every(item => typeof item === "boolean")
       || value.copySourceId !== undefined && typeof value.copySourceId !== "string"
       || value.proposal !== undefined && (!value.proposal || typeof value.proposal.id !== "string"

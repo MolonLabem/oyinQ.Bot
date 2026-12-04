@@ -12,7 +12,7 @@ internal static class GameSummaryPublication
         // and a newer revision will edit that same message after Telegram confirms its ID.
         var affected = GatheringListQuery.WithGame(db, bggId).Where(x =>
             x.StartsAtUtc > now && GatheringLifecycle.ScheduledStatuses.Contains(x.Status)
-            && (x.Description == null || x.Description == "")
+            && !x.HideGameSummary
             && x.PublicationStatus != GatheringPublicationStatus.NotRequired
             && x.PublicationStatus != GatheringPublicationStatus.DeliveryUnknown
             && (x.TelegramMessageId != null || x.PublicationStatus == GatheringPublicationStatus.Preparing

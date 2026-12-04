@@ -1,11 +1,9 @@
 import { FullscreenButton } from "../../components/FullscreenButton";
-import { CampConfigurationEditor, emptyCampConfiguration } from "../../components/CampConfigurationEditor";
-import { FormSection, validateForm } from "../../components/Ui";
 import { formatUpdatedAt } from "../../app/format";
 import { ClubCollection } from "./ClubCollection";
 import { CampParticipants } from "./CampParticipants";
 import { AnnouncementsPage } from "./AnnouncementsPage";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, download, json } from "../../api/client";
 import { Navigation, type Tab } from "../../components/Navigation";
 import { adminCommunityOptions, adminCommunityStorageKey, adminGatheringCommunity, adminSectionForCommunity, rememberAdminPath, resolveAdminCommunity, restoreAdminPath, type AdminCommunityOption, type AdminSection as Section } from "./adminNavigation";
@@ -20,15 +18,14 @@ import { GatheringDetails, GatheringList } from "../gatherings/GatheringsPage";
 import { initialGatheringListState, type GatheringListState } from "../gatherings/gatheringListState";
 import { readGatheringDraft } from "../gatherings/gatheringDraft";
 import type { AdminCamp, AdminClub, AdminOverview, Administrator, Community, EligibleAdministrator, GatheringListPage, PeerTicket } from "../../api/types";
-import { BackButton, Badge, Card, Empty, ErrorState, Field, Loading, Notice, Page, Tabs } from "../../components/Ui";
-import { TimeZoneSelect } from "../../components/TimeZoneSelect";
-import { CampDateRange } from "../../components/CampDateRange";
+import { BackButton, Badge, Card, Empty, ErrorState, Loading, Notice, Page, Tabs } from "../../components/Ui";
 import { useAsync } from "../../hooks/useAsync";
 import { telegram } from "../../telegram/webApp";
-import { campStatusLabel, currentLocalMinute, formatInstant, plural } from "../../app/format";
+import { campStatusLabel, formatInstant, plural } from "../../app/format";
 import { PostingTopicSetting } from "./CommunityTopics";
+import { CommunitySettings, type SettingsNavigation } from "./CommunitySettings";
 import { GroupDirectory } from "./GroupDirectory";
-import { campDateValidation, cancellationConfirmation, canCancelCamp, canDeleteCommunity, deletionConfirmation } from "./communityLifecycleState";
+import { cancellationConfirmation, canCancelCamp, canDeleteCommunity, deletionConfirmation } from "./communityLifecycleState";
 import { campStatusTone } from "../../app/semanticTones";
 import { BackButtonScope, useBackButton } from "../../hooks/useBackButton";
 import { CampFirstGathering, ClubFirstGathering, campFirstGatheringStep, useFirstCampRegistration } from "./FirstGathering";
@@ -44,6 +41,8 @@ export function AdminPage({ bggAvailable, isSuperAdmin, initialSetupChatId }: { 
   const [linkedCommunity] = useState(() => query.get("adminCommunity"));
   const [schedule, setSchedule] = useState<GatheringListState>(initialGatheringListState);
   const [inspected, setInspected] = useState<string>();
+  const [settingsTab, setSettingsTab] = useState("basic");
+  const settingsNavigation = useRef<SettingsNavigation>(undefined);
   const options = useMemo(() => state.data ? adminCommunityOptions(state.data) : [], [state.data]);
   const missingLinkedCamp = Boolean(linkedCommunity && selection === linkedCommunity && section === "participants"
     && state.data && !options.some(item => item.communityKey === linkedCommunity && item.camp));
@@ -65,17 +64,27 @@ export function AdminPage({ bggAvailable, isSuperAdmin, initialSetupChatId }: { 
   const global = current === "global" || current === "release" || (!selected && !missingLinkedCamp);
   const directoryScreen = global && current !== "release" && !missingLinkedCommunity && !created;
   const showCommunityControls = current !== "global";
-  const open = (next: Section) => setPath(previous => [...previous, next]);
-  const back = () => setPath(previous => previous.length > 1 ? previous.slice(0, -1) : ["community"]);
+  function navigate(action: () => void) {
+    if (current === "settings" && settingsNavigation.current) settingsNavigation.current(action);
+    else action();
+  }
+  const open = (next: Section) => navigate(() => {
+    if (next === "settings") setSettingsTab("basic");
+    setPath(previous => [...previous, next]);
+  });
+  const back = () => navigate(() => setPath(previous => previous.length > 1 ? previous.slice(0, -1) : ["community"]));
   function switchCommunity(key: string) {
     const next = options.find(item => item.id === key);
     if (!next || next.id === selected?.id) return;
-    setCreated(undefined); setSelection(key); setInspected(undefined); setSchedule(initialGatheringListState);
-    setPath(previous => {
-      const compatible = previous.filter(item => !["firstGathering", "collectionImport"].includes(item) && adminSectionForCommunity(item, next) === item);
-      return compatible.length ? compatible : ["community"];
+    navigate(() => {
+      setCreated(undefined); setSelection(key); setInspected(undefined); setSchedule(initialGatheringListState);
+      setSettingsTab("basic");
+      setPath(previous => {
+        const compatible = previous.filter(item => !["firstGathering", "collectionImport"].includes(item) && adminSectionForCommunity(item, next) === item);
+        return compatible.length ? compatible : ["community"];
+      });
+      void state.reload();
     });
-    void state.reload();
   }
   function communityCreated(mode: Community["mode"], id?: number) {
     setSetupChatId(undefined);
@@ -85,7 +94,9 @@ export function AdminPage({ bggAvailable, isSuperAdmin, initialSetupChatId }: { 
   const club = selected?.club, camp = selected?.camp;
   const binding = club ?? camp;
   const participantHref = `?participant=1&tab=profile&profileTab=settings${selected ? `&community=${encodeURIComponent(selected.communityKey)}` : ""}`;
-  const topicSetting = selected && binding && <PostingTopicSetting key={selected.communityKey} communityKey={selected.communityKey}
+  const topicSetting = (onDirtyChange: (dirty: boolean) => void) => selected && binding && <PostingTopicSetting
+    key={selected.communityKey} communityKey={selected.communityKey} onDirtyChange={onDirtyChange}
+    archived={camp?.status === "Closed" || camp?.status === "Cancelled"}
     groupName={binding.telegramTitle} onSaved={(managedMessageThreadId, managedTopicName) => {
       state.setData(previous => {
         if (!previous) return previous;
@@ -112,7 +123,8 @@ export function AdminPage({ bggAvailable, isSuperAdmin, initialSetupChatId }: { 
     openCommunity={key => { setSetupChatId(undefined); setSelection(key); setPath(["community"]); }}
     announcements={() => open("release")} />;
   const settingsActions = selected && <CommunitySettingsActions selected={selected} isSuperAdmin={isSuperAdmin}
-    permissions={() => open("administrators")} statistics={() => open("export")} reload={finish} />;
+    permissions={() => open("administrators")} statistics={() => open("export")}
+    reload={() => void state.reload()} removed={finish} />;
   return <div className="app-shell admin-app">
     {!setupChatId && !directoryScreen && <header className="context-bar admin-context">
       {showCommunityControls ? <div className="admin-context-main"><span className="admin-context-label">{global ? "Общее администрирование" : "Администрирование"}</span>
@@ -125,7 +137,7 @@ export function AdminPage({ bggAvailable, isSuperAdmin, initialSetupChatId }: { 
         {setupChatId ? directory
           : current === "release" && isSuperAdmin ? <><BackButton onClick={back} /><AnnouncementsPage /></>
           : directoryScreen ? directory
-          : state.loading ? <Loading />
+          : state.loading && !(current === "settings" && selected && state.data) ? <Loading />
           : state.error ? <ErrorState message={state.error} retry={state.reload} />
           : created && !selected ? <Page title="Сообщества"><ErrorState message="Созданное сообщество пока недоступно в управлении." retry={state.reload} />
               {options.length > 0 && <button type="button" onClick={() => setCreated(undefined)}>К другим сообществам</button>}</Page>
@@ -139,8 +151,10 @@ export function AdminPage({ bggAvailable, isSuperAdmin, initialSetupChatId }: { 
               onCancelled={() => { setInspected(undefined); void state.reload(); }} editRegistration={() => {}} openCollection={() => {}} />
           : creating && canCreate ? camp ? <CampFirstGathering community={community} bggAvailable={bggAvailable} registration={registration} back={finish} />
               : <ClubFirstGathering community={community} bggAvailable={bggAvailable} back={finish} />
-          : current === "settings" && club ? <EditClub club={club} overview={state.data} topicSetting={topicSetting} done={finish}>{settingsActions}</EditClub>
-          : current === "settings" && camp ? <EditCamp camp={camp} overview={state.data} topicSetting={topicSetting} done={finish}>{settingsActions}</EditCamp>
+          : current === "settings" && binding ? <CommunitySettings club={club} camp={camp}
+            overview={state.data} tab={settingsTab} setTab={setSettingsTab} navigation={settingsNavigation}
+            topicSetting={topicSetting} management={settingsActions} openCollection={() => open("collection")}
+            reload={() => void state.reload()} back={back} />
           : (current === "collection" || current === "collectionImport") && club && club.usesSharedCollection !== false ? <ClubCollection clubId={club.id} bggAvailable={bggAvailable} back={back} initiallyOpenImport={current === "collectionImport" || undefined} />
           : current === "participants" && camp ? <CampParticipants campId={camp.id} campName={camp.name} back={back} />
           : current === "administrators" ? <Administrators communityKey={selected.communityKey} communityName={selected.name} back={back} />
@@ -151,9 +165,13 @@ export function AdminPage({ bggAvailable, isSuperAdmin, initialSetupChatId }: { 
           : current === "export" ? <Export community={selected} back={back} />
           : <CommunityOverview selected={selected} state={state} registration={registration} open={open} inspect={setInspected} />}
       </BackButtonScope>
-    </div><footer className="admin-footer"><a className="admin-exit" href={participantHref}>К приложению</a></footer></div>
+    </div><footer className="admin-footer"><a className="admin-exit" href={participantHref} onClick={event => {
+      if (current !== "settings") return;
+      event.preventDefault();
+      navigate(() => location.assign(participantHref));
+    }}>К приложению</a></footer></div>
     {!setupChatId && selected && showCommunityControls && <Navigation tabs={tabs} active={path.find(item => item === "gatherings" || item === "notifications") ?? "community"}
-      onChange={id => { setInspected(undefined); setPath([id as Section]); }} />}
+      onChange={id => navigate(() => { setInspected(undefined); setPath([id as Section]); })} />}
   </div>;
 }
 
@@ -193,7 +211,7 @@ function CommunityOverview({ selected, state, registration, open, inspect }: {
       <p>{club ? club.usesSharedCollection === false ? "Сборы без общей коллекции" : plural(club.gameCount, "игра", "игры", "игр") : plural(camp!.registrations, "регистрация", "регистрации", "регистраций")}
         {" · "}{plural((club ?? camp)!.gatherings, "сбор", "сбора", "сборов")}</p>
       {(binding?.managedMessageThreadId || binding?.managedTopicName || binding?.topicReleasedAt) && <p className="admin-bound-topic">
-        <strong>{binding.topicReleasedAt ? "Привязка освобождена" : binding.managedTopicName ?? "Название темы не определено"}</strong>
+        <strong>{binding.topicReleasedAt ? "Нет привязки к теме" : binding.managedTopicName ?? "Название темы не определено"}</strong>
         {binding.telegramTitle && <span>{binding.telegramTitle}</span>}
       </p>}
       {camp?.startsAtUtc && camp.endsAtUtc && <p>{formatInstant(camp.startsAtUtc, camp.timeZoneId)} — {formatInstant(camp.endsAtUtc, camp.timeZoneId)}</p>}
@@ -232,8 +250,8 @@ function NextGathering({ communityKey, open }: { communityKey: string; open: (id
   </section>;
 }
 
-function CommunitySettingsActions({ selected, isSuperAdmin, permissions, statistics, reload }: {
-  selected: AdminCommunityOption; isSuperAdmin: boolean; permissions: () => void; statistics: () => void; reload: () => void;
+function CommunitySettingsActions({ selected, isSuperAdmin, permissions, statistics, reload, removed }: {
+  selected: AdminCommunityOption; isSuperAdmin: boolean; permissions: () => void; statistics: () => void; reload: () => void; removed: () => void;
 }) {
   const request = useScreenRequest();
   const [busy, setBusy] = useState(false);
@@ -248,17 +266,16 @@ function CommunitySettingsActions({ selected, isSuperAdmin, permissions, statist
         const kind = club ? "clubs" : "camps";
         if (!await telegram.confirm(deletionConfirmation(kind, community.name))) return;
         await request(`/admin/${kind}/${community.id}`, json("DELETE"));
-        telegram.success(club ? "Клуб удалён из OiynQ" : "Кэмп удалён из OiynQ"); reload();
+        telegram.success(club ? "Клуб удалён из OiynQ" : "Кэмп удалён из OiynQ"); removed();
       } else if (camp) await changeCamp(request, camp.id, action === "cancel" ? "Cancelled" : action === "close" ? "Closed" : "Active", camp.name, reload);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
   }
   return <section className="content-section"><div className="admin-task-list">
-    <button onClick={permissions}>Администраторы</button><button onClick={statistics}>Экспорт статистики</button>
+    <button type="button" onClick={permissions}>Администраторы</button><button type="button" onClick={statistics}>Экспорт статистики</button>
   </div>
     {camp?.status === "Draft" && !campFirstGatheringStep(camp) && <button disabled={busy} onClick={() => change("activate")}>Активировать</button>}
     {camp?.status === "Active" && <div className="admin-camp-lifecycle">
       <button type="button" disabled={busy} onClick={() => change("close")}>Закрыть кэмп</button>
-      <p className="muted">После закрытия останутся история и регистрации.</p>
     </div>}
     <details className="technical"><summary>Техническая информация</summary>
       <p>Telegram ID: <code>{community.telegramChatId}</code></p><p>Часовой пояс: {community.timeZoneId}</p>
@@ -272,219 +289,6 @@ function CommunitySettingsActions({ selected, isSuperAdmin, permissions, statist
     </div></details>}
     {error && <Notice kind="danger">{error}</Notice>}
   </section>;
-}
-
-function EditClub({ club, overview, topicSetting, done, children }: {
-  club: AdminClub; overview?: AdminOverview; topicSetting: ReactNode; done: () => void; children: ReactNode;
-}) {
-  const api = useScreenRequest();
-  const [name, setName] = useState(club.name);
-  const [zone, setZone] = useState(club.timeZoneId);
-  const [active, setActive] = useState(club.isActive);
-  const [usesSharedCollection, setUsesSharedCollection] = useState(club.usesSharedCollection);
-  const [source, setSource] = useState<number | "">("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const [collectionError, setCollectionError] = useState<string>();
-  const sourceClubs = overview?.clubs.filter((item) => item.id !== club.id && item.usesSharedCollection !== false) ?? [];
-  const sourceClub = sourceClubs.find((item) => item.id === source);
-  async function save() {
-    if (busy) return;
-    if (!active && club.isActive && !(await telegram.confirm("Архивировать клуб? Он исчезнет из выбора активных сообществ."))) return;
-    setBusy(true);
-    setError(undefined);
-    try {
-      await api(`/admin/clubs/${club.id}`, json("PUT", { name, timeZoneId: zone, isActive: active, usesSharedCollection }));
-      telegram.success("Настройки клуба сохранены");
-      done();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function copyCollection() {
-    if (busy || !sourceClub) return;
-    if (!(await telegram.confirm(`Заменить ${plural(club.gameCount, "игру", "игры", "игр")} клуба «${club.name}» общей коллекцией «${sourceClub.name}» (${plural(sourceClub.gameCount, "игра", "игры", "игр")})? Изменения источника будут поступать автоматически; редактирование доступно в клубе-источнике.`))) return;
-    setBusy(true);
-    setCollectionError(undefined);
-    try {
-      await api(
-        `/admin/clubs/${club.id}/collection/from-club`,
-        json("POST", {
-          sourceClubId: sourceClub.id,
-          expectedRevision: club.collectionRevision,
-        }),
-      );
-      telegram.success("Общая коллекция подключена");
-      done();
-    } catch (e) {
-      setCollectionError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <div className="admin-community-editor"><Page title="Настройки клуба" actions={<BackButton onClick={done} />}>
-      <form onSubmit={event => { event.preventDefault(); void save(); }}>
-        <FormSection title="Основное">
-        <Field label="Название">
-          <input value={name} maxLength={160} onChange={(e) => setName(e.target.value)} />
-        </Field>
-        <TimeZoneSelect value={zone} onChange={setZone} disabled={club.gatherings > 0}
-          hint={club.gatherings > 0 ? "Нельзя изменить после создания первого сбора" : "Время сборов будет показано в этом часовом поясе"} />
-        <Field label="Режим клуба">
-          <select value={usesSharedCollection === false ? "gatherings" : "collection"}
-            onChange={event => setUsesSharedCollection(event.target.value === "collection")}>
-            <option value="collection">С общей коллекцией</option>
-            <option value="gatherings">Сборы без общей коллекции</option>
-          </select>
-        </Field>
-        <label className="check">
-          <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
-          Клуб активен
-        </label>
-        {error && <Notice kind="danger">{error}</Notice>}
-        <button type="submit" className="primary" disabled={busy || !name.trim() || !zone.trim()} aria-busy={busy}>
-          {busy ? "Сохраняем…" : "Сохранить настройки"}
-        </button>
-        </FormSection>
-      </form>
-      {topicSetting}
-      <details className="admin-optional-settings"><summary>Общая коллекция</summary>
-      <div className="form-grid admin-optional-body">
-        <Notice>Каталог будет использовать коллекцию выбранного клуба и автоматически получать её изменения. Редактировать общую коллекцию можно в клубе-источнике. Уже созданные сборы сохранят свои игры.</Notice>
-        {sourceClubs.length ? (
-          <>
-            <Field label="Клуб-источник" hint={sourceClub ? `${plural(sourceClub.gameCount, "игра", "игры", "игр")} в коллекции` : "Выберите клуб, чью коллекцию нужно подключить"}>
-              <select value={source} onChange={(event) => setSource(event.target.value ? +event.target.value : "")}>
-                <option value="">Выберите клуб</option>
-                {sourceClubs.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name} · {item.gameCount}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            {collectionError && <Notice kind="danger">{collectionError}</Notice>}
-            <button type="button" disabled={busy || !sourceClub} onClick={copyCollection}>
-              {busy ? "Подключаем…" : "Подключить коллекцию"}
-            </button>
-          </>
-        ) : (
-          <Notice kind="warning">Других клубов пока нет, поэтому подключить общую коллекцию пока нельзя.</Notice>
-        )}
-      </div></details>
-      {children}
-    </Page></div>
-  );
-}
-
-function EditCamp({ camp, overview, topicSetting, done, children }: {
-  camp: AdminCamp; overview?: AdminOverview; topicSetting: ReactNode; done: () => void; children: ReactNode;
-}) {
-  const api = useScreenRequest();
-  const form = useRef<HTMLFormElement>(null);
-  const [configuration, setConfiguration] = useState(camp.configuration ?? emptyCampConfiguration());
-  const [name, setName] = useState(camp.name);
-  const [zone, setZone] = useState(camp.timeZoneId);
-  const [start, setStart] = useState(camp.startsAtUtc ? currentLocalMinute(camp.timeZoneId, new Date(camp.startsAtUtc)) : "");
-  const [end, setEnd] = useState(camp.endsAtUtc ? currentLocalMinute(camp.timeZoneId, new Date(camp.endsAtUtc)) : "");
-  const [source, setSource] = useState<number | "">(camp.sourceClubId ?? "");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const [collectionError, setCollectionError] = useState<string>();
-  const [dateErrors, setDateErrors] = useState<{ start?: string; end?: string }>({});
-  const sourceClub = overview?.clubs.find((item) => item.id === source);
-  async function save() {
-    if (busy) return;
-    const validation = campDateValidation(start, end);
-    setDateErrors(validation);
-    if (validation.start || validation.end) { setError(undefined); return; }
-    if (!validateForm(form.current)) return;
-    setBusy(true);
-    setError(undefined);
-    try {
-      await api(`/admin/camps/${camp.id}`, json("PUT", { name, timeZoneId: zone, startsAtLocal: start, endsAtLocal: end, configuration }));
-      telegram.success("Настройки кэмпа сохранены");
-      done();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function copyCollection() {
-    if (busy || !sourceClub) return;
-    if (!(await telegram.confirm(`Подключить к кэмпу обновляемую коллекцию «${sourceClub.name}» (${plural(sourceClub.gameCount, "игра", "игры", "игр")})?`))) return;
-    setBusy(true);
-    setCollectionError(undefined);
-    try {
-      await api(`/admin/camps/${camp.id}/base-collection/from-club`, json("POST", { sourceClubId: sourceClub.id }));
-      telegram.success("Базовая коллекция кэмпа обновлена");
-      done();
-    } catch (e) {
-      setCollectionError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <div className="camp-admin-screen admin-community-editor"><Page title="Настройки кэмпа" actions={<BackButton onClick={done} />}>
-      <form ref={form} noValidate className="camp-admin-form" onSubmit={event => { event.preventDefault(); save(); }}>
-      <FormSection title="Название и даты">
-        <Field label="Название">
-          <input value={name} maxLength={160} onChange={(event) => setName(event.target.value)} />
-        </Field>
-        <CampDateRange start={start} end={end} timeZoneId={zone} errors={dateErrors}
-          onChange={(start, end) => { setStart(start); setEnd(end); setDateErrors({}); }} />
-        <TimeZoneSelect value={zone} onChange={setZone} disabled={camp.gatherings > 0} day={start}
-          hint={camp.gatherings > 0 ? "Нельзя изменить после создания первого сбора" : "Выберите город с тем же местным временем"} />
-        <p className="muted">Новые даты должны включать все существующие регистрации и сборы.</p>
-      </FormSection>
-      <details className="admin-optional-settings"><summary>Описание, стоимость и вопросы регистрации</summary>
-        <div className="admin-optional-body"><CampConfigurationEditor timeZoneId={zone} value={configuration} onChange={setConfiguration}
-          fieldsLocked={camp.registrations > 0} disabled={busy} /></div>
-      </details>
-      <div className="admin-submit">
-        {error && <Notice kind="danger">{error}</Notice>}
-        <button type="submit" className="primary" disabled={busy || !name.trim() || !zone.trim()} aria-busy={busy}>{busy ? "Сохраняем…" : "Сохранить настройки"}</button>
-      </div>
-      </form>
-      {topicSetting}
-      <details className="admin-optional-settings"><summary>Базовая коллекция{camp.sourceClubName ? ` · ${camp.sourceClubName}` : ""}</summary>
-      <div className="form-grid admin-optional-body">
-        {camp.status !== "Draft" ? (
-          <Notice>Клуб-источник можно выбрать только до активации. Подключённая коллекция продолжает обновляться автоматически.</Notice>
-        ) : (
-          <>
-            <Notice>Коллекция клуба будет обновляться автоматически. Участники отдельно отмечают, что привезут. Игры участников и уже созданные сборы сохраняются.</Notice>
-            {overview?.clubs.length ? (
-              <>
-                <Field label="Клуб-источник" hint={sourceClub ? `${plural(sourceClub.gameCount, "игра", "игры", "игр")} в коллекции` : "Выберите клуб с нужной коллекцией"}>
-                  <select value={source} onChange={(event) => setSource(event.target.value ? +event.target.value : "")}>
-                    <option value="">Выберите клуб</option>
-                    {overview.clubs.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name} · {item.gameCount}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                {collectionError && <Notice kind="danger">{collectionError}</Notice>}
-                <button type="button" disabled={busy || !sourceClub} onClick={copyCollection}>
-                  {busy ? "Подключаем…" : "Обновить базовую коллекцию"}
-                </button>
-              </>
-            ) : (
-              <Notice kind="warning">Клубов пока нет, поэтому выбрать базовую коллекцию невозможно.</Notice>
-            )}
-          </>
-        )}
-      </div></details>
-      {children}
-    </Page></div>
-  );
 }
 
 async function changeCamp(api: typeof import("../../api/client").api, id: number, status: "Active" | "Closed" | "Cancelled", name: string, reload: () => void) {

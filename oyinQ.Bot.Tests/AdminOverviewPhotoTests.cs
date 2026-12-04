@@ -23,12 +23,12 @@ public sealed class AdminOverviewPhotoTests
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task OverviewUsesSharedPhotosOnlyForManageableCommunities(bool superAdmin, bool unavailable)
+    public async Task OverviewReturnsPhotosForVisibleTelegramGroups(bool superAdmin, bool unavailable)
     {
         await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
         using var cache = new MemoryCache(new MemoryCacheOptions());
-        for (var index = 1; index <= 4; index++)
+        for (var index = 1; index <= 5; index++)
         {
             var key = $"community-{index}";
             var mode = index == 2 ? BotMode.Camp : BotMode.Club;
@@ -44,10 +44,7 @@ public sealed class AdminOverviewPhotoTests
             }
             db.KnownTelegramChats.Add(new KnownTelegramChat { TelegramChatId = -1000 - index,
                 IsBotPresent = !unavailable, TelegramPhotoFileId = key, TelegramPhotoUpdatedAt = DateTimeOffset.UtcNow });
-            // Locked/unconfigured photos intentionally aren't cached. Any attempt
-            // to retrieve them would hit the recording HTTP handler below.
-            if (index < 3 || (superAdmin && index == 3))
-                cache.Set($"telegram-community-photo:{key}", new byte[] { (byte)index });
+            cache.Set($"telegram-community-photo:{key}", new byte[] { (byte)index });
         }
         await db.SaveChangesAsync();
         var verifier = new TelegramAdminVerifier(!superAdmin);
@@ -76,7 +73,21 @@ public sealed class AdminOverviewPhotoTests
         Assert.Equal("Closed", camp.GetProperty("status").GetString());
         Assert.Equal(unavailable ? null : "data:image/jpeg;base64,Ag==", camp.GetProperty("avatarUrl").GetString());
         Assert.Equal(unavailable, camp.GetProperty("isBotUnavailable").GetBoolean());
-        Assert.All(json.GetProperty("lockedCommunities").EnumerateArray(), item => Assert.False(item.TryGetProperty("avatarUrl", out _)));
+        var locked = json.GetProperty("lockedCommunities").EnumerateArray()
+            .ToDictionary(item => item.GetProperty("telegramChatId").GetInt64());
+        if (unavailable)
+            Assert.Empty(locked);
+        else
+        {
+            Assert.Equal("data:image/jpeg;base64,BA==", locked[-1004].GetProperty("avatarUrl").GetString());
+            if (superAdmin)
+                Assert.Equal("data:image/jpeg;base64,BQ==", locked[-1005].GetProperty("avatarUrl").GetString());
+            else
+            {
+                Assert.Equal("data:image/jpeg;base64,Aw==", locked[-1003].GetProperty("avatarUrl").GetString());
+                Assert.DoesNotContain(-1005L, locked.Keys);
+            }
+        }
         Assert.Equal(0, handler.Requests);
         if (superAdmin) Assert.Equal(0, verifier.Checks);
     }
@@ -94,7 +105,7 @@ public sealed class AdminOverviewPhotoTests
     {
         public int Checks { get; private set; }
         public Task<bool> IsAdministratorAsync(long chat, long user, CancellationToken ct)
-        { Checks++; return Task.FromResult(isAdmin); }
+        { Checks++; return Task.FromResult(isAdmin && chat != -1005); }
         public Task<IReadOnlyList<EligibleGroupAdministrator>> GetAdministratorsAsync(long chat, CancellationToken ct) => throw new NotSupportedException();
     }
 

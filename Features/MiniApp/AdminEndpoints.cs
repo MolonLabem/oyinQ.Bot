@@ -248,6 +248,9 @@ internal static class AdminEndpoints
         if (identity is null)
             return Results.StatusCode(StatusCodes.Status403Forbidden);
         var access = await authorization.GetAdminPanelChatsAsync(identity.TelegramUserId, cancellationToken);
+        var avatars = new Dictionary<long, string?>();
+        foreach (var chatId in access.Select(x => x.TelegramChatId).Distinct())
+            avatars[chatId] = await photos.GetDataUrlAsync(chatId, cancellationToken);
         var approvedKeys = access.Where(x => x.IsApproved && x.CommunityKey is not null)
             .Select(x => x.CommunityKey!).ToHashSet();
         var unavailableKeys = access.Where(x => x.IsBotUnavailable).Select(x => x.CommunityKey).ToHashSet();
@@ -270,7 +273,7 @@ internal static class AdminEndpoints
                 IsBotUnavailable = unavailableKeys.Contains(club.BotChatKey),
                 GameCount = club.UsesSharedCollection ? (await new SharedCollectionReader(dbContext).SourceAsync(club.Id, cancellationToken)).ReadCollection().Games.Count : 0,
                 club.CanEditCollection, club.UsesSharedCollection, club.CollectionRevision, club.UpdatedAt, club.Gatherings,
-                AvatarUrl = await photos.GetDataUrlAsync(club.TelegramChatId, cancellationToken) });
+                AvatarUrl = avatars.GetValueOrDefault(club.TelegramChatId) });
         var camps = await dbContext.Camps.AsNoTracking().Include(x => x.BotChat).Include(x => x.SourceClub)
             .Where(x => approvedKeys.Contains(x.BotChatKey))
             .OrderByDescending(x => x.StartsAtUtc).Select(x => new
@@ -298,7 +301,7 @@ internal static class AdminEndpoints
                 Configuration = CampConfigurationRules.Read(camp.ConfigurationJson),
                 IsBotUnavailable = unavailableKeys.Contains(camp.CommunityKey),
                 camp.SourceClubId, camp.SourceClubName, camp.Registrations, camp.Contributions, camp.Gatherings,
-                AvatarUrl = await photos.GetDataUrlAsync(camp.TelegramChatId, cancellationToken) });
+                AvatarUrl = avatars.GetValueOrDefault(camp.TelegramChatId) });
         var lockedAccess = access.Where(x => !x.IsApproved).ToArray();
         var lockedKeys = lockedAccess.Select(x => x.CommunityKey).OfType<string>().ToArray();
         var lockedDetails = await dbContext.OyinQCommunities.AsNoTracking().Where(x => lockedKeys.Contains(x.Key))
@@ -319,7 +322,7 @@ internal static class AdminEndpoints
             return new
             {
                 x.CommunityKey, x.TelegramChatId, x.Name, x.Mode, x.IsActive, IsApproved = false,
-                CanInitialize = x.CommunityKey is null, TelegramTitle = detail?.TelegramTitle,
+                CanInitialize = x.CommunityKey is null, TelegramTitle = detail?.TelegramTitle, AvatarUrl = avatars[x.TelegramChatId],
                 Status = detail?.Status, ManagedTopicName = detail?.TopicName, ManagedMessageThreadId = detail?.ManagedMessageThreadId, TopicReleasedAt = detail?.TopicReleasedAt
             };
         });

@@ -21,7 +21,7 @@ public sealed class GatheringRulesTests
             new DateTimeOffset(2026, 8, 28, 12, 0, 0, TimeSpan.Zero));
 
         Assert.Equal("club", gathering.CommunityKey);
-        Assert.Equal("Новичкам тоже можно. Партия будет плотная.", gathering.Description);
+        Assert.Equal("  Новичкам тоже можно. Партия будет плотная.  ", gathering.Description);
         Assert.True(gathering.CanTeachRules);
         Assert.Equal(TimeSpan.Zero, gathering.StartsAtUtc.Offset);
         Assert.Equal(GatheringStatus.Recruiting, gathering.Status);
@@ -36,9 +36,9 @@ public sealed class GatheringRulesTests
             GatheringRules.ValidatePlayerLimits(minimum, desired, maximum));
 
     [Fact]
-    public void NormalizeDescription_RejectsMoreThanThreeHundredCharacters() =>
+    public void ValidateDescription_RejectsMoreThanThreeHundredCharacters() =>
         Assert.Throws<ArgumentException>(() =>
-            GatheringRules.NormalizeDescription(new string('я', GatheringRules.DescriptionMaxLength + 1)));
+            GatheringRules.ValidateDescription(new string('я', GatheringRules.DescriptionMaxLength + 1)));
 
     [Fact]
     public void Create_RejectsStartInPast()

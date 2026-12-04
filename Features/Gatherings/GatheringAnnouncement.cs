@@ -17,9 +17,9 @@ public sealed record GatheringAnnouncement(string HtmlText, string HtmlCaption, 
     internal static GatheringAnnouncement Build(GameGathering gathering, GatheringGameSnapshot game,
         BotCommunity community, GameProviderResponse? provider, string? gameDescription)
     {
-        var authorText = !string.IsNullOrWhiteSpace(gathering.Description);
-        var description = authorText ? gathering.Description : gameDescription;
-        var expandable = authorText && (description!.Length > 200 || description.Count(c => c == '\n') >= 3);
+        var description = string.IsNullOrWhiteSpace(gathering.Description) ? null : gathering.Description;
+        var expandable = description is not null && (description.Length > 200 || description.Count(c => c == '\n') >= 3);
+        var summary = !gathering.HideGameSummary && !string.IsNullOrWhiteSpace(gameDescription) ? gameDescription : null;
         var reason = gathering.Status == GatheringStatus.Cancelled ? gathering.CancellationReason : null;
         var warning = community.Mode == BotMode.Camp && !GatheringLifecycle.IsTerminal(gathering.Status)
             ? provider?.Warning : null;
@@ -40,7 +40,7 @@ public sealed record GatheringAnnouncement(string HtmlText, string HtmlCaption, 
             .Select(p => ((Participant?)p.Participant, GatheringParticipantNames.GetDisplayName(p))).ToArray();
         var expansions = gathering.Expansions.OrderBy(e => e.Name).Select(e => e.Name.ReplaceLineEndings(" ")).ToArray();
 
-        string Render(int names, bool compact, string? quote, string? cancellation)
+        string Render(int names, bool compact, string? quote, string? cancellation, string? aboutGame = null)
         {
             var lines = new List<string>
             {
@@ -57,10 +57,19 @@ public sealed record GatheringAnnouncement(string HtmlText, string HtmlCaption, 
                     : $"Дополнений: {expansions.Length} · список в сборе");
             }
             if (warning is not null) lines.Add(WebUtility.HtmlEncode(warning));
-            if (gathering.CanTeachRules || !string.IsNullOrWhiteSpace(quote)) lines.Add("");
+            if (gathering.CanTeachRules || quote is not null || aboutGame is not null) lines.Add("");
             if (gathering.CanTeachRules) lines.Add("📖 Правила объясню");
-            if (!string.IsNullOrWhiteSpace(quote))
-                lines.Add($"<blockquote{(expandable ? " expandable" : "")}>{WebUtility.HtmlEncode(quote)}</blockquote>");
+            if (quote is not null)
+            {
+                if (aboutGame is not null) lines.Add("<b>От организатора</b>");
+                lines.Add($"<blockquote{(expandable && aboutGame is null ? " expandable" : "")}>{WebUtility.HtmlEncode(quote)}</blockquote>");
+            }
+            if (aboutGame is not null)
+            {
+                if (quote is not null) lines.Add("");
+                lines.Add("<b>Об игре</b>");
+                lines.Add($"<blockquote expandable>{WebUtility.HtmlEncode(aboutGame)}</blockquote>");
+            }
             lines.Add("");
             lines.Add($"<b>{status}</b>");
             if (!string.IsNullOrWhiteSpace(cancellation)) lines.Add($"Причина: {WebUtility.HtmlEncode(cancellation)}");
@@ -70,19 +79,28 @@ public sealed record GatheringAnnouncement(string HtmlText, string HtmlCaption, 
         // Two lists of at most 40 links also leave room for the other formatting entities.
         var full = Render(40, false, description, reason);
         var fullLength = VisibleText(full).Length;
+        string AddSummary(int limit, int names, bool compact, string formatted, string? cancellation)
+        {
+            if (summary is null) return formatted;
+            // Measure the headings and separators before committing space to the lowest-priority block.
+            var overhead = VisibleText(Render(names, compact, description, cancellation, "…")).Length - 1;
+            var available = limit - overhead;
+            if (available < Math.Min(80, summary.Length)) return formatted;
+            return Render(names, compact, description, cancellation, GatheringPresentationService.Truncate(summary, available));
+        }
         string Fit(int limit)
         {
-            if (fullLength <= limit) return full;
+            if (fullLength <= limit) return AddSummary(limit, 40, false, full, reason);
             foreach (var names in new[] { 6, 3, 1 })
             {
                 var shortened = Render(names, true, description, reason);
-                if (VisibleText(shortened).Length <= limit) return shortened;
+                if (VisibleText(shortened).Length <= limit) return AddSummary(limit, names, true, shortened, reason);
             }
             // Reserve the status and reason before using the remaining space for the author's quote.
             var shortReason = GatheringPresentationService.Truncate(reason, limit / 4);
             var withoutQuote = Render(1, true, null, shortReason);
             var available = limit - VisibleText(withoutQuote).Length - 2;
-            if (available <= 1 || !authorText && description?.Length > available) return withoutQuote;
+            if (available <= 1) return withoutQuote;
             return Render(1, true, GatheringPresentationService.Truncate(description, available), shortReason);
         }
         return new(Fit(MessageLimit), Fit(CaptionLimit), game.ImageUrl ?? game.ThumbnailImageUrl, BggGameUrl.FromId(game.BggId));

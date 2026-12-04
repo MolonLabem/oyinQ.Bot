@@ -194,7 +194,10 @@ a { color: var(--color-accent-ink); }.app-shell { min-height: 100vh; min-height:
 .gathering-expansions, .gathering-description { margin-top: 18px; padding-top: var(--space-4); border-top: var(--surface-border); }
 .gathering-expansions > strong { font-size: var(--font-small); }
 .gathering-description h2 { margin-bottom: var(--space-2); font-size: var(--font-body); }
-.gathering-description-scroll { max-height: min(220px, 30dvh); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-small); }
+.gathering-description-text { margin: 0; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-small); }
+.gathering-about-game { padding-top: 0; }
+.gathering-about-game > summary { min-block-size: 44px; align-content: center; cursor: pointer; font-weight: 600; }
+.gathering-summary-preview { margin: var(--space-1) 0 0; font-size: var(--font-small); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .gathering-participation { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); margin-top: 20px; padding-top: var(--space-4); border-top: var(--surface-border); }
 .gathering-participation p { margin: 0; font-weight: 600; }
 .gathering-participation > .primary { flex: 1; min-height: 48px; }
@@ -352,7 +355,7 @@ input::-webkit-calendar-picker-indicator { cursor: pointer; }
 .bottom-nav { position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0; min-height: calc(var(--bottom-nav-height) + var(--tg-content-safe-area-inset-bottom, env(safe-area-inset-bottom))); padding: 0 0 var(--tg-content-safe-area-inset-bottom, env(safe-area-inset-bottom)); background: color-mix(in srgb, var(--surface) 96%, transparent); border-top: var(--surface-border); backdrop-filter: blur(18px); }
 .bottom-nav button { display: grid; align-content: center; justify-items: center; gap: 2px; min-width: 0; min-height: var(--bottom-nav-item-height); padding: 3px 6px; border: 0; border-radius: 0; background: transparent; box-shadow: none; font-size: var(--font-xs); line-height: 1.2; color: var(--muted); transition: background-color .14s ease, box-shadow .14s ease; }
 .bottom-nav button + button { border-left: var(--surface-border); }
-.bottom-nav .nav-icon { width: 1.125rem; height: 1.125rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.bottom-nav .nav-icon, .mode-icon.group .nav-icon { width: 1.125rem; height: 1.125rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .bottom-nav button.active, .bottom-nav button:active { color: var(--color-accent-ink); background: color-mix(in srgb, var(--button) 8%, var(--surface)); box-shadow: inset 0 3px 7px var(--nav-press-shadow), inset 0 1px 2px var(--nav-press-shadow); }
 .bottom-nav button.active > *, .bottom-nav button:active > * { transform: translateY(1px); }
 
@@ -529,6 +532,10 @@ body.game-picker-open { overflow: hidden; }.game-picker { position: relative; }.
 .admin-group-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); padding-inline-end: var(--space-3); }
 .admin-group-row > button, .admin-group-row > span:first-child { display: grid; justify-items: start; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; padding: var(--space-2) var(--space-3); text-align: start; }
 .admin-group-row > button { background: transparent; border-color: transparent; box-shadow: none; }
+.admin-directory-group-entry { grid-template-columns: minmax(0, 1fr); padding-inline-end: 0; }
+.admin-directory-group-entry > button { display: flex; align-items: center; gap: var(--space-3); }
+.admin-directory-group-entry small { display: block; margin-top: var(--space-1); }
+.admin-directory-group-entry .mode-icon.group { color: var(--color-accent-ink); background: var(--tone-accent-bg); }
 .admin-group-row small, .admin-group-status { color: var(--muted); font-size: var(--font-small); }
 .admin-release-topic { margin: 0 var(--space-2) var(--space-2); }
 .admin-directory-tools .admin-task-list { margin: 0; }
@@ -537,12 +544,53 @@ body.game-picker-open { overflow: hidden; }.game-picker { position: relative; }.
 .admin-entity-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr)); gap: 14px; }
 .admin-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .admin-card-actions > button { flex: 1 1 auto; }
+.admin-settings-editor { width: min(100%, 46rem); margin-inline: auto; }
+.community-settings-tabs.page-tabs { margin-block: var(--space-3) var(--space-4); padding-inline: 0; gap: 0; }
+.community-settings-tabs.page-tabs button { flex: 1 1 auto; padding-inline: clamp(3px, 1.4vw, 14px); font-size: var(--font-caption); }
+.settings-panel, .settings-fields { display: grid; gap: var(--space-3); min-width: 0; }
+.settings-panel[hidden] { display: none; }
+.admin-settings-editor .page > .badge { justify-self: start; }
+.admin-settings-editor .settings-fields > .field, .compact-camp-dates > .field { margin-block: 0; }
+fieldset.settings-fields { border: 0; padding: 0; margin: 0; }
+.settings-panel .form-section { border: 0; border-bottom: var(--surface-border); border-radius: 0; background: transparent; box-shadow: none; padding: 0 0 var(--space-3); }
+.settings-summary { display: grid; grid-template-columns: minmax(5.5rem, auto) minmax(0, 1fr); gap: var(--space-2) var(--space-3); margin: 0; }
+.settings-summary dt { color: var(--muted); }
+.settings-summary dd { margin: 0; overflow-wrap: anywhere; }
+.settings-zone-lock, .settings-info-row, .settings-savebar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.settings-zone-lock > span:last-child { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--muted); }
+.settings-zone-lock svg { width: 1rem; height: 1rem; }
+.settings-savebar { border-top: var(--surface-border); padding-top: var(--space-2); }
+.settings-save { justify-self: start; }
+.settings-link { display: flex; align-items: center; justify-content: space-between; text-align: start; }
+.settings-registration-menu { display: grid; border-block: var(--surface-border); }
+.settings-registration-menu > button { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto; gap: var(--space-2); border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.settings-registration-menu > button + button { border-top: var(--surface-border); }
+.settings-registration-menu > button > span { color: var(--muted); text-align: end; }
+.settings-registration-inactive { display: none; }
+.camp-configuration > [data-registration-section] { display: contents; }
+.camp-configuration > [data-registration-section][hidden] { display: none; }
+.settings-details { border-block: var(--surface-border); }
+.settings-details summary { min-height: var(--touch-target); padding-block: var(--space-3); cursor: pointer; }
+.settings-details summary small { margin-inline-start: var(--space-2); color: var(--muted); }
+.settings-details[open] > .settings-fields { padding-bottom: var(--space-3); }
+.compact-camp-dates { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.compact-camp-dates .datetime-controls { grid-template-columns: minmax(0, 1fr); }
+.compact-camp-dates .time-controls { width: min(100%, 8.5rem); }
+@media (max-width: 450px) {
+  .compact-camp-dates { grid-template-columns: 1fr; }
+  .compact-camp-dates .datetime-controls { grid-template-columns: minmax(0, 1fr) minmax(7.4rem, 8.5rem); }
+}
+.gathering-form-screen .page-header { flex-direction: row; align-items: center; }
+.gathering-header-actions { display: flex; flex: none; gap: var(--space-2); align-items: center; }
+.gathering-header-actions button { width: var(--touch-target); height: var(--touch-target); padding: 0; }
+.gathering-header-actions svg { width: 1.125rem; height: 1.125rem; }
 .admin-community-summary { display: grid; grid-template-columns: 1fr auto; gap: var(--space-2); align-items: center; padding-bottom: var(--space-4); }
 .admin-community-summary h2 { margin: 0; font-size: var(--font-page); }
 .admin-community-summary p { grid-column: 1 / -1; margin: 0; color: var(--muted); }
 .admin-bound-topic { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin: 0; }
 .admin-bound-topic strong { color: var(--text); }
 .admin-community-editor .page { display: grid; gap: var(--space-4); }
+.admin-settings-editor .page { gap: var(--space-2); }
 .admin-community-editor .page > * { min-width: 0; margin-block: 0; }
 .admin-community-editor .form-section { margin: 0; }
 .admin-optional-settings { padding-inline: var(--space-3); border: var(--surface-border); border-radius: var(--radius-control); }

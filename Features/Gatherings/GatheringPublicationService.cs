@@ -75,9 +75,9 @@ public sealed class GatheringPublicationService(
             Func<CancellationToken, Task<Message>>? send = null;
             Func<CancellationToken, Task>? edit = null;
             string? gameDescription = null;
-            if (summaries is not null && string.IsNullOrWhiteSpace(snapshot.Description)
+            if (summaries is not null && !snapshot.HideGameSummary
                 && GatheringGameSnapshotSerializer.Deserialize(snapshot.GameSnapshotJson).BggId is long id)
-                gameDescription = snapshot.TelegramMessageId is null
+                gameDescription = GatheringLifecycle.IsUpcoming(snapshot, timeProvider.GetUtcNow())
                     ? await summaries.DemandAsync(id, cancellationToken) : await summaries.ReadAsync(id, cancellationToken);
             if (snapshot.TelegramMessageId is null) send = await publisher.PrepareNewAsync(snapshot, community, cancellationToken, gameDescription);
             else edit = await publisher.PrepareUpdateAsync(snapshot, community, cancellationToken, gameDescription);

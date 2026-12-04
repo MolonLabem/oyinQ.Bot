@@ -20,13 +20,14 @@ const emptyCatalog: ClubGame[] = [];
 
 export function GamePicker({
   catalog = emptyCatalog, catalogLoading = false, catalogError, bggAvailable, selected, onSelect, onClear, selectionMode = "base",
-  label = "Найдите игру", hint = "Название, ссылка или ID в BGG"
+  preferSavedGame = false, label = "Найдите игру", hint = "Название, ссылка или ID в BGG"
 }: {
   catalog?: ClubGame[];
   catalogLoading?: boolean;
   catalogError?: string;
   bggAvailable: boolean;
   selectionMode?: "base" | "item" | "wish";
+  preferSavedGame?: boolean;
   selected?: ClubGame;
   onSelect: (game: ClubGame, source: GameSource, selectedExpansionIds: number[], expansionLookup?: ExpansionLookup) => void;
   onClear?: () => void;
@@ -134,7 +135,23 @@ export function GamePicker({
     return controller.signal;
   }
 
+  function finishSelection(game: ClubGame, source: GameSource, selectedExpansionIds: number[], lookup?: ExpansionLookup, warning?: string) {
+    setParentChoice(undefined);
+    setInput(game.name);
+    setResults([]);
+    setError(warning);
+    onSelect(game, source, selectedExpansionIds, lookup);
+  }
+
   async function chooseCandidate(candidate: GameSearchCandidate) {
+    // The gathering form owns the optional refresh once a saved base game is open.
+    if (preferSavedGame && selectionMode === "base" && candidate.localGame) {
+      selectionRequest.current?.abort();
+      setLoadingGame(false);
+      closeSearch();
+      finishSelection(candidate.localGame, "catalog", [], bggAvailable ? undefined : { status: "failed" });
+      return;
+    }
     const signal = startSelection();
     try {
       const resolved = await resolveGameSelection(candidate, bggAvailable, bggId =>
@@ -142,11 +159,7 @@ export function GamePicker({
       );
       if (signal.aborted) return;
       if (resolved.baseGames?.length) { setParentChoice({ input: String(candidate.bggId), games: resolved.baseGames }); return; }
-      setParentChoice(undefined);
-      setInput(resolved.game.name);
-      setResults([]);
-      setError(resolved.fallbackWarning);
-      onSelect(resolved.game, resolved.source, resolved.selectedExpansionIds ?? [], resolved.expansionLookup);
+      finishSelection(resolved.game, resolved.source, resolved.selectedExpansionIds ?? [], resolved.expansionLookup, resolved.fallbackWarning);
     } catch (reason) {
       if (signal.aborted) return;
       setOpen(true);
@@ -166,11 +179,8 @@ export function GamePicker({
       const details = await api<BggDetails>(`/bgg/game?input=${encodeURIComponent(value)}&mode=${selectionMode}${baseGameId ? `&baseGameId=${baseGameId}` : ""}`, { signal });
       if (signal.aborted) return;
       if (details.baseGames?.length) { setParentChoice({ input: value, games: details.baseGames }); return; }
-      setParentChoice(undefined);
       const game = { ...details.game, expansions: mergeExpansions([], details.expansions) };
-      setInput(game.name);
-      setResults([]);
-      onSelect(game, "bgg", details.selectedExpansionIds ?? [], { status: details.expansionLookupIncomplete ? "incomplete" : "complete" });
+      finishSelection(game, "bgg", details.selectedExpansionIds ?? [], { status: details.expansionLookupIncomplete ? "incomplete" : "complete" });
     } catch (reason) {
       if (signal.aborted) return;
       setOpen(true);

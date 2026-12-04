@@ -17,12 +17,12 @@ internal sealed record CreateGatheringRequest(string CommunityKey, string GameSo
     IReadOnlyCollection<long>? SelectedExpansionIds, string StartsAtLocal,
     int MinimumPlayers, int DesiredPlayers, int MaximumPlayers, string? Description, bool CanTeachRules, bool ConfirmScheduleConflict = false, bool AddToCollection = false, bool BringToCamp = false,
     IReadOnlyCollection<long>? AddExpansionToCollectionIds = null, IReadOnlyCollection<long>? BringExpansionIds = null, Guid? OperationId = null, Guid? CopyFromPublicId = null, Guid? ProposalId = null,
-    IReadOnlyCollection<Guid>? PreferredVoterIds = null);
+    IReadOnlyCollection<Guid>? PreferredVoterIds = null, bool? IncludeGameSummary = null);
 internal sealed record UpdateGatheringRequest(string CommunityKey, string StartsAtLocal,
     int MinimumPlayers, int DesiredPlayers, int MaximumPlayers, string? Description,
     bool CanTeachRules, IReadOnlyCollection<long>? SelectedExpansionIds, bool ConfirmScheduleConflict = false,
     IReadOnlyCollection<long>? AddExpansionToCollectionIds = null, IReadOnlyCollection<long>? BringExpansionIds = null,
-    IReadOnlyCollection<GatheringParticipantNameChange>? ParticipantNames = null);
+    IReadOnlyCollection<GatheringParticipantNameChange>? ParticipantNames = null, bool? IncludeGameSummary = null);
 internal sealed record GatheringActionRequest(string CommunityKey, string? Reason = null, bool ConfirmScheduleConflict = false);
 internal sealed record GatheringGuestRequest(string CommunityKey, string? DisplayName = null);
 internal sealed record GatheringListItemResponse(
@@ -168,11 +168,15 @@ internal static class GatheringEndpoints
             TimeZoneInfo.FindSystemTimeZoneById(resolvedCommunity.TimeZoneId));
         var canManage = GatheringAccessPolicy.CanManage(gathering, organizerControls, now);
         if (forEdit == true && !canManage) return Results.StatusCode(StatusCodes.Status403Forbidden);
+        string? gameSummary = null;
+        if (!gathering.HideGameSummary && snapshot.BggId is long gameId)
+            gameSummary = forEdit == true ? await summaries.ReadAsync(gameId, cancellationToken)
+                : await summaries.DemandAsync(gameId, cancellationToken);
         return Results.Ok(new
         {
             Gathering = presentation.BuildDetails(gathering, resolvedCommunity),
-            ShortDescriptionRu = string.IsNullOrWhiteSpace(gathering.Description) && snapshot.BggId is long gameId
-                ? await summaries.DemandAsync(gameId, cancellationToken) : null,
+            IncludeGameSummary = !gathering.HideGameSummary,
+            ShortDescriptionRu = gameSummary,
             Provider = await providers.ForGatheringAsync(gathering, participant.Id, cancellationToken),
             CanRecordPlay = GatheringAccessPolicy.CanRecordPlay(gathering, participant.Id, canAdminister),
             Status = gathering.Status.ToString(),
@@ -244,7 +248,7 @@ internal static class GatheringEndpoints
                 new(body.CommunityKey, body.GameSource, body.BggId, body.SelectedExpansionIds ?? [], startsAt,
                     body.MinimumPlayers, body.DesiredPlayers, body.MaximumPlayers,
                     body.Description, body.CanTeachRules, body.ConfirmScheduleConflict, body.AddToCollection, body.BringToCamp,
-                    body.AddExpansionToCollectionIds, body.BringExpansionIds, body.OperationId, body.CopyFromPublicId, body.ProposalId, body.PreferredVoterIds), cancellationToken);
+                    body.AddExpansionToCollectionIds, body.BringExpansionIds, body.OperationId, body.CopyFromPublicId, body.ProposalId, body.PreferredVoterIds, body.IncludeGameSummary), cancellationToken);
             var published = await publication.PublishAsync(gathering.PublicId, cancellationToken);
             return Results.Created($"/api/miniapp/gatherings/{gathering.PublicId}",
                 new { gathering.PublicId, AnnouncementPublished = published });
@@ -273,7 +277,7 @@ internal static class GatheringEndpoints
             var result = await management.UpdateAsync(publicId, body.CommunityKey, access.Identity.TelegramUserId,
                 new(startsAt, body.MinimumPlayers, body.DesiredPlayers, body.MaximumPlayers,
                     body.Description, body.CanTeachRules, body.SelectedExpansionIds ?? [], body.ConfirmScheduleConflict,
-                    body.AddExpansionToCollectionIds, body.BringExpansionIds, body.ParticipantNames), cancellationToken);
+                    body.AddExpansionToCollectionIds, body.BringExpansionIds, body.ParticipantNames, body.IncludeGameSummary), cancellationToken);
             publication.NotifyPending(result.Gathering);
             return Results.NoContent();
         }

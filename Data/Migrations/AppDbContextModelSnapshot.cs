@@ -788,6 +788,11 @@ namespace oyinQ.Bot.Data.Migrations
                         .IsRequired()
                         .HasColumnType("jsonb");
 
+                    b.Property<bool>("HideGameSummary")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<DateTimeOffset?>("LastPublicationAttemptAt")
                         .HasColumnType("timestamp with time zone");
 

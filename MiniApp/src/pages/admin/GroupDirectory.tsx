@@ -3,6 +3,7 @@ import { download, json } from "../../api/client";
 import type { AdminOverview, CommunityMode, ForumTopicOption, GroupTopicSettings } from "../../api/types";
 import { campStatusLabel, formatLocalDateTime } from "../../app/format";
 import { CampDateRange } from "../../components/CampDateRange";
+import { CommunityAvatar } from "../../components/CommunityAvatar";
 import { FullscreenButton } from "../../components/FullscreenButton";
 import { TimeZoneSelect } from "../../components/TimeZoneSelect";
 import { BackButton, ErrorState, Field, FormSection, Loading, Notice, Page, validateForm } from "../../components/Ui";
@@ -20,26 +21,27 @@ type DirectoryRow = {
   key: string; name: string; mode: CommunityMode; approved: boolean; status: string; topic?: string;
   released?: boolean; botUnavailable?: boolean;
 };
-type Group = { id: number; name: string; rows: DirectoryRow[]; canManage: boolean; botUnavailable?: boolean };
+type Group = { id: number; name: string; avatarUrl?: string; rows: DirectoryRow[]; canManage: boolean; botUnavailable?: boolean };
 
 function readGroups(overview?: AdminOverview) {
   const groups = new Map<number, Group>();
-  function add(id: number, title: string, row?: DirectoryRow, canInitialize = false) {
-    const group = groups.get(id) ?? { id, name: title, rows: [], canManage: false };
+  function add(id: number, title: string, avatarUrl: string | undefined, row?: DirectoryRow, canInitialize = false) {
+    const group: Group = groups.get(id) ?? { id, name: title, rows: [], canManage: false };
     if (row) group.rows.push(row);
+    group.avatarUrl ??= avatarUrl;
     group.botUnavailable = group.botUnavailable || row?.botUnavailable;
     group.canManage ||= canInitialize || Boolean(row?.approved && !row.botUnavailable);
     groups.set(id, group);
   }
-  for (const club of overview?.clubs ?? []) add(club.telegramChatId, club.telegramTitle || club.name, {
+  for (const club of overview?.clubs ?? []) add(club.telegramChatId, club.telegramTitle || club.name, club.avatarUrl, {
     key: club.communityKey, name: club.name, mode: "Club", approved: true,
     status: club.isActive ? "Active" : "Closed", topic: managedTopic(club), botUnavailable: club.isBotUnavailable,
   });
-  for (const camp of overview?.camps ?? []) add(camp.telegramChatId, camp.telegramTitle || camp.name, {
+  for (const camp of overview?.camps ?? []) add(camp.telegramChatId, camp.telegramTitle || camp.name, camp.avatarUrl, {
     key: camp.communityKey, name: camp.name, mode: "Camp", approved: true,
     status: camp.status, topic: managedTopic(camp), released: Boolean(camp.topicReleasedAt), botUnavailable: camp.isBotUnavailable,
   });
-  for (const locked of overview?.lockedCommunities ?? []) add(locked.telegramChatId, locked.telegramTitle || locked.name,
+  for (const locked of overview?.lockedCommunities ?? []) add(locked.telegramChatId, locked.telegramTitle || locked.name, locked.avatarUrl,
     locked.communityKey ? { key: locked.communityKey, name: locked.name, mode: locked.mode, approved: false,
       status: locked.status ?? (locked.isActive ? "Active" : "Closed"), topic: managedTopic(locked) } : undefined,
     !locked.communityKey && Boolean(locked.canInitialize ?? overview?.isSuperAdmin));
@@ -135,9 +137,11 @@ export function GroupDirectory({ state, isSuperAdmin, setupChatId, openCommunity
               : refreshed ? "Список групп обновлён." : null}
           </div>
           {setupChatId ? <p className="muted">Группа недоступна. Проверьте, что бот состоит в группе и у вас есть права администратора Telegram.</p>
-            : groups.length ? <ul className="admin-group-rows">{groups.map(item => <li className="admin-group-row" key={item.id}>
+            : groups.length ? <ul className="admin-group-rows">{groups.map(item => <li className="admin-group-row admin-directory-group-entry" key={item.id}>
               <button type="button" onClick={() => { setError(""); setGroupId(item.id); }} aria-label={item.name}>
-                <strong>{item.name}</strong><small>{item.rows.length ? `Сообществ: ${item.rows.length}` : "Можно подключить"}</small>
+                <CommunityAvatar community={item} decorative />
+                <span className="community-option-label"><strong>{item.name}</strong>
+                  <small>{item.rows.length ? `Сообществ: ${item.rows.length}` : "Можно подключить"}</small></span>
               </button>
             </li>)}</ul> : <p className="muted">Добавьте бота в Telegram-группу и обновите список.</p>}
         </section>

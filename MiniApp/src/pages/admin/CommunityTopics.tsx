@@ -1,7 +1,7 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PostingTopicSettings } from "../../api/types";
 import { json } from "../../api/client";
-import { ErrorState, Field, FormSection, Loading, Notice } from "../../components/Ui";
+import { ErrorState, Field, Loading, Notice } from "../../components/Ui";
 import { useAsync } from "../../hooks/useAsync";
 import { useScreenRequest } from "../../hooks/useScreenRequest";
 import { telegram } from "../../telegram/webApp";
@@ -20,8 +20,8 @@ export function TopicDiscoveryHint({ reload, disabled }: { reload: () => void; d
   </div>;
 }
 
-export function PostingTopicSetting({ communityKey, groupName, onSaved }: {
-  communityKey: string; groupName: string;
+export function PostingTopicSetting({ communityKey, groupName, archived, onDirtyChange, onSaved }: {
+  communityKey: string; groupName: string; archived: boolean; onDirtyChange: (dirty: boolean) => void;
   onSaved: (threadId: number | null, topicName: string | null) => void;
 }) {
   const request = useScreenRequest();
@@ -29,6 +29,7 @@ export function PostingTopicSetting({ communityKey, groupName, onSaved }: {
   const [draft, setDraft] = useState<{ threadId: number | ""; scoped: boolean }>();
   const busy = useRef(false);
   const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string>();
   const settings = state.data;
   const scopeLocked = settings?.canUseChatWide === false;
@@ -38,25 +39,25 @@ export function PostingTopicSetting({ communityKey, groupName, onSaved }: {
   const current = settings?.knownTopics?.find(topic => topic.messageThreadId === threadId);
   const invalidSelection = threadId !== "" && !topics.some(topic => topic.messageThreadId === threadId);
   const changed = Boolean(settings && (threadId !== (settings.messageThreadId ?? "") || scoped !== (settings.topicScoped ?? false)));
+  useEffect(() => onDirtyChange(changed), [onDirtyChange, changed]);
   const canSave = changed && !invalidSelection && (!scoped || threadId !== "");
   const update = (value: NonNullable<typeof draft>) => { setDraft(value); setError(undefined); };
   async function save() {
     if (busy.current || !settings || !canSave) return;
     busy.current = true;
-    if (scoped && !await telegram.confirm(`Публиковать новые сборы и объявления о наборе в теме «${current?.name ?? unknownTopicName}»?`)) {
-      busy.current = false;
-      return;
-    }
     setSaving(true);
     setError(undefined);
     try {
+      if (scoped && !await telegram.confirm(`Публиковать новые сборы и объявления в теме «${current?.name ?? unknownTopicName}»?`)) return;
       await request(`/admin/communities/${communityKey}/posting-topic`, json("PUT", {
         messageThreadId: threadId || null,
         ...(scoped !== (settings.topicScoped ?? false) ? { topicScoped: scoped } : {}),
       }));
       telegram.success("Настройки Telegram сохранены");
       onSaved(scoped ? threadId || null : null, current?.name ?? null);
-      if (await state.reload()) setDraft(undefined);
+      state.setData({ ...settings, messageThreadId: threadId || null, topicName: current?.name ?? null, topicScoped: scoped, needsSelection: false });
+      setDraft(undefined);
+      void state.reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -64,18 +65,21 @@ export function PostingTopicSetting({ communityKey, groupName, onSaved }: {
       setSaving(false);
     }
   }
-  return <FormSection title="Telegram" hint={groupName || undefined}>
-    {state.loading ? <Loading label="Загружаем темы группы…" />
+  return <section className="settings-fields">
+    <dl className="settings-summary">
+      <dt>Группа</dt><dd>{groupName || "—"}</dd>
+      {settings && <><dt>Тема</dt><dd>{settings.topicReleased ? "Нет привязки к теме" : postingTopicTitle(settings)}</dd>
+        {!settings.topicReleased && <><dt>Привязка</dt><dd>{settings.topicScoped ? "Отдельная тема" : "Вся группа"}</dd></>}</>}
+    </dl>
+    {state.loading && !settings ? <Loading label="Загружаем темы…" />
       : state.error ? <ErrorState message={state.error} retry={state.reload} />
-      : settings?.topicReleased ? <p>Привязка освобождена. История кэмпа сохранена.</p>
+      : settings?.topicReleased ? null
       : !settings?.isForum ? (settings?.topicScoped
-        ? <Notice kind="warning">Сообщество закреплено за темой «{postingTopicTitle(settings)}». Публикации возобновятся, когда в группе снова будут доступны темы.</Notice>
-        : <p className="muted">Публикации отправляются в группу.</p>)
+        ? <Notice kind="warning">Темы недоступны в этой группе. Назначение «{postingTopicTitle(settings)}» сохранено.</Notice>
+        : null)
+      : archived && !editing ? <button type="button" onClick={() => setEditing(true)}>Изменить привязку</button>
       : <>
-        <p>{settings.topicScoped ? "Сообщество работает в теме " : "Текущая тема публикаций "}<strong>«{postingTopicTitle(settings)}»</strong></p>
-        {settings.needsSelection && <Notice kind="warning">{settings.topicScoped
-          ? "Тема закрыта или недоступна. Откройте её в Telegram или выберите другую тему для публикаций."
-          : "Тема недоступна. Выберите другую тему для публикаций."}</Notice>}
+        {settings.needsSelection && <Notice kind="warning">Тема недоступна. Откройте её в Telegram или выберите другую.</Notice>}
         <div className="admin-topic-fields">
           <Field label={scoped ? "Тема сообщества" : "Тема публикаций"}>
             <select value={threadId} disabled={saving} onChange={event => update({ scoped, threadId: event.target.value ? Number(event.target.value) : "" })}>
@@ -84,21 +88,19 @@ export function PostingTopicSetting({ communityKey, groupName, onSaved }: {
               {topics.map(topic => <option key={topic.messageThreadId} value={topic.messageThreadId}>{topic.name}{topic.isClosed ? " · закрыта" : ""}</option>)}
             </select>
           </Field>
-          {scopeLocked ? <p className="muted">В этой группе у каждого сообщества своя тема.</p>
-            : settings.topicScoped !== undefined && <label className="check">
+          {!scopeLocked && settings.topicScoped !== undefined && <label className="check">
               <input type="checkbox" checked={scoped} disabled={saving} onChange={event => update({ threadId, scoped: event.target.checked })} />
               Закрепить сообщество за отдельной темой
             </label>}
-          {scoped && threadId === "" && <p className="muted">Выберите отдельную тему сообщества.</p>}
-          {scoped && current?.isClosed && !settings.needsSelection && <Notice kind="warning">Тема закрыта. Откройте тему в Telegram перед публикацией.</Notice>}
+          {scoped && current?.isClosed && !settings.needsSelection && <Notice kind="warning">Тема закрыта в Telegram.</Notice>}
           {error && <Notice kind="danger">{error}</Notice>}
-          <button type="button" disabled={saving || !canSave} aria-busy={saving} onClick={() => void save()}>
-            {saving ? "Сохраняем…" : "Сохранить настройки Telegram"}
+          <button type="button" className="settings-save" disabled={saving || !canSave} aria-busy={saving} onClick={() => void save()}>
+            {saving ? "Сохраняем…" : "Сохранить"}
           </button>
         </div>
-        <details className="admin-settings-note"><summary>Как добавить тему в список</summary>
+        <details className="admin-settings-note"><summary>Не нашли тему?</summary>
           <TopicDiscoveryHint disabled={saving} reload={() => void state.reload()} />
         </details>
       </>}
-  </FormSection>;
+  </section>;
 }

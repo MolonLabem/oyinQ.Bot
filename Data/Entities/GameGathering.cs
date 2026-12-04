@@ -20,6 +20,7 @@ public sealed class GameGathering : IGroupPublication
     public int DesiredPlayers { get; set; }
     public int MaximumPlayers { get; set; }
     public string? Description { get; set; }
+    public bool HideGameSummary { get; set; }
     public bool CanTeachRules { get; set; }
     public GatheringStatus Status { get; set; }
     public long? TelegramChatId { get; set; }

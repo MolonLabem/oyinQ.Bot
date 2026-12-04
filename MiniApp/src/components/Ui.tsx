@@ -45,7 +45,7 @@ export function Field({ label, children, hint, error }: { label: string; childre
 export function Notice({ children, kind = "info" }: { children: ReactNode; kind?: "info" | "warning" | "danger" | "success" }) { return <div className={`notice ${kind}`} role="status">{children}</div>; }
 export function Badge({ children, tone = "neutral", className = "" }: { children: ReactNode; tone?: BadgeTone; className?: string }) { return <span className={`badge ${tone} ${className}`}>{children}</span>; }
 export type TabItem = { id: string; label: string };
-export function Tabs({ items, active, onChange, label, className = "", scrollActiveIntoView = true }: { items: TabItem[]; active: string; onChange: (id: string) => void; label: string; className?: string; scrollActiveIntoView?: boolean }) {
+export function Tabs({ items, active, onChange, label, className = "", scrollActiveIntoView = true, idPrefix }: { items: TabItem[]; active: string; onChange: (id: string) => void; label: string; className?: string; scrollActiveIntoView?: boolean; idPrefix?: string }) {
   const activeButton = useRef<HTMLButtonElement>(null);
   const [focused, setFocused] = useState(active);
   const tabStop = items.some(item => item.id === focused) ? focused : active;
@@ -55,6 +55,7 @@ export function Tabs({ items, active, onChange, label, className = "", scrollAct
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(active); }}>{items.map((item, index) => <button
     key={item.id} ref={active === item.id ? activeButton : undefined} type="button" role="tab"
     tabIndex={item.id === tabStop ? 0 : -1} onFocus={() => setFocused(item.id)}
+    id={idPrefix && `${idPrefix}-tab-${item.id}`} aria-controls={idPrefix && `${idPrefix}-panel-${item.id}`}
     aria-selected={active === item.id} className={active === item.id ? "active" : ""}
     onKeyDown={event => {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;

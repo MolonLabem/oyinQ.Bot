@@ -50,7 +50,7 @@ public sealed class GatheringTelegramPublisherTests
             var photo = method == "sendPhoto";
             var html = payload.RootElement.GetProperty(photo ? "caption" : "text").GetString()!;
             Assert.InRange(GatheringPresentationServiceTests.Visible(html).Length, photo ? 1 : 1025, photo ? 1024 : 4096);
-            Assert.Contains("<blockquote>Игра &lt;&amp;&gt;.</blockquote>", html);
+            Assert.Contains("<b>Об игре</b>\n<blockquote expandable>Игра &lt;&amp;&gt;.</blockquote>", html);
             Assert.Contains("👥 19/20:", html);
             if (photo) Assert.Equal("https://images.example/table.jpg", payload.RootElement.GetProperty("photo").GetString());
             AssertSignupButtons(body, gathering.PublicId, "Записаться");
