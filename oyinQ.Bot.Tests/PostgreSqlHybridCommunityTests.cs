@@ -194,6 +194,13 @@ public sealed partial class PostgreSqlStabilizationTests
         Assert.False(saved.UsesSharedCollection);
         Assert.Equal(42, saved.BotChat.ManagedMessageThreadId);
         Assert.Null(saved.BotChat.PostingMessageThreadId);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            management.CopyCampBaseCollectionAsync(camp.Id, club.Id, default));
+        var otherClub = await management.CreateClubAsync(new("Другой клуб", chat - 1, "UTC", 42), default);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new oyinQ.Bot.Features.Collections.ClubCollectionService(db)
+                .CopyFromClubAsync(otherClub.Id, club.Id, otherClub.CollectionRevision, Now, default));
+        Assert.Null(await db.Clubs.Where(x => x.Id == otherClub.Id).Select(x => x.SourceClubId).SingleAsync());
     }
 
     [PostgreSqlFact]

@@ -110,6 +110,9 @@ public sealed partial class ClubCollectionService(AppDbContext dbContext)
         EnsureRevision(club, expectedRevision);
         EnsureEnabled(club);
         EnsureEnabled(await dbContext.Clubs.AsNoTracking().SingleAsync(x => x.Id == sourceClubId, cancellationToken));
+        var selectedSource = await dbContext.Clubs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == sourceClubId, cancellationToken)
+            ?? throw new KeyNotFoundException("Исходный клуб не найден.");
+        EnsureEnabled(selectedSource);
         _ = await new SharedCollectionReader(dbContext).SourceAsync(sourceClubId, cancellationToken, clubId);
         if (club.SourceClubId == sourceClubId) { await transaction.CommitAsync(cancellationToken); return; }
         await dbContext.ClubImportItems.Where(x => x.ClubId == clubId).ExecuteDeleteAsync(cancellationToken);

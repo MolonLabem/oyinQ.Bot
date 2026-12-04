@@ -253,9 +253,11 @@ public sealed class ManagedCommunityService(AppDbContext dbContext, IManagedChat
         CampRules.EnsureBaseSnapshotMutable(camp.Status);
         var source = await dbContext.Clubs.AsNoTracking()
             .Where(value => value.Id == sourceClubId)
-            .Select(value => new { value.Id, value.CollectionJson })
+            .Select(value => new { value.Id, value.CollectionJson, value.UsesSharedCollection })
             .SingleOrDefaultAsync(cancellationToken)
             ?? throw new KeyNotFoundException("Исходный клуб не найден.");
+        if (!source.UsesSharedCollection)
+            throw new InvalidOperationException("У выбранного клуба нет общей коллекции.");
         _ = ClubCollectionSerializer.Deserialize(source.CollectionJson);
         camp.SourceClubId = source.Id;
         camp.BaseCollectionJson = source.CollectionJson;

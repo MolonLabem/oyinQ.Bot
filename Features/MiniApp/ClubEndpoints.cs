@@ -1,5 +1,7 @@
 using System.Text;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using oyinQ.Bot.Data;
 using oyinQ.Bot.Common.Options;
 using oyinQ.Bot.Features.Admin;
 using oyinQ.Bot.Features.Collections;
@@ -83,8 +85,11 @@ internal static class ClubEndpoints
         CancellationToken cancellationToken)
     {
         var identity = MiniAppEndpointSupport.Authenticate(request, authenticator);
-        return identity is not null && await authorization.CanAdministerClubAsync(identity.TelegramUserId,
-            clubId, cancellationToken) ? identity : null;
+        if (identity is null || !await authorization.CanAdministerClubAsync(identity.TelegramUserId, clubId, cancellationToken))
+            return null;
+        var db = request.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+        return await db.Clubs.AsNoTracking().AnyAsync(x => x.Id == clubId && x.UsesSharedCollection, cancellationToken)
+            ? identity : null;
     }
 
     private static async Task<IResult> GetAsync(HttpRequest request, long clubId,
