@@ -1,19 +1,28 @@
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json.Serialization;
 using oyinQ.Bot.Data;
 using oyinQ.Bot.Data.Entities;
 using oyinQ.Bot.Features.Collections;
 using oyinQ.Bot.Features.Communities;
 using oyinQ.Bot.Features.Gatherings;
 using oyinQ.Bot.Features.Notifications;
+using oyinQ.Bot.Integrations.Telegram;
 using static oyinQ.Bot.Features.Collections.CampContributionSelectionService;
 
 namespace oyinQ.Bot.Features.Catalog;
 
-public sealed record CampWishPerson(Guid Id, string Name, DateOnly[] Dates);
+public sealed record CampWishPerson(Guid Id, string Name, DateOnly[] Dates)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ContactUrl { get; init; }
+}
 public sealed record CampWishOwner(CampWishPerson Person, string Status, DateOnly[] Dates, string RequestState, bool IsMe);
 public sealed record CampWishGame(ClubCollectionGame Game, int InterestedParticipants, int OtherInterested,
     bool IsWished, bool IsOwned, bool Confirmed, string BoxSummary, int ScheduledGatherings, string? MyStatus,
-    bool MyAllAttendanceDays = true, DateOnly[]? MyAvailableDates = null, IReadOnlyList<string>? InterestedNames = null);
+    bool MyAllAttendanceDays = true, DateOnly[]? MyAvailableDates = null, IReadOnlyList<WishInterestPerson>? InterestedPeople = null)
+{
+    public IReadOnlyList<string>? InterestedNames => InterestedPeople?.Select(person => person.Name).ToArray();
+}
 public sealed record CampWishQuery(string Mode = "all", string? Search = null, bool NeedsBox = false,
     bool WithoutGathering = false, bool Owned = false, string Sort = "demand", int Page = 1, bool ShowDeclined = false, int MinInterested = 0);
 public sealed record CampWishPage(IReadOnlyList<CampWishGame> Items, int Total, int Suggestions, bool HasMore,
@@ -48,9 +57,10 @@ public sealed class CampWishlistService(AppDbContext db, CampContributionSelecti
                 .OrderBy(Name, StringComparer.OrdinalIgnoreCase);
         }
 
-        public CampWishGame WithInterestedNames(CampWishGame item) => item with
+        public CampWishGame WithInterestedPeople(CampWishGame item) => item with
         {
-            InterestedNames = VisibleInterested(item.Game.BggId).Select(Name).ToArray()
+            InterestedPeople = VisibleInterested(item.Game.BggId)
+                .Select(r => new WishInterestPerson(Name(r), ParticipantPresentation.GetContactUrl(r.Participant))).ToArray()
         };
     }
 
@@ -136,7 +146,7 @@ public sealed class CampWishlistService(AppDbContext db, CampContributionSelecti
         items = Filter(items, query);
         var result = items.ToArray();
         var page = Math.Max(1, query.Page);
-        return new(result.Skip((page - 1) * 20).Take(20).Select(c.WithInterestedNames).ToArray(), result.Length, suggestions, page * 20 < result.Length,
+        return new(result.Skip((page - 1) * 20).Take(20).Select(c.WithInterestedPeople).ToArray(), result.Length, suggestions, page * 20 < result.Length,
             c.CanAct(clock.GetUtcNow()), c.ShareCollection(actor), c.ShareWishes(actor), c.Person(c.Me).Dates, clock.GetUtcNow());
     }
 
@@ -164,7 +174,10 @@ public sealed class CampWishlistService(AppDbContext db, CampContributionSelecti
         if (!c.Wishes.Any(x => x.BggId == id) && !c.Owned.Any(x => x.BggId == id) && !c.Contributions.Any(x => x.BggId == id) && !c.BaseGames.Any(x => x.BggId == id) && !c.Requests.Any(x => x.BggId == id))
             throw new KeyNotFoundException("Игра недоступна в этом кэмпе.");
         var item = Project(c, id);
-        var interested = c.VisibleInterested(id).Select(c.Person).ToArray();
+        var interested = c.VisibleInterested(id).Select(r => c.Person(r) with
+        {
+            ContactUrl = ParticipantPresentation.GetContactUrl(r.Participant)
+        }).ToArray();
         var owners = c.Owned.Where(x => x.BggId == id).Select(x => x.ParticipantId)
             .Concat(c.Contributions.Where(x => x.BggId == id).Select(x => x.ParticipantId)).Distinct().Select(owner => {
                 var registration = c.Registrations.Single(x => x.ParticipantId == owner);
@@ -219,7 +232,7 @@ public sealed class CampWishlistService(AppDbContext db, CampContributionSelecti
         }), (filters ?? new(Sort: "name")) with { Search = search }).ToArray();
         var items = games.Skip((Math.Max(1, page) - 1) * 20).Take(20);
         return new { Person = c.Person(target), IsMe = self, WishesVisible = self || c.ShareWishes(target.ParticipantId), CanAct = c.CanAct(clock.GetUtcNow()),
-            Items = tab == "wishes" ? items.Select(c.WithInterestedNames) : items, Total = games.Length, HasMore = Math.Max(1, page) * 20 < games.Length };
+            Items = tab == "wishes" ? items.Select(c.WithInterestedPeople) : items, Total = games.Length, HasMore = Math.Max(1, page) * 20 < games.Length };
     }
 
     public async Task<object> ParticipantsAsync(string key, long actor, string? search, int page, CancellationToken ct)

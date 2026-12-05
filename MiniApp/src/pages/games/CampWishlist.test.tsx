@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 vi.mock("../../api/client", async original => ({ ...await original<object>(), api: vi.fn() }));
-vi.mock("../../telegram/webApp", () => ({ telegram: { back: vi.fn(() => () => {}), success: vi.fn(() => window.dispatchEvent(new Event("success"))) }, successEventName: "success" }));
+vi.mock("../../telegram/webApp", () => ({ telegram: { back: vi.fn(() => () => {}), openContact: vi.fn(), success: vi.fn(() => window.dispatchEvent(new Event("success"))) }, successEventName: "success" }));
 import { api } from "../../api/client";
 import { telegram } from "../../telegram/webApp";
 import { CampWishlist } from "./CampWishlist";
@@ -11,8 +11,8 @@ import { CampWishlist } from "./CampWishlist";
 let host: HTMLDivElement; let root: Root;
 const community = { key: "camp", name: "Осенний кэмп", mode: "Camp" as const, timeZoneId: "UTC" };
 const game = { game: { bggId: 42, name: "Немезида с очень длинным названием", originalName: "Nemesis", expansions: [] }, interestedParticipants: 8, otherInterested: 8, isOwned: false, isWished: true, confirmed: false, boxSummary: "Коробку пока не нашли", scheduledGatherings: 0 };
-const person = { id: "owner", name: "Виктор", dates: ["2026-09-24"] };
-const result = { items: [{ ...game, interestedNames: [person.name] }], total: 48, suggestions: 3, hasMore: true, canAct: true, shareCollection: false, shareWishes: false, myDates: person.dates, updatedAt: "2026-09-23T12:00:00Z" };
+const person = { id: "owner", name: "Виктор", dates: ["2026-09-24"], contactUrl: "tg://user?id=81003" };
+const result = { items: [{ ...game, interestedNames: [person.name], interestedPeople: [person] }], total: 48, suggestions: 3, hasMore: true, canAct: true, shareCollection: false, shareWishes: false, myDates: person.dates, updatedAt: "2026-09-23T12:00:00Z" };
 const detail = { item: game, interested: [person], anonymousCount: 7, owners: [], requests: [], canAct: true, myDates: person.dates };
 const visible = (selector: string) => [...host.querySelectorAll<HTMLElement>(selector)].filter(x => !x.closest("[hidden]"));
 async function click(text: string) { const button = visible("button").find(x => x.getAttribute("aria-label") === text || x.textContent?.trim() === text || x.getAttribute("role") === "tab" && x.textContent?.startsWith(`${text} ·`) || x.querySelector("strong")?.textContent === text); expect(button, text).toBeTruthy(); await act(async () => button!.click()); }
@@ -42,12 +42,16 @@ it("defaults to all, keeps picker closed, sends filters and pagination to the se
   expect(api).toHaveBeenCalledWith(expect.stringContaining("view=outgoing"));
 });
 
-it.each(["cards", "compact", "grid"])("shows visible names and the anonymous count in %s wish cards", async view => {
+it.each(["cards", "compact", "grid"])("links visible names and keeps the anonymous count in %s wish cards", async view => {
   await mount();
   const picker = host.querySelector<HTMLSelectElement>('[aria-label="Вид списка игр"]')!;
   await act(async () => { picker.value = view; picker.dispatchEvent(new Event("change", { bubbles: true })); });
   const card = host.querySelector(".wish-card")!;
-  expect(card.textContent).toContain("Виктор");
+  const link = card.querySelector<HTMLAnchorElement>(".wish-interest-preview a")!;
+  expect(link?.textContent).toBe("Виктор");
+  expect(link.closest("button")).toBeNull();
+  await act(async () => link.click());
+  expect(telegram.openContact).toHaveBeenCalledWith(person.contactUrl);
   expect(card.textContent).toContain("Анонимно: 7");
   expect(vi.mocked(api).mock.calls.some(([path]) => path.includes("&game="))).toBe(false);
 });
@@ -77,7 +81,11 @@ it("keeps loaded cards through refresh and error, and never posts during reads",
 it("game to participant to game and back retains list mode and filters", async () => {
   await mount(); await applyFilter("Нужна коробка"); await click(game.game.name);
   expect(visible("h1, h2")[0].textContent).toBe(game.game.name);
-  await click("Виктор"); expect(visible("h1, h2")[0].textContent).toBe("Виктор");
+  const link = visible('[data-wish-section="interested"] a')[0];
+  expect(link?.textContent).toBe("Виктор");
+  await act(async () => link.click());
+  expect(telegram.openContact).toHaveBeenCalledWith(person.contactUrl);
+  await click("Профиль в OiynQ: Виктор"); expect(visible("h1, h2")[0].textContent).toBe("Виктор");
   await click(game.game.name); await click("Назад"); expect(visible("h1, h2")[0].textContent).toBe("Виктор");
   await click("Назад"); await click("Назад");
   expect(visible('[aria-label="Убрать: Нужна коробка"]')[0].textContent).toContain("Нужна коробка");

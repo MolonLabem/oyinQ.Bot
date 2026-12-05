@@ -22,13 +22,17 @@ public sealed record CatalogQuery(string? Search, int? Players, IReadOnlyCollect
 public sealed record LocalizedTaxonomyItem(long BggId, string Name);
 public sealed record CatalogImportMember(Guid ProfileId, string DisplayName);
 public sealed record CatalogProviderFilter(long ParticipantId, string DisplayName);
+public sealed record WishInterestPerson(string Name, string? ContactUrl);
 public sealed record GameListItemResponse(long BggId, string Name, string? OriginalName, string? ThumbnailImageUrl,
     GameType Type, string TypeName, IReadOnlyList<string> TypeNames,
     int? MinPlayers, int? MaxPlayers, string? BestPlayers,
     string AvailabilitySummary, bool IsDefinitelyAvailable,
     bool NeedsProviderCoordination, int ScheduledGatherings = 0, int RecordedPlays = 0, bool IsWished = false, bool CanWish = true, IReadOnlyList<ClubCollectionExpansion>? Expansions = null, PlayerCountRange? ExpansionPlayerRange = null, ComplexityInfo? ComplexityInfo = null,
     int? MinPlayTimeMinutes = null, int? MaxPlayTimeMinutes = null, decimal? BggRating = null, int CompletedGatherings = 0, bool ImportedExpansionsOnly = false,
-    int? InterestedParticipants = null, IReadOnlyList<string>? InterestedNames = null);
+    int? InterestedParticipants = null, IReadOnlyList<WishInterestPerson>? InterestedPeople = null)
+{
+    public IReadOnlyList<string>? InterestedNames => InterestedPeople?.Select(person => person.Name).ToArray();
+}
 public sealed record GameAvailabilityResponse(bool IsInBaseCollection, IReadOnlyList<CampCatalogProvider> Providers,
     bool HasCommittedProvider, bool IsOwned = false);
 public sealed record GameDetailsResponse(long BggId, string Name, string? OriginalName, string? ImageUrl, string? Description,
@@ -45,7 +49,10 @@ public sealed record CatalogFilterOptions(IReadOnlyList<LocalizedTaxonomyItem> C
 public sealed record GameCatalogResponse(IReadOnlyList<GameListItemResponse> Items, CatalogFilterOptions Filters, int Total = 0,
     bool RatingsPending = false, bool RatingsUnavailable = false);
 public sealed record GameDemand(ClubCollectionGame Game, int InterestedParticipants, int ScheduledGatherings, string AvailabilitySummary,
-    IReadOnlyList<string> InterestedNames);
+    IReadOnlyList<WishInterestPerson> InterestedPeople)
+{
+    public IReadOnlyList<string> InterestedNames => InterestedPeople.Select(person => person.Name).ToArray();
+}
 
 public sealed class GameNotInCollectionException(long bggId)
     : KeyNotFoundException($"Игра BGG {bggId} отсутствует в коллекции сообщества.")
@@ -73,14 +80,15 @@ public sealed class GameCatalogService(AppDbContext dbContext, EffectiveCampCata
             var game = available?.Game ?? ClubCollectionSerializer.Deserialize(group.Last().SnapshotJson).Games.Single() with { Expansions = [] };
             return new GameDemand(game, group.Select(x => x.ParticipantId).Distinct().Count(), planned.GetValueOrDefault(group.Key),
                 available is null ? "Коробка пока не подтверждена" : GameProviderService.Describe(mode == BotMode.Club && available.IsInBaseCollection, available.Providers).Summary,
-                mode == BotMode.Club ? ClubWishNames(group.Select(x => x.Participant)) : []);
+                mode == BotMode.Club ? ClubWishPeople(group.Select(x => x.Participant)) : []);
         }).OrderBy(x => x.ScheduledGatherings > 0).ThenByDescending(x => x.InterestedParticipants).ThenBy(x => x.Game.Name).ThenBy(x => x.Game.BggId).ToArray();
     }
 
-    private static string[] ClubWishNames(IEnumerable<Participant> participants) => participants.Select(person =>
+    private static WishInterestPerson[] ClubWishPeople(IEnumerable<Participant> participants) => participants.Select(person => new WishInterestPerson(
         string.IsNullOrWhiteSpace(person.PreferredDisplayName) && string.IsNullOrWhiteSpace(person.DisplayName)
-            && string.IsNullOrWhiteSpace(person.TelegramUsername) ? "Участник клуба" : ParticipantPresentation.GetDisplayName(person))
-        .Order(StringComparer.OrdinalIgnoreCase).ToArray();
+            && string.IsNullOrWhiteSpace(person.TelegramUsername) ? "Участник клуба" : ParticipantPresentation.GetDisplayName(person),
+        ParticipantPresentation.GetContactUrl(person)))
+        .OrderBy(person => person.Name, StringComparer.OrdinalIgnoreCase).ToArray();
 
     public async Task<ClubCollectionGame> DemandGameAsync(string key, BotMode mode, long telegramUserId, long bggId, CancellationToken ct)
     {
@@ -225,21 +233,21 @@ public sealed class GameCatalogService(AppDbContext dbContext, EffectiveCampCata
                 .ThenByDescending(value => completed.GetValueOrDefault(value.Game.BggId))
                 .ThenBy(value => value.Game.Name, StringComparer.OrdinalIgnoreCase).ThenBy(value => value.Game.BggId)
         };
-        Dictionary<long, string[]>? wishNames = null;
+        Dictionary<long, WishInterestPerson[]>? wishPeople = null;
         if (mode == BotMode.Club && query.Ownership == "wishes")
         {
             var ownGameIds = filtered.Select(item => item.Game.BggId).ToArray();
             var wishes = await dbContext.GameWishes.AsNoTracking()
                 .Where(wish => wish.CommunityKey == communityKey && ownGameIds.Contains(wish.BggId) && wish.Participant.DeletedAt == null)
                 .Select(wish => new { wish.BggId, wish.Participant }).ToArrayAsync(cancellationToken);
-            wishNames = wishes.GroupBy(wish => wish.BggId)
-                .ToDictionary(group => group.Key, group => ClubWishNames(group.Select(wish => wish.Participant)));
+            wishPeople = wishes.GroupBy(wish => wish.BggId)
+                .ToDictionary(group => group.Key, group => ClubWishPeople(group.Select(wish => wish.Participant)));
         }
         var items = filtered.Select(x =>
         {
             var id = x.Game.BggId;
-            var names = wishNames?.GetValueOrDefault(id, []);
-            return ToListItem(x, mode) with { InterestedParticipants = names?.Length, InterestedNames = names,
+            var people = wishPeople?.GetValueOrDefault(id, []);
+            return ToListItem(x, mode) with { InterestedParticipants = people?.Length, InterestedPeople = people,
                 ScheduledGatherings = planned.GetValueOrDefault(id), RecordedPlays = played.GetValueOrDefault(id),
                 CompletedGatherings = completed.GetValueOrDefault(id), BggRating = ratings.Values.GetValueOrDefault(id) };
         }).ToArray();

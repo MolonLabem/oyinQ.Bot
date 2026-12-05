@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { ApiError, api } from "../../api/client";
-import type { Community, GameDetails } from "../../api/types";
+import type { Community, GameDetails, WishInterestData } from "../../api/types";
 import { formatDate } from "../../app/format";
 import { collectionMissingMessage } from "../../app/collectionNavigation";
 import { GameDescription, GameOverview } from "../../components/GameOverview";
@@ -11,7 +11,7 @@ import { useAsync } from "../../hooks/useAsync";
 import { useBackButton } from "../../hooks/useBackButton";
 import { GameGatherings } from "./GameGatherings";
 
-export function GameDetail({ community, bggId, attendanceDate, back, createGathering, openGathering, openCampWishlist, openPerson, interestedNames, onWishChanged }: { createGathering?: (id: number) => void; openGathering?: (id: string) => void; community: Community; bggId: number; attendanceDate?: string; back: () => void; openCampWishlist?: () => void; openPerson?: (id: string) => void; interestedNames?: readonly string[] | null; onWishChanged?: () => void }) {
+export function GameDetail({ community, bggId, attendanceDate, back, createGathering, openGathering, openCampWishlist, openPerson, wishInterest, onWishChanged }: { createGathering?: (id: number) => void; openGathering?: (id: string) => void; community: Community; bggId: number; attendanceDate?: string; back: () => void; openCampWishlist?: () => void; openPerson?: (id: string) => void; wishInterest?: WishInterestData; onWishChanged?: () => void }) {
   const state = useAsync(() => api<GameDetails>(`/catalog/${bggId}?community=${encodeURIComponent(community.key)}${attendanceDate ? `&attendanceDate=${encodeURIComponent(attendanceDate)}` : ""}`), [community.key, bggId, attendanceDate]);
   const gatherings = useRef<HTMLDivElement>(null);
   useBackButton(true, back);
@@ -29,7 +29,7 @@ export function GameDetail({ community, bggId, attendanceDate, back, createGathe
         {game.canWish !== false && <WishButton key={bggId} communityKey={community.key} bggId={bggId} initial={game.isWished} changed={onWishChanged} />}
       </div>
     </GameOverview>
-    <WishInterestList names={interestedNames} />
+    <WishInterestList interest={wishInterest} />
     {hasGatherings && gatheringList}
     {community.mode === "Camp" && game.canWish !== false && <button onClick={openCampWishlist}>Кто хочет сыграть · Попросить привезти</button>}
     <section className="content-section detail-section">{community.mode === "Club" ? <p className={`availability${game.availability.isInBaseCollection || game.availability.isOwned ? " success" : ""}`}>Коробка · {game.availability.isInBaseCollection ? "Есть в клубе" : "Нет в коллекции клуба"}{game.availability.isOwned && " · Есть у вас"}</p> : <><h2>Кто привезёт игру{attendanceDate ? ` · ${formatDate(attendanceDate)}` : ""}</h2>{game.availability.isOwned && <Notice kind="success">Есть у вас</Notice>}{game.availability.isInBaseCollection && <Notice kind="success">✓ Есть в коллекции клуба</Notice>}{game.availability.providers.length > 0 && <><h3>Кто может привезти</h3><ul className="provider-list">{game.availability.providers.map(provider => <li key={provider.participantId}><span>{provider.commitment === "Bringing" ? "✓ " : ""}<>{provider.publicId && openPerson ? <button className="person-link" onClick={() => openPerson(provider.publicId!)}>{provider.displayName}</button> : <ContactLink url={provider.contactUrl}>{provider.displayName}</ContactLink>}</>{provider.city ? ` (${provider.city})` : ""}</span><span className={`provider-status${provider.commitment === "Bringing" ? " success" : ""}`}>{provider.commitment === "Bringing" ? "точно привезёт" : "может привезти"}{provider.availableDates?.length ? ` · ${provider.availableDates.map(formatDate).join(", ")}` : ""}</span></li>)}</ul></>}{!game.availability.isInBaseCollection && !game.availability.hasCommittedProvider && game.availability.providers.length === 0 && <Notice kind="warning">Пока никто не подтвердил коробку. Сбор всё равно можно создать.</Notice>}{!game.availability.isInBaseCollection && !game.availability.hasCommittedProvider && game.availability.providers.length > 1 && <Notice kind="warning">Нужно решить, кто привезёт игру.</Notice>}</>}</section>

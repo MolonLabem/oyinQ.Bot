@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../../api/client";
-import type { ClubGame } from "../../api/types";
+import type { ClubGame, WishInterestData } from "../../api/types";
 import { Card, Empty, ErrorState, Loading } from "../../components/Ui";
 import { GameCard } from "../../components/GameCard";
 import { WishInterestList, WishInterestPreview } from "../../components/WishInterest";
@@ -11,7 +11,7 @@ import { ClubWishActions, ClubWishPlanning, ClubWishStatus, useClubWishPlanning,
 import { BrowseFilterButton, GameBrowseSearch, useGameView } from "../../components/GameBrowseView";
 import { findClubWishes, useClubWishFilters } from "./WishBrowseFilters";
 
-type Demand = { game: ClubGame; interestedParticipants: number; interestedNames?: string[]; scheduledGatherings: number; availabilitySummary: string };
+type Demand = WishInterestData & { game: ClubGame; interestedParticipants: number; scheduledGatherings: number; availabilitySummary: string };
 
 export function CommunityDemand({ communityKey, timeZone, create, open }: WishPlanningActions & {
   communityKey: string; timeZone: string;
@@ -41,16 +41,16 @@ export function CommunityDemand({ communityKey, timeZone, create, open }: WishPl
     <div className="stack" data-game-view={view}>{matches.map(({ game, demand }) => <Card key={game.bggId} className="club-wish wish-card">
       <GameCard game={game} view={view} embedded context="wishlist" open={() => setViewedGame(game)}
         secondary={demand && <span>Хотят сыграть: {demand.interestedParticipants}{demand.scheduledGatherings > 0 && ` · Сборов: ${demand.scheduledGatherings}`}</span>}>
-        {demand && <WishInterestPreview total={demand.interestedParticipants} names={demand.interestedNames} />}
         {view !== "cards" && <ClubWishStatus polls={planning.byGame.get(game.bggId)} />}
         {demand?.availabilitySummary && <span className="availability">{demand.availabilitySummary}</span>}
       </GameCard>
+      {demand && <WishInterestPreview total={demand.interestedParticipants} interest={demand} />}
       <ClubWishActions view={view} gameName={game.name}>
         <ClubWishPlanning game={game} communityKey={communityKey} timeZone={timeZone} planning={planning} canPropose={Boolean(demand)} create={create} open={open} />
       </ClubWishActions>
     </Card>)}</div>
     {viewedGame && <GameSnapshotDialog game={viewedGame} community={communityKey} close={() => setViewedGame(undefined)}>
-      <WishInterestList names={groups.get(viewedGame.bggId)?.demand?.interestedNames} />
+      <WishInterestList interest={groups.get(viewedGame.bggId)?.demand} />
     </GameSnapshotDialog>}
   </section>;
 }

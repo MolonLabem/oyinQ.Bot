@@ -33,7 +33,9 @@ async function searchWishes(value: string) {
 }
 
 it.each(["community", "personal"])("shows who wants to play on %s wish cards", async scope => {
-  const interest = { interestedParticipants: 4, interestedNames: ["Анна", "Борис", "Вера", "Глеб"] };
+  const interestedNames = ["Анна", "Борис", "Вера", "Глеб"];
+  const interest = { interestedParticipants: 4, interestedNames,
+    interestedPeople: interestedNames.map(name => ({ name, contactUrl: name === "Анна" ? "https://t.me/test_anna?profile" : null })) };
   vi.mocked(api).mockImplementation(async path => path.startsWith("/catalog/demand") ? [{ game, ...interest }]
     : path.startsWith("/catalog?") ? { items: [{ ...game, ...interest, isWished: true }] } : []);
   await act(async () => root.render(scope === "community" ? <CommunityDemand communityKey="club" timeZone="UTC" /> :
@@ -42,6 +44,9 @@ it.each(["community", "personal"])("shows who wants to play on %s wish cards", a
   expect(card.textContent).toContain("Анна, Борис, Вера");
   expect(card.textContent).toContain("ещё 1");
   expect(card.textContent).not.toContain("Глеб");
+  const link = card.querySelector<HTMLAnchorElement>(".wish-interest-preview a");
+  expect(link?.getAttribute("href")).toBe("https://t.me/test_anna?profile");
+  expect(link?.closest("button")).toBeNull();
 });
 
 it.each(["community", "personal"])("applies demand filters and sorting to every %s wish", async scope => {

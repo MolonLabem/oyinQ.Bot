@@ -37,9 +37,9 @@ export function WishlistPanel({ community, bggAvailable, create, open }: WishPla
       : !matches.length ? <Empty>{query.trim() ? "По вашему запросу ничего не найдено." : "Нет игр с такими фильтрами."}</Empty>
       : <div className="stack" data-game-view={view}>{matches.map(({ game }) => <Card className="wish-card" key={game.bggId}>
         <GameCard view={view} embedded game={game} context="wishlist" secondary={game.interestedParticipants != null ? <span>Хотят сыграть: {game.interestedParticipants}</span> : undefined} open={() => setDetail(game.bggId)}>
-          <WishInterestPreview total={game.interestedParticipants ?? 0} names={game.interestedNames} />
           {view !== "cards" && <ClubWishStatus polls={planning.byGame.get(game.bggId)} />}
         </GameCard>
+        <WishInterestPreview total={game.interestedParticipants ?? 0} interest={game} />
         <ClubWishActions view={view} gameName={game.name}>
         <ClubWishPlanning game={game} communityKey={community.key} timeZone={community.timeZoneId} planning={planning}
           canPropose={game.canWish !== false} create={create} open={open} />
@@ -47,7 +47,7 @@ export function WishlistPanel({ community, bggAvailable, create, open }: WishPla
         </ClubWishActions></Card>)}</div>}
   </section></BackButtonScope></div>{detail !== undefined && <GameDetail community={community} bggId={detail} createGathering={create}
     openGathering={open} back={() => setDetail(undefined)} onWishChanged={state.reload}
-    interestedNames={state.data?.items.find(game => game.bggId === detail)?.interestedNames} />}</>;
+    wishInterest={state.data?.items.find(game => game.bggId === detail)} />}</>;
 }
 
 function AddClubWish({ community, bggAvailable, changed }: { community: Community; bggAvailable: boolean; changed: () => void }) {

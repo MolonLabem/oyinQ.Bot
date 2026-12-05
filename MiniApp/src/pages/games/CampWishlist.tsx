@@ -8,8 +8,8 @@ import { useRefresh } from "../../hooks/useRefreshOnActivity";
 import { useCampWishlistAction } from "../../hooks/useCampWishlistAction";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
-import type { ClubGame, Community, Contribution } from "../../api/types";
-import { Pagination, BackButton, Card, Empty, ErrorState, Loading, Notice, Tabs } from "../../components/Ui";
+import type { ClubGame, Community, Contribution, WishInterestData, WishInterestPerson } from "../../api/types";
+import { Pagination, BackButton, Card, ContactLink, Empty, ErrorState, Loading, Notice, Tabs } from "../../components/Ui";
 import { WishButton } from "../../components/Wishlist";
 import { GamePicker } from "../../components/GamePicker";
 import { useAsync, useDebouncedValue } from "../../hooks/useAsync";
@@ -22,9 +22,9 @@ import { BrowseSearch } from "../../components/BrowseSearch";
 import { WishDemandFields, wishSortLabels } from "./WishBrowseFilters";
 import { BrowseFilterButton, GameBrowseSearch, useGameView, type GameView } from "../../components/GameBrowseView";
 
-type Person = { id: string; name: string; dates: string[] };
+type Person = WishInterestPerson & { id: string; dates: string[] };
 type Owner = { person: Person; status: string; dates: string[]; requestState: string; isMe: boolean };
-export type WishGame = { game: ClubGame; interestedParticipants: number; interestedNames?: string[] | null; otherInterested: number; isWished: boolean; isOwned: boolean; confirmed: boolean; boxSummary: string; scheduledGatherings: number; myStatus?: string; myAllAttendanceDays?: boolean; myAvailableDates?: string[] };
+export type WishGame = WishInterestData & { game: ClubGame; interestedParticipants: number; otherInterested: number; isWished: boolean; isOwned: boolean; confirmed: boolean; boxSummary: string; scheduledGatherings: number; myStatus?: string; myAllAttendanceDays?: boolean; myAvailableDates?: string[] };
 type ListResult = { items: WishGame[]; total: number; suggestions: number; hasMore: boolean; canAct: boolean; shareCollection: boolean; shareWishes: boolean; myDates: string[]; updatedAt: string };
 type Outgoing = { bggId: number; name: string; owner: Person; dates: string[]; state: string; canCancel: boolean };
 type Detail = { item: WishGame; interested: Person[]; anonymousCount: number; owners: Owner[]; canAct: boolean; myDates: string[]; requests: Outgoing[]; askedMe?: Person[]; shortDescriptionRu?: string | null };
@@ -100,12 +100,10 @@ function CampWishBrowser(props: Props) {
 
 function WishCard({ item, open, view, ...box }: { view: GameView; item: WishGame; open: (section?: string) => void; communityKey: string; canAct: boolean; changed: () => Promise<boolean>; beforeChange?: () => (() => void) | undefined }) {
   return <div data-box-game={item.game.bggId}><Card className="wish-card"><GameCard embedded view={view} game={item.game} context="wishlist" open={() => open()}
-    secondary={view !== "cards" ? <><span>Хотят сыграть: {item.interestedParticipants}{item.isWished && " · Вы тоже"}</span><WishInterestPreview total={item.interestedParticipants} names={item.interestedNames} /></> : undefined}>{item.isOwned && <span className="game-card-secondary">Есть у вас</span>}{view !== "cards" && <span className="wish-box-summary">{item.boxSummary}</span>}</GameCard>
-    {view === "cards" && <>
-      <div className="wish-card-activity"><button className="person-link" onClick={() => open("interested")}>Хотят сыграть: {item.interestedParticipants}{item.isWished ? " · Вы тоже" : ""}</button><span>Сборов: {item.scheduledGatherings}</span></div>
-      <WishInterestPreview total={item.interestedParticipants} names={item.interestedNames} />
-      <p>{item.boxSummary}</p>
-    </>}
+    secondary={view !== "cards" ? <span>Хотят сыграть: {item.interestedParticipants}{item.isWished && " · Вы тоже"}</span> : undefined}>{item.isOwned && <span className="game-card-secondary">Есть у вас</span>}{view !== "cards" && <span className="wish-box-summary">{item.boxSummary}</span>}</GameCard>
+    {view === "cards" && <div className="wish-card-activity"><button className="person-link" onClick={() => open("interested")}>Хотят сыграть: {item.interestedParticipants}{item.isWished ? " · Вы тоже" : ""}</button><span>Сборов: {item.scheduledGatherings}</span></div>}
+    <WishInterestPreview total={item.interestedParticipants} interest={item} />
+    {view === "cards" && <p>{item.boxSummary}</p>}
     {item.isOwned ? <WishBoxControl item={item} compact={view !== "cards"} {...box} /> : <button onClick={() => open(item.scheduledGatherings ? "gatherings" : item.confirmed ? "create" : "owners")}>{item.scheduledGatherings ? "Посмотреть сборы" : item.confirmed ? "Организовать сбор" : "Попросить привезти"}</button>}
   </Card></div>;
 }
@@ -147,7 +145,14 @@ function WishDetail({ community, id, create, openGathering, openProfile, section
     {data.requests?.length > 0 && <section><h3>Ваши просьбы</h3>{data.requests.map(r => <RequestResult key={r.owner.id} communityKey={community.key} request={r} canAct={data.canAct} changed={state.reload} openProfile={openProfile} />)}</section>}
     <div data-wish-section="gatherings">{openGathering && <GameGatherings preserveScroll communityKey={community.key} bggId={id} open={openGathering} />}</div>
     <section data-wish-section="owners"><h3>Кто может привезти</h3>{!data.owners.length && <p>Коробку пока не нашли.</p>}{data.owners.slice(0, ownerLimit).map(owner => <OwnerRow key={owner.person.id} community={community} id={id} gameName={item.game.name} owner={owner} canAct={data.canAct} myDates={data.myDates} openProfile={openProfile} changed={state.reload} />)}{data.owners.length > ownerLimit && <button onClick={() => setOwnerLimit(ownerLimit + 12)}>Показать ещё</button>}</section>
-    <section data-wish-section="interested"><h3>Кто хочет сыграть · {item.interestedParticipants}</h3>{data.interested.slice(0, limit).map(p => <button className="person-link" key={p.id} onClick={() => openProfile(p.id)}>{p.name}</button>)}{data.anonymousCount > 0 && <p className="muted">Ещё {data.anonymousCount} анонимно.</p>}{data.interested.length > limit && <button onClick={() => setLimit(limit + 12)}>Показать ещё</button>}</section>
+    <section data-wish-section="interested"><h3>Кто хочет сыграть · {item.interestedParticipants}</h3>
+      {data.interested.length > 0 && <ul className="wish-interest-people">{data.interested.slice(0, limit).map(person => <li key={person.id}>
+        <ContactLink url={person.contactUrl ?? undefined}>{person.name}</ContactLink>
+        <button type="button" className="person-link" aria-label={`Профиль в OiynQ: ${person.name}`} onClick={() => openProfile(person.id)}>Профиль в OiynQ</button>
+      </li>)}</ul>}
+      {data.anonymousCount > 0 && <p className="muted">Ещё {data.anonymousCount} анонимно.</p>}
+      {data.interested.length > limit && <button onClick={() => setLimit(limit + 12)}>Показать ещё</button>}
+    </section>
     <GameDescription game={{ ...item.game, shortDescriptionRu: data.shortDescriptionRu }} />
   </div>;
 }
