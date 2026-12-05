@@ -82,12 +82,14 @@ public sealed class ConnectedPlanningTests
     {
         await using var f = new PlanningFixture(); var seed = f.Gathering("club", f.Clock.Now.AddDays(-3)); seed.Status = GatheringStatus.Cancelled;
         var json = ClubCollectionSerializer.Serialize(new(2, [Game()]));
+        f.Other.PreferredDisplayName = "Женя";
         f.Db.GameWishes.Add(new() { CommunityKey = "club", Participant = f.Other, BggId = 42, SnapshotJson = json });
         f.Db.GameWishes.Add(new() { CommunityKey = "other", Participant = f.Me, BggId = 99, SnapshotJson = ClubCollectionSerializer.Serialize(new(2, [Game() with { BggId = 99 }])) });
         await f.Db.SaveChangesAsync();
         var catalog = new GameCatalogService(f.Db, null!, f.Clock);
         var demand = Assert.Single(await catalog.DemandAsync("club", BotMode.Club, f.Me.TelegramUserId, default));
         Assert.Equal(42, demand.Game.BggId); Assert.Equal(1, demand.InterestedParticipants); Assert.Equal(0, demand.ScheduledGatherings);
+        Assert.Equal("Женя", Assert.Single(demand.InterestedNames));
         Assert.Empty(await catalog.LoadClubAsync("club", f.Me.TelegramUserId, default));
         var created = await Management(f).CreateAsync(seed.Community.ToBotCommunity(), new(f.Me.TelegramUserId),
             new("club", "demand", 42, [], f.Clock.Now.AddHours(1), 1, 2, 4, null, true), default);
@@ -102,6 +104,9 @@ public sealed class ConnectedPlanningTests
         var ownWish = Assert.Single((await catalog.ListAsync("club", BotMode.Club, f.Me.TelegramUserId, query, default)).Items);
         Assert.Equal(42L, ownWish.BggId);
         Assert.Equal(2, ownWish.InterestedParticipants);
+        Assert.Equal(2, ownWish.InterestedNames!.Count);
+        Assert.Contains("Женя", ownWish.InterestedNames);
+        Assert.Contains(ParticipantPresentation.GetDisplayName(f.Me), ownWish.InterestedNames);
     }
 
     [Fact]

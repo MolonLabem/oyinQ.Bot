@@ -909,6 +909,9 @@ button.collection-delete::before { content: ""; position: absolute; inset: 6px; 
 .wish-card-activity { display: flex; align-items: center; flex-wrap: wrap; gap: 0 12px; font-size: var(--font-small); color: var(--muted); }
 .wish-card-activity > button { min-height: 44px; padding: 0; border: 0; background: transparent; box-shadow: none; font-size: inherit; }
 .wish-card-activity > span { padding-block: 4px; }
+.wish-interest-preview { display: block; min-width: 0; color: var(--muted); font-size: var(--font-small); overflow-wrap: anywhere; }
+.browse-game-meta .wish-interest-preview { flex-basis: 100%; font-size: inherit; }
+.wish-interest-list { overflow-wrap: anywhere; }
 .notification-essential { font-size: var(--font-small); color: var(--muted); line-height: 1.5; }
 .notification-essential summary { min-height: 44px; align-content: center; cursor: pointer; color: var(--color-accent-ink); }
 .notification-essential p { margin-block: 0 8px; }

@@ -1,4 +1,5 @@
 import { GameCard } from "../../components/GameCard";
+import { WishInterestPreview } from "../../components/WishInterest";
 import { RefreshButton } from "../../components/RefreshButton";
 import { GameDescription, GameOverview } from "../../components/GameOverview";
 import { formatCalendarDate, formatTime } from "../../app/format";
@@ -23,7 +24,7 @@ import { BrowseFilterButton, GameBrowseSearch, useGameView, type GameView } from
 
 type Person = { id: string; name: string; dates: string[] };
 type Owner = { person: Person; status: string; dates: string[]; requestState: string; isMe: boolean };
-export type WishGame = { game: ClubGame; interestedParticipants: number; otherInterested: number; isWished: boolean; isOwned: boolean; confirmed: boolean; boxSummary: string; scheduledGatherings: number; myStatus?: string; myAllAttendanceDays?: boolean; myAvailableDates?: string[] };
+export type WishGame = { game: ClubGame; interestedParticipants: number; interestedNames?: string[] | null; otherInterested: number; isWished: boolean; isOwned: boolean; confirmed: boolean; boxSummary: string; scheduledGatherings: number; myStatus?: string; myAllAttendanceDays?: boolean; myAvailableDates?: string[] };
 type ListResult = { items: WishGame[]; total: number; suggestions: number; hasMore: boolean; canAct: boolean; shareCollection: boolean; shareWishes: boolean; myDates: string[]; updatedAt: string };
 type Outgoing = { bggId: number; name: string; owner: Person; dates: string[]; state: string; canCancel: boolean };
 type Detail = { item: WishGame; interested: Person[]; anonymousCount: number; owners: Owner[]; canAct: boolean; myDates: string[]; requests: Outgoing[]; askedMe?: Person[]; shortDescriptionRu?: string | null };
@@ -99,8 +100,12 @@ function CampWishBrowser(props: Props) {
 
 function WishCard({ item, open, view, ...box }: { view: GameView; item: WishGame; open: (section?: string) => void; communityKey: string; canAct: boolean; changed: () => Promise<boolean>; beforeChange?: () => (() => void) | undefined }) {
   return <div data-box-game={item.game.bggId}><Card className="wish-card"><GameCard embedded view={view} game={item.game} context="wishlist" open={() => open()}
-    secondary={view !== "cards" ? <span>Хотят сыграть: {item.interestedParticipants}{item.isWished && " · Вы тоже"}</span> : undefined}>{item.isOwned && <span className="game-card-secondary">Есть у вас</span>}{view !== "cards" && <span className="wish-box-summary">{item.boxSummary}</span>}</GameCard>
-    {view === "cards" && <div className="wish-card-activity"><button className="person-link" onClick={() => open("interested")}>Хотят сыграть: {item.interestedParticipants}{item.isWished ? " · Вы тоже" : ""}</button><span>Сборов: {item.scheduledGatherings}</span></div>}{view === "cards" && <p>{item.boxSummary}</p>}
+    secondary={view !== "cards" ? <><span>Хотят сыграть: {item.interestedParticipants}{item.isWished && " · Вы тоже"}</span><WishInterestPreview total={item.interestedParticipants} names={item.interestedNames} /></> : undefined}>{item.isOwned && <span className="game-card-secondary">Есть у вас</span>}{view !== "cards" && <span className="wish-box-summary">{item.boxSummary}</span>}</GameCard>
+    {view === "cards" && <>
+      <div className="wish-card-activity"><button className="person-link" onClick={() => open("interested")}>Хотят сыграть: {item.interestedParticipants}{item.isWished ? " · Вы тоже" : ""}</button><span>Сборов: {item.scheduledGatherings}</span></div>
+      <WishInterestPreview total={item.interestedParticipants} names={item.interestedNames} />
+      <p>{item.boxSummary}</p>
+    </>}
     {item.isOwned ? <WishBoxControl item={item} compact={view !== "cards"} {...box} /> : <button onClick={() => open(item.scheduledGatherings ? "gatherings" : item.confirmed ? "create" : "owners")}>{item.scheduledGatherings ? "Посмотреть сборы" : item.confirmed ? "Организовать сбор" : "Попросить привезти"}</button>}
   </Card></div>;
 }

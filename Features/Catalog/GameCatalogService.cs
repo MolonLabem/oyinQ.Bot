@@ -6,6 +6,7 @@ using oyinQ.Bot.Data.Entities;
 using oyinQ.Bot.Features.Collections;
 using oyinQ.Bot.Features.Communities;
 using oyinQ.Bot.Integrations.BoardGameGeek;
+using oyinQ.Bot.Integrations.Telegram;
 
 namespace oyinQ.Bot.Features.Catalog;
 
@@ -26,7 +27,8 @@ public sealed record GameListItemResponse(long BggId, string Name, string? Origi
     int? MinPlayers, int? MaxPlayers, string? BestPlayers,
     string AvailabilitySummary, bool IsDefinitelyAvailable,
     bool NeedsProviderCoordination, int ScheduledGatherings = 0, int RecordedPlays = 0, bool IsWished = false, bool CanWish = true, IReadOnlyList<ClubCollectionExpansion>? Expansions = null, PlayerCountRange? ExpansionPlayerRange = null, ComplexityInfo? ComplexityInfo = null,
-    int? MinPlayTimeMinutes = null, int? MaxPlayTimeMinutes = null, decimal? BggRating = null, int CompletedGatherings = 0, bool ImportedExpansionsOnly = false, int? InterestedParticipants = null);
+    int? MinPlayTimeMinutes = null, int? MaxPlayTimeMinutes = null, decimal? BggRating = null, int CompletedGatherings = 0, bool ImportedExpansionsOnly = false,
+    int? InterestedParticipants = null, IReadOnlyList<string>? InterestedNames = null);
 public sealed record GameAvailabilityResponse(bool IsInBaseCollection, IReadOnlyList<CampCatalogProvider> Providers,
     bool HasCommittedProvider, bool IsOwned = false);
 public sealed record GameDetailsResponse(long BggId, string Name, string? OriginalName, string? ImageUrl, string? Description,
@@ -42,7 +44,8 @@ public sealed record CatalogFilterOptions(IReadOnlyList<LocalizedTaxonomyItem> C
     IReadOnlyList<int>? PlayerCounts = null, IReadOnlyList<CatalogImportMember>? ImportMembers = null);
 public sealed record GameCatalogResponse(IReadOnlyList<GameListItemResponse> Items, CatalogFilterOptions Filters, int Total = 0,
     bool RatingsPending = false, bool RatingsUnavailable = false);
-public sealed record GameDemand(ClubCollectionGame Game, int InterestedParticipants, int ScheduledGatherings, string AvailabilitySummary);
+public sealed record GameDemand(ClubCollectionGame Game, int InterestedParticipants, int ScheduledGatherings, string AvailabilitySummary,
+    IReadOnlyList<string> InterestedNames);
 
 public sealed class GameNotInCollectionException(long bggId)
     : KeyNotFoundException($"Игра BGG {bggId} отсутствует в коллекции сообщества.")
@@ -56,7 +59,9 @@ public sealed class GameCatalogService(AppDbContext dbContext, EffectiveCampCata
     public async Task<IReadOnlyList<GameDemand>> DemandAsync(string key, BotMode mode, long telegramUserId, CancellationToken ct)
     {
         await RequireDemandRegistrationAsync(key, mode, telegramUserId, ct);
-        var wishes = await dbContext.GameWishes.AsNoTracking().Where(x => x.CommunityKey == key).OrderBy(x => x.CreatedAt).ThenBy(x => x.ParticipantId).ToArrayAsync(ct);
+        var query = dbContext.GameWishes.AsNoTracking().Where(x => x.CommunityKey == key);
+        if (mode == BotMode.Club) query = query.Where(x => x.Participant.DeletedAt == null).Include(x => x.Participant);
+        var wishes = await query.OrderBy(x => x.CreatedAt).ThenBy(x => x.ParticipantId).ToArrayAsync(ct);
         var effective = (await LoadAsync(key, mode, telegramUserId, ct)).Where(x => x.IsBaseGame).ToDictionary(x => x.Game.BggId);
         var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
         var snapshots = await GatheringListQuery.Apply(dbContext.GameGatherings.AsNoTracking().Where(x => x.CommunityKey == key), GatheringListScope.Upcoming, now)
@@ -67,9 +72,15 @@ public sealed class GameCatalogService(AppDbContext dbContext, EffectiveCampCata
             var available = effective.GetValueOrDefault(group.Key);
             var game = available?.Game ?? ClubCollectionSerializer.Deserialize(group.Last().SnapshotJson).Games.Single() with { Expansions = [] };
             return new GameDemand(game, group.Select(x => x.ParticipantId).Distinct().Count(), planned.GetValueOrDefault(group.Key),
-                available is null ? "Коробка пока не подтверждена" : GameProviderService.Describe(mode == BotMode.Club && available.IsInBaseCollection, available.Providers).Summary);
+                available is null ? "Коробка пока не подтверждена" : GameProviderService.Describe(mode == BotMode.Club && available.IsInBaseCollection, available.Providers).Summary,
+                mode == BotMode.Club ? ClubWishNames(group.Select(x => x.Participant)) : []);
         }).OrderBy(x => x.ScheduledGatherings > 0).ThenByDescending(x => x.InterestedParticipants).ThenBy(x => x.Game.Name).ThenBy(x => x.Game.BggId).ToArray();
     }
+
+    private static string[] ClubWishNames(IEnumerable<Participant> participants) => participants.Select(person =>
+        string.IsNullOrWhiteSpace(person.PreferredDisplayName) && string.IsNullOrWhiteSpace(person.DisplayName)
+            && string.IsNullOrWhiteSpace(person.TelegramUsername) ? "Участник клуба" : ParticipantPresentation.GetDisplayName(person))
+        .Order(StringComparer.OrdinalIgnoreCase).ToArray();
 
     public async Task<ClubCollectionGame> DemandGameAsync(string key, BotMode mode, long telegramUserId, long bggId, CancellationToken ct)
     {
@@ -214,17 +225,24 @@ public sealed class GameCatalogService(AppDbContext dbContext, EffectiveCampCata
                 .ThenByDescending(value => completed.GetValueOrDefault(value.Game.BggId))
                 .ThenBy(value => value.Game.Name, StringComparer.OrdinalIgnoreCase).ThenBy(value => value.Game.BggId)
         };
-        Dictionary<long, int>? wishCounts = null;
+        Dictionary<long, string[]>? wishNames = null;
         if (mode == BotMode.Club && query.Ownership == "wishes")
         {
             var ownGameIds = filtered.Select(item => item.Game.BggId).ToArray();
-            wishCounts = await dbContext.GameWishes.AsNoTracking()
-                .Where(wish => wish.CommunityKey == communityKey && ownGameIds.Contains(wish.BggId))
-                .GroupBy(wish => wish.BggId).Select(group => new { Id = group.Key, Count = group.Count() })
-                .ToDictionaryAsync(row => row.Id, row => row.Count, cancellationToken);
+            var wishes = await dbContext.GameWishes.AsNoTracking()
+                .Where(wish => wish.CommunityKey == communityKey && ownGameIds.Contains(wish.BggId) && wish.Participant.DeletedAt == null)
+                .Select(wish => new { wish.BggId, wish.Participant }).ToArrayAsync(cancellationToken);
+            wishNames = wishes.GroupBy(wish => wish.BggId)
+                .ToDictionary(group => group.Key, group => ClubWishNames(group.Select(wish => wish.Participant)));
         }
-        var items = filtered.Select(x => ToListItem(x, mode) with { InterestedParticipants = wishCounts?.GetValueOrDefault(x.Game.BggId), ScheduledGatherings = planned.GetValueOrDefault(x.Game.BggId), RecordedPlays = played.GetValueOrDefault(x.Game.BggId),
-            CompletedGatherings = completed.GetValueOrDefault(x.Game.BggId), BggRating = ratings.Values.GetValueOrDefault(x.Game.BggId) }).ToArray();
+        var items = filtered.Select(x =>
+        {
+            var id = x.Game.BggId;
+            var names = wishNames?.GetValueOrDefault(id, []);
+            return ToListItem(x, mode) with { InterestedParticipants = names?.Length, InterestedNames = names,
+                ScheduledGatherings = planned.GetValueOrDefault(id), RecordedPlays = played.GetValueOrDefault(id),
+                CompletedGatherings = completed.GetValueOrDefault(id), BggRating = ratings.Values.GetValueOrDefault(id) };
+        }).ToArray();
         var categories = effective.SelectMany(value => value.Game.CategoryItems ?? [])
             .DistinctBy(value => value.BggId).OrderBy(value => BggTaxonomyCatalog.LocalizeCategory(value))
             .Select(value => new LocalizedTaxonomyItem(value.BggId, BggTaxonomyCatalog.LocalizeCategory(value))).ToArray();

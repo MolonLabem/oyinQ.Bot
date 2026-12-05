@@ -12,14 +12,14 @@ let host: HTMLDivElement; let root: Root;
 const community = { key: "camp", name: "Осенний кэмп", mode: "Camp" as const, timeZoneId: "UTC" };
 const game = { game: { bggId: 42, name: "Немезида с очень длинным названием", originalName: "Nemesis", expansions: [] }, interestedParticipants: 8, otherInterested: 8, isOwned: false, isWished: true, confirmed: false, boxSummary: "Коробку пока не нашли", scheduledGatherings: 0 };
 const person = { id: "owner", name: "Виктор", dates: ["2026-09-24"] };
-const result = { items: [game], total: 48, suggestions: 3, hasMore: true, canAct: true, shareCollection: false, shareWishes: false, myDates: person.dates, updatedAt: "2026-09-23T12:00:00Z" };
+const result = { items: [{ ...game, interestedNames: [person.name] }], total: 48, suggestions: 3, hasMore: true, canAct: true, shareCollection: false, shareWishes: false, myDates: person.dates, updatedAt: "2026-09-23T12:00:00Z" };
 const detail = { item: game, interested: [person], anonymousCount: 7, owners: [], requests: [], canAct: true, myDates: person.dates };
 const visible = (selector: string) => [...host.querySelectorAll<HTMLElement>(selector)].filter(x => !x.closest("[hidden]"));
 async function click(text: string) { const button = visible("button").find(x => x.getAttribute("aria-label") === text || x.textContent?.trim() === text || x.getAttribute("role") === "tab" && x.textContent?.startsWith(`${text} ·`) || x.querySelector("strong")?.textContent === text); expect(button, text).toBeTruthy(); await act(async () => button!.click()); }
 async function mount() { await act(async () => root.render(<CampWishlist community={community} bggAvailable={false} />)); }
 beforeEach(() => {
   vi.stubGlobal("navigator", { languages: ["ru-RU"], language: "ru-RU" });
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); vi.clearAllMocks(); sessionStorage.clear();
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); vi.clearAllMocks(); sessionStorage.clear(); localStorage.clear();
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); }; HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   HTMLElement.prototype.scrollIntoView = vi.fn(); vi.spyOn(window, "scrollTo").mockImplementation(() => {});
   vi.mocked(api).mockImplementation(async path => {
@@ -40,6 +40,16 @@ it("defaults to all, keeps picker closed, sends filters and pagination to the se
   await click("Следующая страница"); expect(api).toHaveBeenLastCalledWith(expect.stringContaining("page=2"));
   await click("Мои"); expect(api).toHaveBeenCalledWith(expect.stringContaining("mode=mine"));
   expect(api).toHaveBeenCalledWith(expect.stringContaining("view=outgoing"));
+});
+
+it.each(["cards", "compact", "grid"])("shows visible names and the anonymous count in %s wish cards", async view => {
+  await mount();
+  const picker = host.querySelector<HTMLSelectElement>('[aria-label="Вид списка игр"]')!;
+  await act(async () => { picker.value = view; picker.dispatchEvent(new Event("change", { bubbles: true })); });
+  const card = host.querySelector(".wish-card")!;
+  expect(card.textContent).toContain("Виктор");
+  expect(card.textContent).toContain("Анонимно: 7");
+  expect(vi.mocked(api).mock.calls.some(([path]) => path.includes("&game="))).toBe(false);
 });
 
 it("keeps one What to bring entry and puts creation before people without requiring a confirmed box", async () => {

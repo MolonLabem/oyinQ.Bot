@@ -32,6 +32,18 @@ async function searchWishes(value: string) {
   });
 }
 
+it.each(["community", "personal"])("shows who wants to play on %s wish cards", async scope => {
+  const interest = { interestedParticipants: 4, interestedNames: ["Анна", "Борис", "Вера", "Глеб"] };
+  vi.mocked(api).mockImplementation(async path => path.startsWith("/catalog/demand") ? [{ game, ...interest }]
+    : path.startsWith("/catalog?") ? { items: [{ ...game, ...interest, isWished: true }] } : []);
+  await act(async () => root.render(scope === "community" ? <CommunityDemand communityKey="club" timeZone="UTC" /> :
+    <WishlistPanel community={{ key: "club", name: "Клуб", mode: "Club", timeZoneId: "UTC" }} bggAvailable={false} />));
+  const card = host.querySelector(".wish-card")!;
+  expect(card.textContent).toContain("Анна, Борис, Вера");
+  expect(card.textContent).toContain("ещё 1");
+  expect(card.textContent).not.toContain("Глеб");
+});
+
 it.each(["community", "personal"])("applies demand filters and sorting to every %s wish", async scope => {
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; };

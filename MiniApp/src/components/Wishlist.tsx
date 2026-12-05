@@ -6,6 +6,7 @@ import { GamePicker } from "./GamePicker";
 import { Card, Empty, ErrorState, Loading } from "./Ui";
 import { ComplexityBadge } from "./ComplexityBadge";
 import { GameCard } from "./GameCard";
+import { WishInterestPreview } from "./WishInterest";
 import { BrowseFilterButton, GameBrowseSearch, useGameView } from "./GameBrowseView";
 import { findClubWishes, useClubWishFilters } from "../pages/games/WishBrowseFilters";
 import { GameDetail } from "../pages/games/GameDetail";
@@ -36,6 +37,7 @@ export function WishlistPanel({ community, bggAvailable, create, open }: WishPla
       : !matches.length ? <Empty>{query.trim() ? "По вашему запросу ничего не найдено." : "Нет игр с такими фильтрами."}</Empty>
       : <div className="stack" data-game-view={view}>{matches.map(({ game }) => <Card className="wish-card" key={game.bggId}>
         <GameCard view={view} embedded game={game} context="wishlist" secondary={game.interestedParticipants != null ? <span>Хотят сыграть: {game.interestedParticipants}</span> : undefined} open={() => setDetail(game.bggId)}>
+          <WishInterestPreview total={game.interestedParticipants ?? 0} names={game.interestedNames} />
           {view !== "cards" && <ClubWishStatus polls={planning.byGame.get(game.bggId)} />}
         </GameCard>
         <ClubWishActions view={view} gameName={game.name}>
@@ -44,7 +46,8 @@ export function WishlistPanel({ community, bggAvailable, create, open }: WishPla
         <WishButton communityKey={community.key} bggId={game.bggId} initial={game.isWished} changed={state.reload} />
         </ClubWishActions></Card>)}</div>}
   </section></BackButtonScope></div>{detail !== undefined && <GameDetail community={community} bggId={detail} createGathering={create}
-    openGathering={open} back={() => setDetail(undefined)} />}</>;
+    openGathering={open} back={() => setDetail(undefined)} onWishChanged={state.reload}
+    interestedNames={state.data?.items.find(game => game.bggId === detail)?.interestedNames} />}</>;
 }
 
 function AddClubWish({ community, bggAvailable, changed }: { community: Community; bggAvailable: boolean; changed: () => void }) {

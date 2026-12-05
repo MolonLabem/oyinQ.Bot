@@ -81,7 +81,9 @@ public sealed class CampVisibilityApiTests
             Assert.True((await Get("")).GetProperty("shareWishes").GetBoolean());
             Assert.Equal(1, (await Get("")).GetProperty("total").GetInt32());
             Assert.Equal("owned", (await Get("&game=99")).GetProperty("owners")[0].GetProperty("status").GetString());
-            Assert.Equal(seed.A.PublicId, (await Get("&game=42")).GetProperty("interested")[0].GetProperty("id").GetGuid());
+            var interested = (await Get("&game=42")).GetProperty("interested")[0];
+            Assert.Equal(seed.A.PublicId, interested.GetProperty("id").GetGuid());
+            Assert.Equal(interested.GetProperty("name").GetString(), (await Get("")).GetProperty("items")[0].GetProperty("interestedNames")[0].GetString());
             var demand = await client.GetFromJsonAsync<JsonElement>("/api/miniapp/catalog/demand" + query);
             Assert.Equal(42, Assert.Single(demand.EnumerateArray()).GetProperty("game").GetProperty("bggId").GetInt64());
             Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/miniapp/catalog/demand/99" + query)).StatusCode);
@@ -97,6 +99,9 @@ public sealed class CampVisibilityApiTests
             Login(seed.Owner.TelegramUserId);
             Assert.Equal(0, (await Get("&game=42")).GetProperty("interested").GetArrayLength());
             Assert.Equal(1, (await Get("&game=42")).GetProperty("anonymousCount").GetInt32());
+            var anonymous = (await Get("")).GetProperty("items")[0];
+            Assert.Equal(1, anonymous.GetProperty("interestedParticipants").GetInt32());
+            Assert.Empty(anonymous.GetProperty("interestedNames").EnumerateArray());
             Assert.False((await Get("&view=profile&mode=wishes&person=" + seed.A.PublicId)).GetProperty("wishesVisible").GetBoolean());
             // Knowing IDs is insufficient: registration and current community access are independently required.
             Login(999999);
