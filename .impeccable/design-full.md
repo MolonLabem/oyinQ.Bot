@@ -16,7 +16,7 @@ colors:
 typography:
   page:
     fontFamily: "Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif"
-    fontSize: "clamp(1.55rem, 4vw, 2rem)"
+    fontSize: "clamp(1.55rem, 1.25rem + 1.5vw, 2rem)"
     fontWeight: 700
     letterSpacing: "-.025em"
   section:
@@ -43,35 +43,35 @@ rounded:
   card: "18px"
   pill: "999px"
 spacing:
-  space-1: "4px"
-  space-2: "8px"
-  space-3: "12px"
-  space-4: "16px"
-  space-5: "24px"
-  space-6: "32px"
+  space-1: ".25rem"
+  space-2: ".5rem"
+  space-3: ".75rem"
+  space-4: "1rem"
+  space-5: "1.5rem"
+  space-6: "2rem"
 components:
   button-primary:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.button-text}"
     rounded: "{rounded.control}"
-    padding: "10px 16px"
+    padding: ".625em 1em"
   button-secondary:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.text}"
     rounded: "{rounded.control}"
-    padding: "10px 16px"
+    padding: ".625em 1em"
   button-ghost:
     rounded: "{rounded.control}"
-    padding: "10px 16px"
+    padding: ".625em 1em"
   button-danger:
     rounded: "{rounded.control}"
-    padding: "10px 16px"
+    padding: ".625em 1em"
   field:
     rounded: "{rounded.control}"
-    padding: "10px 12px"
+    padding: ".625em .75em"
   badge:
     rounded: "{rounded.pill}"
-    padding: "4px 8px"
+    padding: "{spacing.space-1} {spacing.space-2}"
     typography: "{typography.label}"
   card:
     backgroundColor: "{colors.surface}"
@@ -83,7 +83,7 @@ components:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.text}"
     rounded: "{rounded.reading-card}"
-    padding: "16px"
+    padding: "1rem"
 ---
 
 # OyinQ Design System
@@ -112,9 +112,9 @@ Use the established Inter and system sans-serif stack for headings, forms, facts
 
 ## Layout
 
-A sticky community selector and fixed bottom navigation frame a scrolling column. Account for the host’s safe areas above, below and at the edges. Detail pages, gathering forms and profiles center on an 820px reading column. Wider admin lists can use more of the 1400px shell. At narrow widths cards tighten their padding and action rows wrap. A wide screen adds space and can reveal extra roster columns.
+A sticky community selector and fixed bottom navigation frame a scrolling column. Both join the document flow when the available vertical space is very short or the keyboard overlays it. Account for the host’s safe areas above, below and at the edges. Detail pages, gathering forms and profiles center on a 51.25rem reading column. Wider admin lists can use more of the 87.5rem shell. At narrow widths cards tighten their padding and action rows wrap. A wide screen adds space and can reveal extra roster columns.
 
-The spacing scale steps from 4 to 32px. Standard buttons and fields have a 46px minimum height. Small navigation, dialog and icon actions commonly keep a 44px target. Keep focus and list position when returning from game details.
+The spacing scale steps from .25rem to 2rem. Standard buttons and fields have a 2.875rem minimum height and a 44 CSS-pixel target floor. Small navigation, dialog and icon actions commonly keep a 44 CSS-pixel target. Keep focus and list position when returning from game details.
 
 ## Elevation & Depth
 
