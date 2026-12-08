@@ -376,7 +376,14 @@ export function GatheringDetails({ community, id, onBack, onCancelled, editRegis
     setBusy(true); setError(undefined); setAttendanceRequired(false);
     try {
       await gatheringMutation(`/gatherings/${id}/${path}`, json("POST", { communityKey: community.key, reason }));
-      telegram.success(({ join: "Вы записались на сбор", leave: "Вы вышли из сбора", close: "Запись закрыта", reopen: "Запись открыта", cancel: "Сбор отменён", "publication/retry": "Объявление опубликовано" } as Record<string, string>)[path] ?? "Изменения сохранены");
+      if (path === "join") {
+        const refreshed = await state.reloadResult();
+        const status = refreshed?.data.currentUserStatus;
+        if (status === "Waitlisted") telegram.success("Вы в листе ожидания");
+        if (status === "Confirmed") telegram.success("Вы записались на сбор");
+        return true;
+      }
+      telegram.success(({ leave: "Вы вышли из сбора", close: "Запись закрыта", reopen: "Запись открыта", cancel: "Сбор отменён", "publication/retry": "Объявление опубликовано" } as Record<string, string>)[path] ?? "Изменения сохранены");
       if (path === "cancel") onCancelled(); else state.reload();
       return true;
     } catch (e) {

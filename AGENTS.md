@@ -12,6 +12,14 @@
 - Для сквозных исправлений нужны регрессионные сценарии на границах модулей: поиск → выбор → сохранение → повторное чтение → изменение. Проверить и положительный сценарий, и сохранение ограничений авторизации, принадлежности дополнения, вместимости и истории. В отчёте назвать охваченные пути и оставшиеся ограничения; один исправленный экран не означает исправление всей функции.
 - Выбор BGG принадлежит `BggSelectionService`, provider-проекции — `BggGameMapper`, выбор допустимых дополнений — `GatheringExpansionSelection`, диапазон игроков — `PlayerCountRange` и снимку сбора, проверки мутаций — `GatheringRules`. Интерфейс использует общие `GamePicker`, `ExpansionPicker`, `GatheringPlayerLimits`; контракт диапазонов C#/TypeScript проверяется общим `test-data/game-player-ranges.json`. Карта потребителей и совместимость: `docs/game-selection-unification.md`.
 
+## Правила UI
+
+- Каждый элемент и каждое сообщение помогают понять экран, отличить фактическое состояние или выполнить действие. Убирай дубли, псевдостатусы и внутренние детали реализации. Сообщения о результате должны совпадать с фактическим исходом действия.
+- Сохраняй навигацию Mini App, полезную плотность информации и утверждённую дизайн-систему.
+- После существенной правки UI проверь затронутый сценарий в браузере или приложении на поддерживаемых размерах экрана и во всех релевантных состояниях. При изменении взаимодействия проверь управление с клавиатуры и видимость, порядок и восстановление фокуса.
+
+Правила действуют без личного конфига и Impeccable. [LLM UI Smells](https://gist.github.com/birep/bb865b2799d3f86d55fde62d7911afbb)
+
 ## Stabilization invariants
 
 - Gathering creation resolves provider metadata outside the database transaction. Its final mutable community/Camp/attendance checks and current `TimeProvider` time belong inside the local transaction in `GatheringManagementService`, followed by canonical `GatheringRules` validation.
