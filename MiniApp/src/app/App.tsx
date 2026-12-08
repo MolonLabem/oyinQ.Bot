@@ -18,6 +18,7 @@ import { collectionVisitFromGathering, positiveGameId } from "./collectionNaviga
 import { CommunityPicker } from "../components/CommunityPicker";
 import { mainTab, miniAppLaunchContext } from "./launchContext";
 import { useAsync } from "../hooks/useAsync";
+import { useChromeSize } from "../hooks/useChromeSize";
 import { profileDeletedEvent } from "./profileLifecycle";
 import { DeletedProfilePage } from "../pages/profile/ProfileDeletion";
 
@@ -46,6 +47,7 @@ export function App() {
 }
 
 function ActiveApp({ launchContext }: { launchContext: ReturnType<typeof miniAppLaunchContext> }) {
+  const measureHeader = useChromeSize<HTMLElement>("--context-height");
   const discovery = useAsync(() => api<Bootstrap>("/communities"), []);
   const capabilityState = useAsync(() => api<Capabilities>("/capabilities"), []);
   const bootstrap = discovery.error || discovery.loading ? undefined : discovery.data;
@@ -194,13 +196,14 @@ function ActiveApp({ launchContext }: { launchContext: ReturnType<typeof miniApp
       return communityContent(canCreate, needsAttendanceDays);
     }}
   </CampRegistrationGate> : communityContent(true);
-  return <div className="app-shell"><header className="context-bar"><button className="context-button" onClick={() => { setCommunityKey(""); setTab("communities"); setGatheringReturn(undefined); }}><span className={`mode-dot ${community.mode.toLowerCase()}`} /><span className="context-name">{community.name}</span><span className="context-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" focusable="false"><path d="m4 6 4 4 4-4" /></svg></span></button><div className="context-actions">{!capabilities.boardGameGeekAvailable && <span className="bgg-off" title={capabilities.boardGameGeekUnavailableReason}>BGG недоступен</span>}<FullscreenButton /></div></header><div className="content"><div ref={profileSource} role="region" aria-label={tabs.find(item => item.id === activeTab)?.label} tabIndex={-1} hidden={Boolean(profileVisit)}><BackButtonScope active={!profileVisit}>{gatedContent}</BackButtonScope></div>{profileVisit && <div ref={profileEntry} role="region" aria-label="Профиль" tabIndex={-1}><ProfilePage key={`${profileVisit.tab}:${profileVisit.game ?? ""}`} community={community} bggAvailable={capabilities.boardGameGeekAvailable} createGathering={startGathering} openGathering={openProfileGathering} initialTab={profileVisit.tab} initialGameId={profileVisit.game} back={() => { const { scroll, trigger } = profileVisit; setProfileVisit(undefined); requestAnimationFrame(() => { (trigger.isConnected && !trigger.closest("[hidden]") ? trigger : profileSource.current)?.focus({ preventScroll: true }); window.scrollTo(0, scroll); }); }} /></div>}</div><Navigation tabs={tabs} active={profileVisit ? "profile" : activeTab} onChange={next => { setProfileVisit(undefined); setGatheringReturn(undefined); setTab(next); }} /></div>;
+  return <div className="app-shell"><header ref={measureHeader} className="context-bar"><button className="context-button" onClick={() => { setCommunityKey(""); setTab("communities"); setGatheringReturn(undefined); }}><span className={`mode-dot ${community.mode.toLowerCase()}`} /><span className="context-name">{community.name}</span><span className="context-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" focusable="false"><path d="m4 6 4 4 4-4" /></svg></span></button><div className="context-actions">{!capabilities.boardGameGeekAvailable && <span className="bgg-off" title={capabilities.boardGameGeekUnavailableReason}>BGG недоступен</span>}<FullscreenButton /></div></header><div className="content"><div ref={profileSource} role="region" aria-label={tabs.find(item => item.id === activeTab)?.label} tabIndex={-1} hidden={Boolean(profileVisit)}><BackButtonScope active={!profileVisit}>{gatedContent}</BackButtonScope></div>{profileVisit && <div ref={profileEntry} role="region" aria-label="Профиль" tabIndex={-1}><ProfilePage key={`${profileVisit.tab}:${profileVisit.game ?? ""}`} community={community} bggAvailable={capabilities.boardGameGeekAvailable} createGathering={startGathering} openGathering={openProfileGathering} initialTab={profileVisit.tab} initialGameId={profileVisit.game} back={() => { const { scroll, trigger } = profileVisit; setProfileVisit(undefined); requestAnimationFrame(() => { (trigger.isConnected && !trigger.closest("[hidden]") ? trigger : profileSource.current)?.focus({ preventScroll: true }); window.scrollTo(0, scroll); }); }} /></div>}</div><Navigation tabs={tabs} active={profileVisit ? "profile" : activeTab} onChange={next => { setProfileVisit(undefined); setGatheringReturn(undefined); setTab(next); }} /></div>;
 }
 
 export function GlobalProfileShell({ active, select, children }: {
   active: "communities" | "calendar" | "profile"; select: (tab: string) => void; children: React.ReactNode;
 }) {
-  return <div className="app-shell">{telegram.canFullscreen && <header className="context-bar"><span className="context-name">OiynQ</span><FullscreenButton /></header>}<div className="content">{children}</div>
+  const measureHeader = useChromeSize<HTMLElement>("--context-height");
+  return <div className="app-shell">{telegram.canFullscreen && <header ref={measureHeader} className="context-bar"><span className="context-name">OiynQ</span><FullscreenButton /></header>}<div className="content">{children}</div>
     <Navigation tabs={[{ id: "communities", label: "Сообщества", icon: "communities" }, { id: "calendar", label: "Сборы", icon: "gatherings" }, { id: "profile", label: "Профиль", icon: "profile" }]}
       active={active} onChange={select} /></div>;
 }

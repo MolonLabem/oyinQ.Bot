@@ -20,6 +20,7 @@ import { readGatheringDraft } from "../gatherings/gatheringDraft";
 import type { AdminCamp, AdminClub, AdminOverview, Administrator, Community, EligibleAdministrator, GatheringListPage, PeerTicket } from "../../api/types";
 import { BackButton, Badge, Card, Empty, ErrorState, Loading, Notice, Page, Tabs } from "../../components/Ui";
 import { useAsync } from "../../hooks/useAsync";
+import { useChromeSize } from "../../hooks/useChromeSize";
 import { telegram } from "../../telegram/webApp";
 import { campStatusLabel, formatInstant, plural } from "../../app/format";
 import { PostingTopicSetting } from "./CommunityTopics";
@@ -31,6 +32,7 @@ import { BackButtonScope, useBackButton } from "../../hooks/useBackButton";
 import { CampFirstGathering, ClubFirstGathering, campFirstGatheringStep, useFirstCampRegistration } from "./FirstGathering";
 
 export function AdminPage({ bggAvailable, isSuperAdmin, initialSetupChatId }: { bggAvailable: boolean; isSuperAdmin: boolean; initialSetupChatId?: number }) {
+  const measureHeader = useChromeSize<HTMLElement>("--context-height");
   const state = useAsync(() => api<AdminOverview>("/admin/overview"), []);
   const [setupChatId, setSetupChatId] = useState(initialSetupChatId);
   const query = new URLSearchParams(location.search);
@@ -126,7 +128,7 @@ export function AdminPage({ bggAvailable, isSuperAdmin, initialSetupChatId }: { 
     permissions={() => open("administrators")} statistics={() => open("export")}
     reload={() => void state.reload()} removed={finish} />;
   return <div className="app-shell admin-app">
-    {!setupChatId && !directoryScreen && <header className="context-bar admin-context">
+    {!setupChatId && !directoryScreen && <header ref={measureHeader} className="context-bar admin-context">
       {showCommunityControls ? <div className="admin-context-main"><span className="admin-context-label">{global ? "Общее администрирование" : "Администрирование"}</span>
         <AdminCommunitySwitcher options={options} selected={selected} loading={state.loading} select={switchCommunity} /></div>
         : <strong className="admin-context-title">Настройка Telegram-группы</strong>}

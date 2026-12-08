@@ -1,5 +1,5 @@
 import { ComplexityBadge } from "./ComplexityBadge";
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { BggBaseGameSearchResult, BggDetails, ClubGame } from "../api/types";
 import { Cover, Notice } from "./Ui";
@@ -41,7 +41,6 @@ export function GamePicker({
   const [loadingGame, setLoadingGame] = useState(false);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string>();
-  const [visibleViewport, setVisibleViewport] = useState<{ height: number; top: number }>();
   const searchRequest = useRef<{ query: string; controller: AbortController; pending: boolean }>(undefined);
   const searchTimer = useRef<number>(undefined);
   const selectionRequest = useRef<AbortController>(undefined);
@@ -90,20 +89,8 @@ export function GamePicker({
 
   useEffect(() => {
     if (!searchMode) return;
-    const viewport = window.visualViewport;
-    const update = () => setVisibleViewport({
-      height: viewport?.height ?? window.innerHeight,
-      top: viewport?.offsetTop ?? 0,
-    });
-    update();
-    viewport?.addEventListener("resize", update);
-    viewport?.addEventListener("scroll", update);
     document.body.classList.add("game-picker-open");
-    return () => {
-      viewport?.removeEventListener("resize", update);
-      viewport?.removeEventListener("scroll", update);
-      document.body.classList.remove("game-picker-open");
-    };
+    return () => document.body.classList.remove("game-picker-open");
   }, [searchMode]);
 
   function changeInput(value: string) {
@@ -246,12 +233,7 @@ export function GamePicker({
   }
 
   const hasResults = candidates.length > 0;
-  const overlayStyle = visibleViewport ? {
-    "--game-picker-visible-height": `${visibleViewport.height}px`,
-    "--game-picker-visible-top": `${visibleViewport.top}px`,
-  } as CSSProperties : undefined;
-
-  return <div className={`game-picker${searchMode ? " search-mode" : ""}`} ref={container} style={overlayStyle}
+  return <div className={`game-picker${searchMode ? " search-mode" : ""}`} ref={container}
     role={searchMode ? "dialog" : undefined} aria-modal={searchMode || undefined} aria-label={searchMode ? "Поиск настольной игры" : undefined}>
     <div className="field">
       <div className="game-picker-heading"><label htmlFor={inputId}>{label}</label>{searchMode && <button type="button" className="ghost" onClick={closeSearch}>Закрыть</button>}</div>
