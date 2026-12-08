@@ -96,4 +96,18 @@ describe("participant names inside one gathering", () => {
     expect(body.playerResults).toEqual([{ playerId: "player-id", score: 7, isWinner: true }, { playerId: "guest-id", score: 3, isWinner: false }]);
     expect(onSaved).toHaveBeenCalledTimes(1);
   });
+
+  it("shows link preparation without claiming the play corrections are being saved", async () => {
+    let finish!: (result: { bgStatsUrl: string }) => void;
+    const preparing = new Promise<{ bgStatsUrl: string }>(resolve => { finish = resolve; });
+    mocks.api.mockResolvedValueOnce({ revision: 2, wasPlayed: true, canEdit: true, canExport: true, canShare: false,
+      references: [], expansions: [], players: [{ id: "player-id", name: "Виктор" }] }).mockReturnValueOnce(preparing);
+    await act(() => root.render(<PlayPanel community={{ key: "club", name: "Клуб", mode: "Club", timeZoneId: "UTC" }} id="g" />));
+    await click("Создать ссылку для BG Stats");
+    expect(container.textContent).toContain("Готовим ссылку…");
+    expect(container.textContent).toContain("Сохранить запись");
+    expect(container.textContent).not.toContain("Сохраняем…");
+    await act(async () => { finish({ bgStatsUrl: "https://app.bgstatsapp.com/test" }); await preparing; });
+    expect(container.textContent).toContain("Открыть в BG Stats");
+  });
 });

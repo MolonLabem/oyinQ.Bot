@@ -37,11 +37,20 @@ public sealed class CampParticipationPolicy(AppDbContext dbContext, TimeProvider
         return camp.EndsAtUtc is { } end && now >= end;
     }
 
+    public static bool CanAcceptMutations(Camp camp, string timeZoneId, DateTimeOffset now) =>
+        camp.Status == CampStatus.Active && !HasEnded(camp, timeZoneId, now);
+
+    public static bool HasRemainingAttendanceDate(CampRegistration registration, string timeZoneId, DateTimeOffset now)
+    {
+        var today = CommunityTime.LocalDate(now, timeZoneId);
+        return registration.SelectedDays.Any(day => day.Date >= today);
+    }
+
     public static void EnsureAcceptsMutations(Camp camp, string timeZoneId, DateTimeOffset now)
     {
         if (camp.Status != CampStatus.Active)
             throw new InvalidOperationException("Кэмп не принимает изменения.");
-        if (HasEnded(camp, timeZoneId, now))
+        if (!CanAcceptMutations(camp, timeZoneId, now))
             throw new InvalidOperationException("Кэмп уже завершён и не принимает изменения.");
     }
 

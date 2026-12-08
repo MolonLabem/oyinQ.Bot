@@ -98,6 +98,7 @@ it("retries a failed read and retains selection while calendar export fails and 
   expect(host.textContent).toContain("Скачивание недоступно"); expect(action("Скачать календарь").disabled).toBe(false);
   await click(action("Скачать календарь"));
   expect(download).toHaveBeenLastCalledWith("/profile/gatherings.ics", "oyinq-agenda.ics");
+  expect(host.textContent).toContain("Скачивание календаря началось.");
   expect(host.textContent).not.toContain("Скачивание недоступно"); expect(selected()).toBe("2026-10-31");
 });
 

@@ -34,7 +34,7 @@ export function GatheringActions({ value, busy, error, edit, copy, refresh, chan
         event.preventDefault();
         if (!busy && await change("cancel", reason.trim() || undefined)) close();
       }}>
-        <p>Участники получат уведомление. Возобновить сбор после отмены нельзя.</p>
+        <p>Возобновить сбор после отмены нельзя.</p>
         <Field label="Причина отмены (необязательно)"><textarea maxLength={500} value={reason} onChange={e => setReason(e.target.value)} /></Field>
         <div className="row"><button type="button" onClick={close}>Оставить сбор</button>
           <button className="danger" disabled={busy}>{busy ? "Отменяем…" : "Подтвердить отмену"}</button></div>

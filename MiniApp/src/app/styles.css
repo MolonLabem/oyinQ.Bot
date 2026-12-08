@@ -330,7 +330,7 @@ fieldset { min-width: 0; margin-inline: 0; }
 .camp-quote dd { margin: 0; text-align: right; flex: none; }
 .camp-quote-total { font-weight: 700; padding-top: 12px; border-top: var(--surface-border); }
 .camp-registration-screen .page > .form-section { margin-bottom: 16px; }
-.camp-registration-form > .field, .camp-registration-questions .field { margin: 0; }
+.camp-registration-form > fieldset > .field, .camp-registration-questions .field { margin: 0; }
 .camp-registration-questions { display: grid; gap: 16px; }
 @media (max-width: 440px) {
   .datetime-controls { grid-template-columns: 1fr; }
@@ -895,7 +895,7 @@ button.collection-delete::before { content: ""; position: absolute; inset: 6px; 
 .profile-bot-status { margin-block: 20px 0; color: var(--muted); font-size: var(--font-small); }
 .profile-screen .camp-registration-screen > .page { padding-inline: 0; }
 .camp-registration-screen .page-header h1 { font-size: 1.45rem; }
-.camp-registration-screen .camp-registration-form { gap: 20px; }
+.camp-registration-screen .camp-registration-form, .camp-registration-form > fieldset.form-grid { gap: 20px; }
 .camp-registration-screen .registration-days { min-width: 0; margin: 0; padding: 0; border: 0; }
 .camp-registration-screen .registration-days legend { font-weight: 650; }
 .camp-registration-screen .registration-days > p { font-size: var(--font-small); line-height: 1.5; }

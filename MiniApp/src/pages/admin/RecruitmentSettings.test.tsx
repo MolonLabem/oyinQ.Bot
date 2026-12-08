@@ -37,3 +37,27 @@ it("saves a weekly schedule only on submit and retains the confirmed setting aft
     expect(host.textContent).toContain("Отправить дайджест");
   } finally { await act(async () => root.unmount()); host.remove(); }
 });
+
+it("keeps an unsaved interval when saving the weekly schedule and shows progress on the schedule only", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const initial = { enabled: false, day: "Friday", minute: 1080 };
+  let complete!: (value: object) => void;
+  vi.mocked(api).mockReset().mockResolvedValueOnce({ hours: 4, timeZoneId: "Asia/Tokyo", schedule: initial })
+    .mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+  try {
+    await act(async () => root.render(<RecruitmentSettings communityKey="test" />));
+    const hours = host.querySelector<HTMLSelectElement>("select")!;
+    await act(async () => { hours.value = "6"; hours.dispatchEvent(new Event("change", { bubbles: true })); });
+    await act(async () => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+    const schedule = [...host.querySelectorAll("button")].find(button => button.textContent === "Сохранить расписание")!;
+    await act(async () => schedule.click());
+    expect(schedule.getAttribute("aria-busy")).toBe("true");
+    expect(host.textContent).toContain("Сохранить интервал");
+    expect(hours.disabled).toBe(true);
+    await act(async () => complete({ ...initial, enabled: true }));
+    expect(hours.value).toBe("6");
+  } finally { await act(async () => root.unmount()); host.remove(); }
+});

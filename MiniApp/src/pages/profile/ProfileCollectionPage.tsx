@@ -12,7 +12,7 @@ import { GameCard } from "../../components/GameCard";
 import { ModeButton } from "../../components/ModeButton";
 import { CloseIcon } from "../../components/CloseIcon";
 import { PersonalGameDetail } from "./PersonalGameDetail";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, json } from "../../api/client";
 import type { CampImport, ClubGame, Community, Contribution, PersonalCollectionItem, ImportDraftItem } from "../../api/types";
 import { Pagination, Badge, Card, Cover, Empty, ErrorState, Field, Loading, Notice, Page } from "../../components/Ui";
@@ -37,6 +37,11 @@ export function ProfileCollectionPage({ community, bggAvailable, editRegistratio
   const storageKey = legacyImport ? legacyKey : "oyinq-profile-import";
   const importBase = legacyImport ? "/camp" : "/profile/collection";
   const [importId, setImportId] = useState<string | undefined>(() => new URLSearchParams(location.search).get("profileImport") ?? (community ? new URLSearchParams(location.search).get("import") : null) ?? localStorage.getItem(storageKey) ?? undefined); const [chosen, setChosen] = useState<ClubGame>(); const [selectedExpansions, setSelectedExpansions] = useState<number[]>([]); const [listQuery, setListQuery] = useState(() => (initialGameId || new URLSearchParams(location.search).has("box")) ? "" : sessionStorage.getItem(`oyinq-collection-search:${community?.key ?? "global"}`) ?? ""); const [adding, setAdding] = useState(false); const [error, setError] = useState<string>();
+  const currentImportId = useRef(importId);
+  useLayoutEffect(() => {
+    currentImportId.current = importId;
+    return () => { currentImportId.current = undefined; };
+  }, [importId]);
   const profile = useCampProfile();
   const [filter, setFilter] = useState(() => (initialGameId || new URLSearchParams(location.search).has("box")) ? "all" : sessionStorage.getItem(`oyinq-collection-filter:${community?.key ?? "global"}`) ?? "all");
   const [mode, setMode] = useState<"browse" | "add" | "select">("browse");
@@ -122,7 +127,16 @@ export function ProfileCollectionPage({ community, bggAvailable, editRegistratio
   useBackButton(Boolean(importId && importOpen && !detail && !personalDetail), () => setImportOpen(false));
   useBackButton(selecting && !detail && !personalDetail && !(importId && importOpen), () => { if (!removalLock.current) closeSelection(); });
   useBackButton(addOpen && !detail && !personalDetail && !(importId && importOpen), () => { if (!adding) setMode("browse"); });
-  async function startImport(input?: string) { setError(undefined); try { const result = await api<{ publicId: string }>("/profile/collection/imports", json("POST", { bggInput: input })); setLegacyImport(false); localStorage.setItem("oyinq-profile-import", result.publicId); setImportId(result.publicId); setImportOpen(true); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } }
+  async function startImport(input?: string) {
+    setError(undefined);
+    try {
+      const result = await api<{ publicId: string }>("/profile/collection/imports", json("POST", { bggInput: input }));
+      localStorage.setItem("oyinq-profile-import", result.publicId);
+      currentImportId.current = result.publicId;
+      setLegacyImport(false); setImportId(result.publicId); setImportOpen(true);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  }
+  function isCurrentImport() { return Boolean(importId && currentImportId.current === importId); }
   async function addManual() { if (adding || !chosen) return; setAdding(true); setError(undefined); try { await api("/profile/collection/manual", json("POST", { communityKey: community?.key, bggInput: String(chosen.bggId), expansionBggIds: selectedExpansions })); setChosen(undefined); setSelectedExpansions([]); telegram.success("Игра добавлена"); state.reload(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setAdding(false); } }
   async function remove(items: PersonalCollectionItem[]) {
     if (removalLock.current || !items.length) return;
@@ -163,9 +177,12 @@ export function ProfileCollectionPage({ community, bggAvailable, editRegistratio
     </div>;
   };
   return <>
-    {importId && <div hidden={!importOpen}><ImportProgress active={importOpen} base={importBase} community={community} id={importId} onStatus={setImportStatus} close={(preserve = false) => {
+    {importId && <div hidden={!importOpen}><ImportProgress key={importId} active={importOpen} base={importBase} community={community} id={importId} isCurrent={isCurrentImport} onStatus={setImportStatus} close={(preserve = false) => {
+      if (!isCurrentImport()) return;
       if (preserve) { setImportOpen(false); return; }
-      localStorage.removeItem(storageKey); setImportId(undefined); setLegacyImport(false); state.reload(); importSource.reload();
+      if (localStorage.getItem(storageKey) === importId) localStorage.removeItem(storageKey);
+      currentImportId.current = undefined;
+      setImportId(undefined); setLegacyImport(false); state.reload(); importSource.reload();
     }} /></div>}
     {detail && community && <CampWishlist community={community} bggAvailable={bggAvailable} initialGameId={detail.game} initialPersonId={detail.person} back={() => { restoreDetailScroll.current = true; setDetail(undefined); }} />}
     {personalItem && <PersonalGameDetail item={personalItem} expansions={groupCollectionItems(state.data ?? []).find(group => collectionItemKey(group.item) === personalDetail)?.expansions ?? []} open={openPersonal} back={closePersonal} removing={removing} error={error} remove={() => void remove([personalItem])} />}
@@ -237,14 +254,30 @@ function BggImportButton({ available, username, lastImportedAt, start }: { avail
   return <>{username && <><p>Последний аккаунт BGG: <strong>{username}</strong></p>{lastImportedAt && <p className="muted">Последний импорт: {formatUpdatedAt(lastImportedAt)}</p>}</>}{open ? <><p className="muted">При подтверждении OiynQ сверяет отметку Own во всех аккаунтах, из которых вы импортировали игры. Ручные записи и игры для действующего кэмпа сохраняются.</p><Field label="Профиль BoardGameGeek" hint="Имя пользователя или ссылка на профиль"><input disabled={busy} value={input} onChange={e => setInput(e.target.value)} placeholder="Например, John90" /></Field><div className="row"><button className="primary" disabled={busy || !available || !input.trim()} aria-busy={busy} onClick={() => submit()}>{busy ? "Запускаем импорт…" : "Импортировать коллекцию"}</button><button disabled={busy} onClick={() => setOpen(false)}>Отмена</button></div></> : <div className="row">{username && <button className="primary" disabled={busy || !available} aria-busy={busy} onClick={() => submit(true)}>{busy ? "Запускаем импорт…" : "Обновить из BGG"}</button>}<button disabled={busy || !available} onClick={() => { setInput(username ?? ""); setOpen(true); }}>{username ? "Другой аккаунт BGG" : "Импортировать коллекцию"}</button></div>}</>;
 }
 
-function ImportProgress({ base, community, id, close, onStatus, active }: { active: boolean; onStatus?: (status: string) => void; base: string; community?: Community; id: string; close: (preserve?: boolean) => void }) {
+function ImportProgress({ base, community, id, close, onStatus, active, isCurrent }: {
+  active: boolean; onStatus?: (status: string) => void; base: string; community?: Community; id: string;
+  isCurrent: () => boolean; close: (preserve?: boolean) => void;
+}) {
   const state = useAsync(() => api<CampImport>(`${base}/imports/${id}?community=${encodeURIComponent(community?.key ?? "")}`), [community?.key, id]);
   useEffect(() => { if (state.error) onStatus?.("не удалось обновить состояние"); else if (state.data) onStatus?.(({ Queued: "в очереди", Running: "выполняется", Completed: "выберите игры для сохранения", Failed: "ошибка — требуется повтор", Confirmed: "игры сохранены", Cancelled: "отменён" } as Record<string, string>)[state.data.status] ?? state.data.status); }, [state.data?.status, state.error, onStatus]);
   const [actionError, setActionError] = useState<string>();
   const [actionBusy, setActionBusy] = useState(false);
   useEffect(() => { if (active) state.reload(); }, [active]);
   useEffect(() => { if (active && (!state.data || ["Queued", "Running"].includes(state.data.status))) { const timer = window.setInterval(state.reload, 3000); return () => clearInterval(timer); } }, [active, state.data?.status, state.reload]);
-  async function cancel() { if (actionBusy || !await telegram.confirm("Отменить импорт? Выбранные игры не будут сохранены.")) return; setActionBusy(true); setActionError(undefined); try { await api(`${base}/imports/${id}/cancel`, json("POST", { communityKey: community?.key })); telegram.success("Импорт отменён"); close(); } catch (e) { setActionError(e instanceof Error ? e.message : String(e)); } finally { setActionBusy(false); } }
+  async function cancel() {
+    if (actionBusy) return;
+    setActionBusy(true); setActionError(undefined);
+    try {
+      if (!await telegram.confirm("Отменить импорт? Выбранные игры не будут сохранены.") || !isCurrent()) return;
+      const result = await api<{ status: "Cancelled" | "Confirmed" }>(`${base}/imports/${id}/cancel`, json("POST", { communityKey: community?.key }));
+      if (!isCurrent()) return;
+      if (result?.status === "Cancelled") {
+        telegram.success("Импорт отменён");
+        close();
+      } else await state.reload();
+    } catch (e) { setActionError(e instanceof Error ? e.message : String(e)); }
+    finally { setActionBusy(false); }
+  }
   async function retry() { if (actionBusy) return; setActionBusy(true); setActionError(undefined); try { await api(`${base}/imports/${id}/retry`, json("POST", { communityKey: community?.key })); state.reload(); } catch (e) { setActionError(e instanceof Error ? e.message : String(e)); } finally { setActionBusy(false); } }
   if (state.loading && !state.data) return <Page preserveScroll as="section" title="Импорт BGG"><Loading label="BGG готовит коллекцию. Можно закрыть и вернуться позже." /></Page>;
   if (state.error) return <Page preserveScroll as="section" title="Импорт BGG" actions={<button onClick={() => close(true)}>Закрыть</button>}><ErrorState message={state.error} retry={state.reload} /></Page>;
@@ -253,10 +286,10 @@ function ImportProgress({ base, community, id, close, onStatus, active }: { acti
   if (state.data.status === "Cancelled") return <Page preserveScroll as="section" title="Импорт отменён"><Badge tone={importStatusTone(state.data.status, state.data.stage)}>Отменён</Badge><Notice>Игры из этой загрузки не добавлены.</Notice><button onClick={() => close()}>К моей коллекции</button></Page>;
   if (state.data.status !== "Completed" && state.data.status !== "Confirmed") return <Page preserveScroll as="section" title="Импорт BGG" subtitle={bggImportProgressText(state.data)}><Badge tone={importStatusTone(state.data.status, state.data.stage)}>{state.data.status === "Queued" ? "В очереди" : "Выполняется"}</Badge><Loading label="Импорт выполняется в фоне. Эту страницу можно закрыть." />{actionError && <Notice kind="danger">{actionError}</Notice>}<div className="row"><button disabled={actionBusy} onClick={() => close(true)}>Продолжить позже</button><button disabled={actionBusy} className="danger ghost" onClick={cancel}>{actionBusy ? "Отменяем…" : "Отменить импорт"}</button></div></Page>;
   if (state.data.status === "Confirmed") { const overridable = state.data.draft?.items.filter(item => item.skipReason === "AlreadyInBaseCollection" && item.isOverridable) ?? []; return <Page preserveScroll as="section" title="Импорт завершён"><Badge tone={importStatusTone(state.data.status, state.data.stage)}>Подтверждён</Badge><Notice kind="success">Выбранные игры сохранены.</Notice>{state.data.hasSelectedOverridableItems && !state.data.overrideResolution && <BaseDuplicateResolution community={community} id={id} count={overridable.length} done={state.reload} />}{state.data.overrideResolution && <Notice>{state.data.overrideResolution === "AddPersonalCopies" ? "Ваши личные копии добавлены." : "Игры остаются только в общей коллекции кэмпа."}</Notice>}<button onClick={() => close()}>К моей коллекции</button></Page>; }
-  return <><button onClick={() => close(true)}>Продолжить позже</button><ImportSelection base={base} community={community} id={id} items={state.data.draft?.items ?? []} foundGames={state.data.foundGames} foundExpansions={state.data.foundExpansions} profileRemovals={state.data.profileRemovals} reviewedRemovals={state.data.profileRemovalToken} refreshReview={state.reload} done={() => close()} cancel={cancel} cancellationError={actionError} /></>;
+  return <><button disabled={actionBusy} onClick={() => close(true)}>Продолжить позже</button><ImportSelection base={base} community={community} id={id} items={state.data.draft?.items ?? []} foundGames={state.data.foundGames} foundExpansions={state.data.foundExpansions} profileRemovals={state.data.profileRemovals} reviewedRemovals={state.data.profileRemovalToken} refreshReview={state.reload} done={() => close()} cancel={cancel} cancelling={actionBusy} cancellationError={actionError} /></>;
 }
 
-function ImportSelection({ base, community, id, items, foundGames, foundExpansions, profileRemovals, reviewedRemovals, refreshReview, done, cancel, cancellationError }: { base: string; community?: Community; id: string; items: ImportDraftItem[]; foundGames: number; foundExpansions: number; profileRemovals?: string[] | null; reviewedRemovals?: string | null; refreshReview: () => Promise<boolean>; done: () => void; cancel: () => void; cancellationError?: string }) {
+function ImportSelection({ base, community, id, items, foundGames, foundExpansions, profileRemovals, reviewedRemovals, refreshReview, done, cancel, cancelling, cancellationError }: { base: string; community?: Community; id: string; items: ImportDraftItem[]; foundGames: number; foundExpansions: number; profileRemovals?: string[] | null; reviewedRemovals?: string | null; refreshReview: () => Promise<boolean>; done: () => void; cancel: () => void; cancelling: boolean; cancellationError?: string }) {
   const [selected, setSelected] = useState(() => defaultImportSelection(items));
   const [query, setQuery] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState<string>();
   const isExpansion = (item: ImportDraftItem) => item.itemType === "Expansion";
@@ -274,7 +307,7 @@ function ImportSelection({ base, community, id, items, foundGames, foundExpansio
   const displayedExpansions = foundExpansions || items.filter(isExpansion).length;
   const profileSync = base === "/profile/collection";
   async function confirm() {
-    if (busy || (profileSync && !reviewedRemovals)) return;
+    if (busy || cancelling || (profileSync && !reviewedRemovals)) return;
     setBusy(true); setError(undefined);
     try {
       const result = await api<{ added: number; removed?: number | null }>(`${base}/imports/${id}/confirm`, json("POST", {
@@ -292,7 +325,7 @@ function ImportSelection({ base, community, id, items, foundGames, foundExpansio
     finally { setBusy(false); }
   }
   const hasMatches = bases.length > 0 || orphans.length > 0;
-  return <Page preserveScroll as="section" title="Выберите игры" subtitle={`Выбрано ${selected.size} из ${items.length}`} actions={<button className="danger ghost" onClick={cancel}>Отменить импорт</button>}><Notice kind="success">Получили коллекцию BGG — {plural(displayedGames, "игра", "игры", "игр")} · {plural(displayedExpansions, "дополнение", "дополнения", "дополнений")}.</Notice>{profileSync && <ProfileRemovalReview removals={profileRemovals} />}<div className="row"><button onClick={() => setSelected(new Set(items.filter(selectable).map(x => `${x.itemType}-${x.bggId}`)))}>Выбрать всё доступное</button><button onClick={() => setSelected(new Set())}>Очистить</button></div><Field label="Поиск"><input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Игра или дополнение" /></Field>{!hasMatches ? <Empty>Ничего не найдено.</Empty> : <div className="import-groups">{bases.map(base => { const children = expansions.filter(x => expansionBelongsToBase(x, base.bggId) && (matchesName(base.snapshot) || matchesName(x.snapshot))); return <details open={normalizedQuery ? true : undefined} key={base.bggId}><summary><label className="check"><input type="checkbox" disabled={!selectable(base)} checked={selected.has(`${base.itemType}-${base.bggId}`)} onChange={() => toggle(base)} /><ImportItemSummary item={base} /></label></summary>{children.map(exp => <label className={`check nested ${selected.has(`${exp.itemType}-${exp.bggId}`) && !hasBase(exp) ? "missing-base" : ""}`} key={exp.bggId}><input type="checkbox" disabled={!selectable(exp)} checked={selected.has(`${exp.itemType}-${exp.bggId}`)} onChange={() => toggle(exp)} /><ImportItemSummary item={exp} />{selected.has(`${exp.itemType}-${exp.bggId}`) && !hasBase(exp) && <span className="missing-base-note">Нет базовой игры</span>}</label>)}</details>; })}{orphans.length > 0 && <section className="notice warning"><strong>Дополнения без базовой игры</strong><p className="muted">Их можно привезти отдельно.</p>{orphans.map(exp => <label className={`check nested ${selected.has(`${exp.itemType}-${exp.bggId}`) ? "missing-base" : ""}`} key={exp.bggId}><input type="checkbox" disabled={!selectable(exp)} checked={selected.has(`${exp.itemType}-${exp.bggId}`)} onChange={() => toggle(exp)} /><ImportItemSummary item={exp} />{selected.has(`${exp.itemType}-${exp.bggId}`) && <span className="missing-base-note">Базовой игры нет в вашей коллекции</span>}</label>)}</section>}</div>}{(error || cancellationError) && <Notice kind="danger">{error ?? cancellationError}</Notice>}<button className="primary sticky-action" disabled={busy || (profileSync && !reviewedRemovals)} onClick={confirm}>{busy ? "Сохраняем…" : profileSync ? "Подтвердить сверку" : `Сохранить (${selected.size})`}</button></Page>;
+  return <Page preserveScroll as="section" title="Выберите игры" subtitle={`Выбрано ${selected.size} из ${items.length}`} actions={<button className="danger ghost" disabled={busy || cancelling} aria-busy={cancelling} onClick={cancel}>{cancelling ? "Отменяем…" : "Отменить импорт"}</button>}><Notice kind="success">Получили коллекцию BGG — {plural(displayedGames, "игра", "игры", "игр")} · {plural(displayedExpansions, "дополнение", "дополнения", "дополнений")}.</Notice>{profileSync && <ProfileRemovalReview removals={profileRemovals} />}<div className="row"><button onClick={() => setSelected(new Set(items.filter(selectable).map(x => `${x.itemType}-${x.bggId}`)))}>Выбрать всё доступное</button><button onClick={() => setSelected(new Set())}>Очистить</button></div><Field label="Поиск"><input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Игра или дополнение" /></Field>{!hasMatches ? <Empty>Ничего не найдено.</Empty> : <div className="import-groups">{bases.map(base => { const children = expansions.filter(x => expansionBelongsToBase(x, base.bggId) && (matchesName(base.snapshot) || matchesName(x.snapshot))); return <details open={normalizedQuery ? true : undefined} key={base.bggId}><summary><label className="check"><input type="checkbox" disabled={!selectable(base)} checked={selected.has(`${base.itemType}-${base.bggId}`)} onChange={() => toggle(base)} /><ImportItemSummary item={base} /></label></summary>{children.map(exp => <label className={`check nested ${selected.has(`${exp.itemType}-${exp.bggId}`) && !hasBase(exp) ? "missing-base" : ""}`} key={exp.bggId}><input type="checkbox" disabled={!selectable(exp)} checked={selected.has(`${exp.itemType}-${exp.bggId}`)} onChange={() => toggle(exp)} /><ImportItemSummary item={exp} />{selected.has(`${exp.itemType}-${exp.bggId}`) && !hasBase(exp) && <span className="missing-base-note">Нет базовой игры</span>}</label>)}</details>; })}{orphans.length > 0 && <section className="notice warning"><strong>Дополнения без базовой игры</strong><p className="muted">Их можно привезти отдельно.</p>{orphans.map(exp => <label className={`check nested ${selected.has(`${exp.itemType}-${exp.bggId}`) ? "missing-base" : ""}`} key={exp.bggId}><input type="checkbox" disabled={!selectable(exp)} checked={selected.has(`${exp.itemType}-${exp.bggId}`)} onChange={() => toggle(exp)} /><ImportItemSummary item={exp} />{selected.has(`${exp.itemType}-${exp.bggId}`) && <span className="missing-base-note">Базовой игры нет в вашей коллекции</span>}</label>)}</section>}</div>}{(error || cancellationError) && <Notice kind="danger">{error ?? cancellationError}</Notice>}<button className="primary sticky-action" disabled={busy || cancelling || (profileSync && !reviewedRemovals)} onClick={confirm}>{busy ? "Сохраняем…" : profileSync ? "Подтвердить сверку" : `Сохранить (${selected.size})`}</button></Page>;
 }
 
 function ProfileRemovalReview({ removals }: { removals?: string[] | null }) {

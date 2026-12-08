@@ -59,3 +59,30 @@ it("shows the bound topic without offering another announcement destination", as
     expect(host.querySelector("select")).toBeNull();
   } finally { await act(async () => root.unmount()); host.remove(); }
 });
+
+it("keeps the accepted queue result when refreshing history fails, and rereads without sending again", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const game = { id: "g1", name: "Немезида", date: "28/11/2026", text: "Немезида" };
+  const overview = { settings: { enabled: true, leadHours: 12, topicOverride: null }, destination: "Клуб",
+    isForum: false, topics: [], games: [game], moreGames: false, history: [], moreHistory: false };
+  const message = "Объявление поставлено в очередь.";
+  vi.mocked(telegram.confirm).mockResolvedValue(true);
+  vi.mocked(api).mockReset().mockResolvedValueOnce(overview)
+    .mockResolvedValueOnce({ queued: true, message })
+    .mockRejectedValueOnce(new Error("История временно недоступна"))
+    .mockResolvedValueOnce({ ...overview, games: [], history: [{ name: game.name, date: game.date, state: "Pending", manual: true }] });
+  try {
+    await act(async () => root.render(<AutoRecruitmentSettings communityKey="club" />));
+    const button = (label: string) => [...host.querySelectorAll("button")].find(item => item.textContent === label)!;
+    await act(async () => button("Отправить объявление").click());
+    expect(host.textContent).toContain(message);
+    expect(host.textContent).toContain("История временно недоступна");
+    await act(async () => button("Повторить").click());
+    expect(host.textContent).toContain(message);
+    expect(host.textContent).toContain("В очереди");
+    expect(vi.mocked(api).mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(1);
+  } finally { await act(async () => root.unmount()); host.remove(); }
+});

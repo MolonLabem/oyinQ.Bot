@@ -44,9 +44,9 @@ export function CampFirstGathering({ community, bggAvailable, registration, back
 }) {
   const [editing, setEditing] = useState(false);
   const state = registration.state;
-  const active = state?.campStatus === "Active" && state.startDate && state.endDate;
+  const active = state?.campStatus === "Active" && !state.registrationUnavailableReason && state.startDate && state.endDate;
   if (active && state && !registration.error && !registration.loading) {
-    if (editing || !state.registration?.registered) {
+    if (editing || !state.registration?.registered || state.canCreateGathering === false) {
       return <CampRegistrationForm community={community} state={state} cancel={back} done={() => {
         setEditing(false);
         void registration.reload();
@@ -58,6 +58,6 @@ export function CampFirstGathering({ community, bggAvailable, registration, back
   }
   return <Page title="Первый сбор" actions={<BackButton onClick={back} />}>
     {registration.loading ? <Loading /> : registration.error ? <ErrorState message={registration.error} retry={registration.reload} />
-      : <Notice kind="warning">Регистрация на кэмп сейчас недоступна.</Notice>}
+      : <Notice kind="warning">{state?.registrationUnavailableReason ?? "Регистрация на кэмп сейчас недоступна."}</Notice>}
   </Page>;
 }

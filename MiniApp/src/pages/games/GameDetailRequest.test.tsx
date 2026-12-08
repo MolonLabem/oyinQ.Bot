@@ -50,6 +50,29 @@ it.each([0, 2])("prioritizes existing gatherings only when available (count=%s)"
   } else expect(create).toHaveBeenCalledWith(233078);
 });
 
+it("keeps read-only Camp wishlist navigation and removes creation and request actions after the Camp ends", async () => {
+  const create = vi.fn();
+  vi.mocked(api).mockImplementation(async path => path.startsWith("/catalog/233078") ? {
+    ...game, canWish: false, isBaseGame: true, canCreateGathering: false, canViewCampWishlist: true,
+  } : { items: [], filters: { types: [], categories: [], providers: [] } });
+  await act(async () => root.render(<GamesPage community={{ key: "ended", name: "Кэмп", mode: "Camp", timeZoneId: "UTC" }} initialGameId={233078} bggAvailable={false} createGathering={create} />));
+  expect(host.textContent).toContain("Twilight Imperium");
+  expect(host.textContent).toContain("Кто хочет сыграть");
+  expect(host.textContent).not.toContain("Попросить привезти");
+  expect(host.textContent).not.toContain("можно создать");
+  expect(host.querySelector(".game-overview-actions button")).toBeNull();
+});
+
+it("allows wish and bring-request access even when no attendance day remains for creating a gathering", async () => {
+  vi.mocked(api).mockImplementation(async path => path.startsWith("/catalog/233078") ? {
+    ...game, canWish: true, isBaseGame: true, canCreateGathering: false, canViewCampWishlist: true,
+  } : { items: [], filters: { types: [], categories: [], providers: [] } });
+  await act(async () => root.render(<GamesPage community={{ key: "no-days", name: "Кэмп", mode: "Camp", timeZoneId: "UTC" }} initialGameId={233078} bggAvailable={false} createGathering={vi.fn()} />));
+  expect(host.querySelector(".wishlist-button")).not.toBeNull();
+  expect(host.textContent).toContain("Попросить привезти");
+  expect(host.textContent).not.toContain("Создать сбор по этой игре");
+});
+
 it("formats box availability dates for people without changing the request date", async () => {
   sessionStorage.setItem(filterStorageKey("dated", "Camp"), JSON.stringify({ ...emptyFilters(), attendanceDate: "2026-11-14" }));
   vi.mocked(api).mockImplementation(async path => path.startsWith("/catalog/233078") ? {

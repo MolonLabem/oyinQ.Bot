@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ClubCollectionState, ClubGame } from "../../api/types";
-vi.mock("../../api/client", async original => ({ ...await original<typeof import("../../api/client")>(), api: vi.fn() }));
+vi.mock("../../api/client", async original => ({ ...await original<typeof import("../../api/client")>(), api: vi.fn(), download: vi.fn() }));
 vi.mock("../../telegram/webApp", () => ({ telegram: { back: vi.fn(() => () => {}), success: vi.fn(), confirm: vi.fn() }, successEventName: "success" }));
 vi.mock("../../components/GamePicker", async original => ({
   ...await original<typeof import("../../components/GamePicker")>(),
@@ -12,7 +12,7 @@ vi.mock("../../components/GamePicker", async original => ({
     <button onClick={() => onSelect({ bggId: 2, name: "New game", expansions: [] }, "bgg", [])}>Выбрать новую</button>
   </div>,
 }));
-import { ApiError, api } from "../../api/client";
+import { ApiError, api, download } from "../../api/client";
 import { telegram } from "../../telegram/webApp";
 import { ClubCollection } from "./ClubCollection";
 
@@ -169,6 +169,29 @@ it.each([0,2])('shows refresh progress and final changed count %i separately fro
   expect(host.textContent).toContain('Обновляем данные: 1 из 3');
   progress = { ...progress, status:'Completed',progressCurrent:3,updatedGames:changed };
   await tick(); expect(host.textContent).toContain(changed ? 'Обновлено: 2 игры' : 'Данные уже актуальны');
+});
+it("keeps one request per running metadata refresh and stops polling after completion", async () => {
+  let complete!: (value: typeof progress) => void;
+  const read = new Promise<typeof progress>(resolve => { complete = resolve; });
+  const request = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation((path, options) => path.endsWith("metadata-refresh/job")
+    ? read as ReturnType<typeof api> as never : request(path, options));
+  const polls = () => vi.mocked(api).mock.calls.filter(([path]) => path.endsWith("metadata-refresh/job"));
+  await mount(); await click("Обновить данные из BGG");
+  await tick(); await tick();
+  expect(polls()).toHaveLength(1);
+  await act(async () => { complete({ ...progress, status: "Completed", updatedGames: 2 }); });
+  expect(host.textContent).toContain("Обновлено: 2 игры");
+  await tick();
+  expect(polls()).toHaveLength(1);
+});
+
+it("shows a JSON export failure and lets the administrator retry the download", async () => {
+  vi.mocked(download).mockRejectedValueOnce(new Error("Файл сейчас недоступен")).mockResolvedValueOnce(undefined);
+  await mount(); await click("Скачать JSON");
+  expect(host.textContent).toContain("Файл сейчас недоступен");
+  await click("Скачать JSON");
+  expect(host.textContent).not.toContain("Файл сейчас недоступен");
 });
 it('keeps the draft revision during a background publication and requires reload after conflict', async () => {
   await mount(); await click('Обновить данные из BGG'); await click('+ Добавить игру'); await click('Выбрать существующую');

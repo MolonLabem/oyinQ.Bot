@@ -22,9 +22,11 @@ export function PlayPanel({ community, id, onSaved }: { community: Community; id
   const [played, setPlayed] = useState<boolean>(); const [players, setPlayers] = useState<string[]>([]); const [expansions, setExpansions] = useState<number[]>([]);
   const [scores, setScores] = useState<Record<string, string>>({}); const [winners, setWinners] = useState<string[]>([]); const [higherScoreWins, setHigherScoreWins] = useState(true);
   const [end, setEnd] = useState(""); const [location, setLocation] = useState(""); const [external, setExternal] = useState("");
-  const [busy, setBusy] = useState(false); const [error, setError] = useState<string>(); const [exported, setExported] = useState<PlayExport>(); const [copied, setCopied] = useState(false);
+  const [operation, setOperation] = useState<"save" | "export" | "addReference" | "removeReference">();
+  const [error, setError] = useState<string>(); const [exported, setExported] = useState<PlayExport>(); const [copied, setCopied] = useState(false);
   const [endError, setEndError] = useState<string>();
   const [names, setNames] = useState<Record<string, string | null>>({});
+  const busy = operation !== undefined;
   useEffect(() => {
     const p = state.data; if (!p) return;
     setNames({});
@@ -49,7 +51,7 @@ export function PlayPanel({ community, id, onSaved }: { community: Community; id
   async function save() {
     if (busy || !state.data || played === undefined) return;
     if (played && !end) { setEndError("Укажите дату и время окончания партии."); return; }
-    setEndError(undefined); setBusy(true); setError(undefined);
+    setEndError(undefined); setOperation("save"); setError(undefined);
     try {
       await api(base, json("PUT", { communityKey: community.key, wasPlayed: played, endedAtLocal: end,
         location: location.trim(),
@@ -58,12 +60,12 @@ export function PlayPanel({ community, id, onSaved }: { community: Community; id
         participantNames: played ? Object.entries(names).filter(([playerId]) => players.includes(playerId))
           .map(([participantId, displayNameOverride]) => ({ participantId, displayNameOverride })) : [] }));
       telegram.success("Запись о партии сохранена"); state.reload(); onSaved?.();
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setOperation(undefined); }
   }
-  async function prepareExport() { if (busy) return; setBusy(true); setError(undefined); try { setExported(await api<PlayExport>(base + "/export" + query)); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); } }
+  async function prepareExport() { if (busy) return; setOperation("export"); setError(undefined); try { setExported(await api<PlayExport>(base + "/export" + query)); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setOperation(undefined); } }
   async function share() { if (!exported) return; try { if (navigator.share) await navigator.share({ title: "Партия OiynQ", url: exported.bgStatsUrl }); else { await navigator.clipboard.writeText(exported.bgStatsUrl); setCopied(true); } } catch (e) { if (!(e instanceof DOMException && e.name === "AbortError")) setError("Не удалось поделиться. Скопируйте ссылку из поля ниже."); } }
-  async function addReference() { if (busy) return; setBusy(true); setError(undefined); try { await api(base + "/references", json("POST", { communityKey: community.key, url: external })); state.reload(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); } }
-  async function removeReference(referenceId: number) { if (busy) return; setBusy(true); setError(undefined); try { await api(base + `/references/${referenceId}` + query, { method: "DELETE" }); state.reload(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); } }
+  async function addReference() { if (busy) return; setOperation("addReference"); setError(undefined); try { await api(base + "/references", json("POST", { communityKey: community.key, url: external })); state.reload(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setOperation(undefined); } }
+  async function removeReference(referenceId: number) { if (busy) return; setOperation("removeReference"); setError(undefined); try { await api(base + `/references/${referenceId}` + query, { method: "DELETE" }); state.reload(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setOperation(undefined); } }
   if (state.loading) return <Loading />;
   if (state.error || !state.data) return <ErrorState message={state.error ?? "Запись недоступна"} retry={state.reload} />;
   const hasScores = players.length > 0;
@@ -73,7 +75,7 @@ export function PlayPanel({ community, id, onSaved }: { community: Community; id
     {state.data.canExport && <section className="bgstats-export"><h3>Добавить в BG Stats</h3>
       {!state.data.hasRecordedResults && <small>Состав взят из сбора. Время окончания можно уточнить при импорте.</small>}
       {exported ? <><a className="button primary-link bgstats-open-link" href={exported.bgStatsUrl} target="_blank" rel="noreferrer">Открыть в BG Stats ↗</a><p>BG Stats откроет подтверждение импорта. Включённая автопубликация BG Stats может отправить партию в BGG.</p><button onClick={share}>Поделиться ссылкой</button>{copied && <Notice>Ссылка скопирована</Notice>}<input aria-label="Ссылка на импорт партии" value={exported.bgStatsUrl} readOnly onFocus={e => e.target.select()} /></>
-        : <><button className="primary" disabled={busy} onClick={prepareExport}>Создать ссылку для BG Stats</button><small>Получатель ссылки увидит состав и результаты партии.</small></>}
+        : <><button className="primary" disabled={busy} aria-busy={operation === "export"} onClick={prepareExport}>{operation === "export" ? "Готовим ссылку…" : "Создать ссылку для BG Stats"}</button><small>Получатель ссылки увидит состав и результаты партии.</small></>}
     </section>}
     {state.data.canEdit && <details className="play-corrections"><summary>Изменить результат партии</summary><div className="form-grid">
       {!state.data.hasRecordedResults && <label className="check"><input type="checkbox" checked={played === false}
@@ -95,7 +97,7 @@ export function PlayPanel({ community, id, onSaved }: { community: Community; id
       {hasScores && <Field label="Как сравнивать счёт"><select value={higherScoreWins ? "higher" : "lower"} onChange={e => setHigherScoreWins(e.target.value === "higher")}><option value="higher">Больше — лучше</option><option value="lower">Меньше — лучше</option></select></Field>}
       <ExpansionPicker expansions={state.data.expansions} selected={expansions} onChange={setExpansions} label="С какими дополнениями" />
     </>}
-    <button className="primary" disabled={busy || played === undefined || (played && (players.length === 0 || !location.trim()))} aria-busy={busy} onClick={save}>{busy ? "Сохраняем…" : "Сохранить запись"}</button>
+    <button className="primary" disabled={busy || played === undefined || (played && (players.length === 0 || !location.trim()))} aria-busy={operation === "save"} onClick={save}>{operation === "save" ? "Сохраняем…" : "Сохранить запись"}</button>
     </div></details>}
     {(state.data.canShare || state.data.references.length > 0) && <section className="bgstats-references"><h3>Ссылки на партию</h3>{state.data.references.map(r => <div className="bgstats-reference" key={r.id}><p>{r.author}</p><a href={r.url} target="_blank" rel="noreferrer">Открыть запись</a>{r.canRemove && <button disabled={busy} onClick={() => removeReference(r.id)}>Удалить ссылку</button>}</div>)}
       {state.data.canShare && <><Field label="Поделиться ссылкой из BG Stats" hint="HTTPS-ссылка на app.bgstatsapp.com. Её увидят участники сыгранной партии."><input type="url" maxLength={2048} value={external} onChange={e => setExternal(e.target.value)} placeholder="https://app.bgstatsapp.com/…" /></Field><button disabled={busy || !external.trim()} onClick={addReference}>Добавить ссылку</button></>}</section>}

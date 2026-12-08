@@ -26,10 +26,10 @@ public sealed record CampWishGame(ClubCollectionGame Game, int InterestedPartici
 public sealed record CampWishQuery(string Mode = "all", string? Search = null, bool NeedsBox = false,
     bool WithoutGathering = false, bool Owned = false, string Sort = "demand", int Page = 1, bool ShowDeclined = false, int MinInterested = 0);
 public sealed record CampWishPage(IReadOnlyList<CampWishGame> Items, int Total, int Suggestions, bool HasMore,
-    bool CanAct, bool ShareCollection, bool ShareWishes, DateOnly[] MyDates, DateTimeOffset UpdatedAt);
+    bool CanAct, bool ShareCollection, bool ShareWishes, DateOnly[] MyDates, DateTimeOffset UpdatedAt, bool CanCreateGathering);
 public sealed record CampWishDetails(CampWishGame Item, IReadOnlyList<CampWishPerson> Interested,
     int AnonymousCount, IReadOnlyList<CampWishOwner> Owners, bool CanAct, DateOnly[] MyDates, IReadOnlyList<CampOutgoing> Requests,
-    IReadOnlyList<CampWishPerson> AskedMe, string? ShortDescriptionRu = null);
+    IReadOnlyList<CampWishPerson> AskedMe, string? ShortDescriptionRu = null, bool CanCreateGathering = false);
 public sealed record CampIncoming(long BggId, string Name, IReadOnlyList<CampWishPerson> Requesters, string State);
 public sealed record CampOutgoing(long BggId, string Name, CampWishPerson Owner, DateOnly[] Dates, string State, bool CanCancel);
 public sealed record CampProfileSettings(bool CanAct, bool ShareCollection, bool ShareWishes,
@@ -45,7 +45,9 @@ public sealed class CampWishlistService(AppDbContext db, CampContributionSelecti
     {
         public bool ShareCollection(long participantId) => Visibility.GetValueOrDefault(participantId)?.ShareCollection != false;
         public bool ShareWishes(long participantId) => Visibility.GetValueOrDefault(participantId)?.ShareWishes != false;
-        public bool CanAct(DateTimeOffset now) => Camp.Status == CampStatus.Active && Camp.EndsAtUtc > now;
+        public bool CanAct(DateTimeOffset now) => CampParticipationPolicy.CanAcceptMutations(Camp, Camp.BotChat.TimeZoneId, now);
+        public bool CanCreateGathering(DateTimeOffset now) => CanAct(now)
+            && CampParticipationPolicy.HasRemainingAttendanceDate(Me, Camp.BotChat.TimeZoneId, now);
         public static string Name(CampRegistration r) => r.DisplayName ?? r.Participant.PreferredDisplayName ?? r.Participant.DisplayName;
         public CampWishPerson Person(CampRegistration r) => new(r.Participant.PublicId, Name(r),
             r.SelectedDays.Select(d => d.Date).Order().ToArray());
@@ -110,7 +112,7 @@ public sealed class CampWishlistService(AppDbContext db, CampContributionSelecti
         var confirmed = eligible.Where(x => x.Commitment == CampBringCommitment.Bringing).ToArray();
         var first = confirmed.FirstOrDefault() ?? eligible.FirstOrDefault();
         var visibleOwners = c.Owned.Any(x => x.BggId == id && x.ParticipantId != c.Me.ParticipantId);
-        var summary = first is null ? visibleOwners ? "Есть у участников — можно попросить" : "Коробку пока не нашли"
+        var summary = first is null ? visibleOwners ? "Есть у участников" : "Коробку пока не нашли"
             : $"{c.Person(c.Registrations.Single(r => r.ParticipantId == first.ParticipantId)).Name} "
               + (first.Commitment == CampBringCommitment.Bringing ? "точно привезёт" : "может привезти — пока без подтверждения")
               + " · " + string.Join(", ", EffectiveDates(first, c.Registrations.Single(r => r.ParticipantId == first.ParticipantId)).Select(d => d.ToString("dd.MM")));
@@ -146,8 +148,9 @@ public sealed class CampWishlistService(AppDbContext db, CampContributionSelecti
         items = Filter(items, query);
         var result = items.ToArray();
         var page = Math.Max(1, query.Page);
+        var now = clock.GetUtcNow();
         return new(result.Skip((page - 1) * 20).Take(20).Select(c.WithInterestedPeople).ToArray(), result.Length, suggestions, page * 20 < result.Length,
-            c.CanAct(clock.GetUtcNow()), c.ShareCollection(actor), c.ShareWishes(actor), c.Person(c.Me).Dates, clock.GetUtcNow());
+            c.CanAct(now), c.ShareCollection(actor), c.ShareWishes(actor), c.Person(c.Me).Dates, now, c.CanCreateGathering(now));
     }
 
     public static IEnumerable<CampWishGame> Filter(IEnumerable<CampWishGame> items, CampWishQuery q)
@@ -178,23 +181,26 @@ public sealed class CampWishlistService(AppDbContext db, CampContributionSelecti
         {
             ContactUrl = ParticipantPresentation.GetContactUrl(r.Participant)
         }).ToArray();
+        var requests = Outgoing(c).Where(x => x.BggId == id).ToArray();
+        var activeRequestStates = requests.Where(x => x.CanCancel).ToDictionary(x => x.Owner.Id, x => x.State);
         var owners = c.Owned.Where(x => x.BggId == id).Select(x => x.ParticipantId)
             .Concat(c.Contributions.Where(x => x.BggId == id).Select(x => x.ParticipantId)).Distinct().Select(owner => {
                 var registration = c.Registrations.Single(x => x.ParticipantId == owner);
                 var contribution = c.Contributions.SingleOrDefault(x => x.BggId == id && x.ParticipantId == owner);
                 var request = c.Requests.SingleOrDefault(x => x.OwnerParticipantId == owner && x.BggId == id);
-                var member = request?.Requesters.SingleOrDefault(x => x.ParticipantId == actor && x.Active);
                 var dates = contribution is null ? c.Person(registration).Dates : EffectiveDates(contribution, registration);
-                var needed = member?.Dates ?? c.Person(c.Me).Dates.Intersect(dates).ToArray();
-                var found = Covered(c, id, needed);
-                var state = found ? "found" : request?.Declined == true ? "declined" : member != null ? "pending" : "none";
+                var state = activeRequestStates.GetValueOrDefault(registration.Participant.PublicId) ?? (Covered(c, id, c.Person(c.Me).Dates.Intersect(dates).ToArray())
+                    ? "found" : request?.Declined == true ? "declined" : "none");
                 return new CampWishOwner(c.Person(registration), contribution?.Commitment.ToString() ?? "owned", dates, state, actor == owner);
             }).ToArray();
         var askedMe = c.Requests.Where(x => x.OwnerParticipantId == actor && x.BggId == id).SelectMany(x => x.Requesters)
             .Where(x => x.Active && c.Registrations.Any(r => r.ParticipantId == x.ParticipantId))
             .Select(x => c.Person(c.Registrations.Single(r => r.ParticipantId == x.ParticipantId)) with { Dates = x.Dates }).ToArray();
-        return new(item, interested, item.InterestedParticipants - interested.Length, owners, c.CanAct(clock.GetUtcNow()), c.Person(c.Me).Dates, Outgoing(c).Where(x => x.BggId == id).ToArray(), askedMe,
-            summaries is null ? null : await summaries.DemandAsync(id, ct));
+        var now = clock.GetUtcNow();
+        var canAct = c.CanAct(now);
+        return new(item, interested, item.InterestedParticipants - interested.Length, owners, canAct, c.Person(c.Me).Dates, requests, askedMe,
+            summaries is null ? null : await summaries.DemandAsync(id, ct),
+            CanCreateGathering: c.CanCreateGathering(now));
     }
 
     private static CampOutgoing[] Outgoing(Context c) => c.Requests.Where(x => x.Requesters.Any(r => r.ParticipantId == c.Me.ParticipantId))
@@ -227,11 +233,12 @@ public sealed class CampWishlistService(AppDbContext db, CampContributionSelecti
             var item = Project(c, id);
             if (tab == "wishes") return item;
             var contribution = c.Contributions.SingleOrDefault(x => x.ParticipantId == target.ParticipantId && x.BggId == id);
-            var summary = contribution == null ? "Есть в коллекции — можно попросить" : contribution.Commitment == CampBringCommitment.Bringing ? "Точно привезёт" : "Может привезти — пока без подтверждения";
+            var summary = contribution == null ? "Есть в коллекции" : contribution.Commitment == CampBringCommitment.Bringing ? "Точно привезёт" : "Может привезти — пока без подтверждения";
             return item with { BoxSummary = summary + (contribution == null ? "" : " · " + string.Join(", ", EffectiveDates(contribution, target).Select(d => d.ToString("dd.MM")))) };
         }), (filters ?? new(Sort: "name")) with { Search = search }).ToArray();
         var items = games.Skip((Math.Max(1, page) - 1) * 20).Take(20);
-        return new { Person = c.Person(target), IsMe = self, WishesVisible = self || c.ShareWishes(target.ParticipantId), CanAct = c.CanAct(clock.GetUtcNow()),
+        var now = clock.GetUtcNow();
+        return new { Person = c.Person(target), IsMe = self, WishesVisible = self || c.ShareWishes(target.ParticipantId), CanAct = c.CanAct(now), CanCreateGathering = c.CanCreateGathering(now),
             Items = tab == "wishes" ? items.Select(c.WithInterestedPeople) : items, Total = games.Length, HasMore = Math.Max(1, page) * 20 < games.Length };
     }
 

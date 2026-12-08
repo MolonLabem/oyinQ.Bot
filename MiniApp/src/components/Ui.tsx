@@ -69,11 +69,11 @@ export function Tabs({ items, active, onChange, label, className = "", scrollAct
     }}
     onClick={() => onChange(item.id)}>{item.label}</button>)}</div>;
 }
-export function SegmentedControl({ items, active, onChange, label, className = "" }: { items: TabItem[]; active: string; onChange: (id: string) => void; label: string; className?: string }) {
+export function SegmentedControl({ items, active, onChange, label, className = "", disabled }: { items: TabItem[]; active: string; onChange: (id: string) => void; label: string; className?: string; disabled?: boolean }) {
   const activeButton = useRef<HTMLButtonElement>(null);
   useEffect(() => { activeButton.current?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [active]);
   return <div className={`filter-segments ${className}`.trim()} role="group" aria-label={label}>{items.map(item => <button
-    key={item.id} ref={active === item.id ? activeButton : undefined} type="button"
+    key={item.id} ref={active === item.id ? activeButton : undefined} type="button" disabled={disabled}
     aria-pressed={active === item.id} className={active === item.id ? "active" : ""}
     onClick={() => onChange(item.id)}>{item.label}</button>)}</div>;
 }

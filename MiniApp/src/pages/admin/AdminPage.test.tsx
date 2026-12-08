@@ -69,6 +69,48 @@ async function createCampFromKnownChat() {
 }
 function title() { return host.querySelector("h1")?.textContent; }
 
+it("keeps the poll filter on current results while closing a vote", async () => {
+  const closing = deferred<object>();
+  intercept = (url, options) => {
+    if (url.endsWith("/poll/close")) return closing.promise;
+    if (!url.includes("/proposals?") || options?.method) return;
+    return Promise.resolve({ items: url.includes("status=open") ? [
+      { id: "poll", game: { name: "Каркассон" }, status: "open", minimumPlayers: 3, slots: [] },
+    ] : [], total: 1, page: 1 });
+  };
+  await mount(); await click("Сборы"); await click("Голосования"); await click("Закрыть голосование");
+  await click("Завершённые");
+  const active = host.querySelector('[aria-label="Статус голосования"] [aria-pressed="true"]');
+  expect(active?.textContent).toBe("Активные");
+  await act(async () => closing.resolve({}));
+  await click("Завершённые");
+  expect(host.textContent).not.toContain("Каркассон");
+});
+
+it("reports a created Telegram topic separately from a failed refresh", async () => {
+  let created = false;
+  let failRefresh = true;
+  intercept = (url, options) => {
+    if (!url.endsWith("/topics")) return;
+    if (options?.method === "POST") {
+      created = true;
+      return Promise.resolve({ messageThreadId: 37, name: "Игры пятницы" });
+    }
+    if (created && failRefresh) return Promise.reject(new Error("Связь прервалась"));
+    return Promise.resolve({ isForum: true, hasReservations: false, hasClub: false, knownTopics: [] });
+  };
+  await mount(); await click("Управление сообществами"); await click("Группа 1");
+  await enterValue(host.querySelector('input[name="topicName"]')!, "Игры пятницы");
+  const form = host.querySelector('input[name="topicName"]')!.closest("form")!;
+  await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  expect(host.textContent).toContain("Тема «Игры пятницы» создана в Telegram");
+  expect(host.textContent).toContain("Не удалось обновить список тем");
+  failRefresh = false;
+  await click("Обновить список тем");
+  expect(host.textContent).not.toContain("Не удалось обновить список тем");
+  expect(writes().filter(([url]) => url.endsWith("/topics"))).toHaveLength(1);
+});
+
 beforeEach(() => {
   vi.stubGlobal("navigator", { languages: ["en-US"], language: "en-US" });
   vi.clearAllMocks();
