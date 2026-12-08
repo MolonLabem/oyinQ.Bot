@@ -164,30 +164,43 @@ function CreateForumTopic({ chatId, reload, created }: {
 }) {
   const request = useScreenRequest();
   const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"create" | "refresh">();
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
+  const [topic, setTopic] = useState<ForumTopicOption>();
+  const [refreshFailed, setRefreshFailed] = useState(false);
+
+  async function refreshTopic(value: ForumTopicOption) {
+    setBusy("refresh");
+    try {
+      const refreshed = await reload();
+      if (refreshed) created?.(value.messageThreadId);
+      setRefreshFailed(!refreshed);
+    } finally { setBusy(undefined); }
+  }
 
   async function create() {
-    if (busy || !name.trim()) return;
-    setBusy(true); setError(""); setMessage("");
+    if (busy || refreshFailed || !name.trim()) return;
+    setBusy("create"); setError(""); setTopic(undefined);
     try {
-      const topic = await request<ForumTopicOption>(`/admin/groups/${chatId}/topics`, json("POST", { name: name.trim() }));
-      if (await reload()) created?.(topic.messageThreadId);
-      setMessage(`Тема «${topic.name}» доступна в списке тем.`);
+      const saved = await request<ForumTopicOption>(`/admin/groups/${chatId}/topics`, json("POST", { name: name.trim() }));
+      setTopic(saved);
       setName("");
+      await refreshTopic(saved);
     } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
-    finally { setBusy(false); }
+    finally { setBusy(undefined); }
   }
 
   return <details className="admin-settings-note">
     <summary>Создать тему в Telegram</summary>
     <form className="stack" onSubmit={event => { event.preventDefault(); void create(); }}>
       <Field label="Название новой темы"><input name="topicName" autoComplete="off" maxLength={128}
-        value={name} onChange={event => setName(event.target.value)} /></Field>
+        value={name} disabled={Boolean(busy) || refreshFailed} onChange={event => setName(event.target.value)} /></Field>
       {error && <Notice kind="danger">{error}</Notice>}
-      {message && <p role="status">{message}</p>}
-      <button type="submit" disabled={busy || !name.trim()} aria-busy={busy}>{busy ? "Создаём тему…" : "Создать тему"}</button>
+      {topic && <p role="status">Тема «{topic.name}» создана в Telegram.</p>}
+      {topic && refreshFailed && <Notice kind="warning">Не удалось обновить список тем. <button type="button" disabled={Boolean(busy)}
+        onClick={() => void refreshTopic(topic)}>{busy === "refresh" ? "Обновляем список…" : "Обновить список тем"}</button></Notice>}
+      <button type="submit" disabled={Boolean(busy) || refreshFailed || !name.trim()} aria-busy={busy === "create"}>
+        {busy === "create" ? "Создаём тему…" : "Создать тему"}</button>
     </form>
   </details>;
 }

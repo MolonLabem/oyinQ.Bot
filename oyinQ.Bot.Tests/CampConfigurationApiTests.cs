@@ -96,13 +96,26 @@ public sealed class CampConfigurationApiTests
             Assert.Equal(HttpStatusCode.NoContent, (await client.PutAsJsonAsync(path, choices)).StatusCode);
             var saved = await client.GetFromJsonAsync<JsonElement>(path + "?community=camp");
             var reg = saved.GetProperty("registration"); Assert.True(reg.GetProperty("registered").GetBoolean());
+            Assert.True(saved.GetProperty("canCreateGathering").GetBoolean());
             Assert.Equal(11000, reg.GetProperty("data").GetProperty("quote").GetProperty("total").GetDecimal());
             Assert.Equal("evening", reg.GetProperty("data").GetProperty("answers").GetProperty("arrival").GetString());
             Assert.Equal("Дом", saved.GetProperty("configuration").GetProperty("locationName").GetString());
+            var beforeCamp = clock.Now;
+            clock.Now = DateTimeOffset.Parse("2026-11-01T18:00:00Z");
+            Login(42);
+            var ended = await client.GetFromJsonAsync<JsonElement>(path + "?community=camp");
+            Assert.True(ended.GetProperty("registration").GetProperty("registered").GetBoolean());
+            Assert.False(ended.GetProperty("canCreateGathering").GetBoolean());
+            var rejectedEdit = await client.PutAsJsonAsync(path, choices);
+            Assert.Equal(HttpStatusCode.BadRequest, rejectedEdit.StatusCode);
+            Assert.Equal((await rejectedEdit.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("message").GetString(),
+                ended.GetProperty("registrationUnavailableReason").GetString());
+            clock.Now = beforeCamp;
             Login(43);
             Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(adminPreview, pricingExample)).StatusCode);
             var other = await client.GetFromJsonAsync<JsonElement>(path + "?community=camp&participantId=42");
             Assert.Equal(JsonValueKind.Null, other.GetProperty("registration").ValueKind);
+            Assert.False(other.GetProperty("canCreateGathering").GetBoolean());
             membership.Allowed = false;
             Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(path + "?community=camp")).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync(path + "/quote", choices)).StatusCode);

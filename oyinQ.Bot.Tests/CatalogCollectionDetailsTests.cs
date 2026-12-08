@@ -44,6 +44,33 @@ public sealed class CatalogCollectionDetailsTests
         Assert.Empty(details.Expansions);
     }
 
+    [Theory]
+    [InlineData(CampStatus.Active, 4, true, true, true)]
+    [InlineData(CampStatus.Active, 5, true, true, false)]
+    [InlineData(CampStatus.Active, 8, true, false, false)]
+    [InlineData(CampStatus.Active, 4, false, false, false)]
+    [InlineData(CampStatus.Closed, 4, true, false, false)]
+    public async Task CampDetailsKeepReadingSeparateFromMutationPermissions(CampStatus status, int currentDay, bool registered, bool canWish, bool canCreate)
+    {
+        var clock = new PlanningClock { Now = new DateTimeOffset(2026, 9, currentDay, 8, 0, 0, TimeSpan.Zero) };
+        await using var fixture = Fixture.Create(clock);
+        var camp = fixture.AddCamp("camp", Game(10, "Brass"));
+        camp.Status = status;
+        if (registered)
+            fixture.Db.CampRegistrations.Add(new CampRegistration { Camp = camp,
+                Participant = new Participant { TelegramUserId = 100, DisplayName = "Игрок" }, City = "Алматы",
+                NeedsAccommodation = false, SelectedDays = [new() { Date = new DateOnly(2026, 9, 4) }] });
+        await fixture.Db.SaveChangesAsync();
+
+        var details = await fixture.Service.DetailsAsync("camp", BotMode.Camp, 100, 10, default);
+
+        Assert.Equal("Brass", details.Name);
+        Assert.True(details.IsBaseGame);
+        Assert.Equal(registered, details.CanViewCampWishlist);
+        Assert.Equal(canWish, details.CanWish);
+        Assert.Equal(canCreate, details.CanCreateGathering);
+    }
+
     [Fact]
     public async Task CampDetails_UsesEffectiveBaseContributionsProvidersAndAvailableExpansions()
     {
@@ -302,19 +329,19 @@ public sealed class CatalogCollectionDetailsTests
 
     private sealed class Fixture : IAsyncDisposable
     {
-        private Fixture(AppDbContext db)
+        private Fixture(AppDbContext db, TimeProvider clock)
         {
             Db = db;
-            var policy = new CampParticipationPolicy(db, TimeProvider.System);
-            var contributions = new CampContributionSelectionService(db, policy, TimeProvider.System);
-            Service = new GameCatalogService(db, new EffectiveCampCatalogService(db, contributions));
+            var policy = new CampParticipationPolicy(db, clock);
+            var contributions = new CampContributionSelectionService(db, policy, clock);
+            Service = new GameCatalogService(db, new EffectiveCampCatalogService(db, contributions), clock);
         }
 
         public AppDbContext Db { get; }
         public GameCatalogService Service { get; }
 
-        public static Fixture Create() => new(new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options));
+        public static Fixture Create(TimeProvider? clock = null) => new(new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options), clock ?? TimeProvider.System);
 
         public Club AddClub(string key, params ClubCollectionGame[] games)
         {

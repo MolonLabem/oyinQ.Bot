@@ -19,7 +19,7 @@ internal static class ReleaseEndpoints
         {
             var identity = MiniAppEndpointSupport.Authenticate(request, auth);
             if (identity is null) return Results.Unauthorized();
-            try { await service.QueueAsync(identity.TelegramUserId, body.ReleaseId, body.CommunityKeys, body.Confirmed, body.RetryFailed, ct); return Results.NoContent(); }
+            try { return Results.Ok(new { QueuedCount = await service.QueueAsync(identity.TelegramUserId, body.ReleaseId, body.CommunityKeys, body.Confirmed, body.RetryFailed, ct) }); }
             catch (Exception e) { return MiniAppEndpointSupport.FromException(e); }
         });
         group.MapPost("/admin/announcements", async (HttpRequest request, CustomMessageRequest body, TelegramMiniAppAuthenticator auth, ReleaseAnnouncementService service, CancellationToken ct) =>
@@ -47,7 +47,7 @@ internal static class ReleaseEndpoints
         {
             var identity = MiniAppEndpointSupport.Authenticate(request, auth);
             if (identity is null) return Results.Unauthorized();
-            try { await service.QueueCustomAsync(identity.TelegramUserId, id, body.CommunityKeys, body.Confirmed, body.RetryFailed, ct); return Results.NoContent(); }
+            try { return Results.Ok(new { QueuedCount = await service.QueueCustomAsync(identity.TelegramUserId, id, body.CommunityKeys, body.Confirmed, body.RetryFailed, ct) }); }
             catch (Exception e) { return MiniAppEndpointSupport.FromException(e); }
         });
         return group;

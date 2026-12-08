@@ -51,14 +51,14 @@ public sealed partial class ReleaseAnnouncementService
         return await PreviewContentAsync(id, message.Text, ct);
     }
 
-    public async Task QueueCustomAsync(long telegramId, Guid requestId, IReadOnlyCollection<string> keys,
+    public async Task<int> QueueCustomAsync(long telegramId, Guid requestId, IReadOnlyCollection<string> keys,
         bool confirmed, bool retryFailed, CancellationToken ct)
     {
         RequireSuperAdmin(telegramId);
         if (!confirmed || keys is null || keys.Count is 0 or > 200)
             throw new ArgumentException("Подтвердите сообщение и выберите от 1 до 200 сообществ.");
         var preview = await PreviewCustomAsync(telegramId, requestId, ct);
-        await QueueContentAsync(telegramId, preview, keys, retryFailed, ct);
+        return await QueueContentAsync(telegramId, preview, keys, retryFailed, ct);
     }
 
     public async Task<AnnouncementHistory> CustomHistoryAsync(long telegramId, int page, CancellationToken ct)

@@ -3,9 +3,10 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.mock("../../api/client", async original => ({ ...await original<object>(), api: vi.fn() }));
-vi.mock("../../telegram/webApp", () => ({ telegram: { back: vi.fn() }, successEventName: "success" }));
+vi.mock("../../telegram/webApp", () => ({ telegram: { back: vi.fn(), confirm: vi.fn(async () => true), success: vi.fn() }, successEventName: "success" }));
 vi.mock("../../components/GamePicker", () => ({ GamePicker: () => null, GameMeta: () => null, searchGames: () => [] }));
 import { api } from "../../api/client";
+import { telegram } from "../../telegram/webApp";
 import { ProfileCollectionPage } from "./ProfileCollectionPage";
 
 let host: HTMLDivElement;
@@ -47,4 +48,49 @@ it("prefills account changes and keeps the saved account visible during a provid
   await act(async () => root.render(<ProfileCollectionPage bggAvailable={false} />));
   expect(host.textContent).toContain("saved-player");
   expect(button("Обновить из BGG").disabled).toBe(true);
+});
+
+it("keeps the import open as confirmed when cancellation loses to confirmation", async () => {
+  localStorage.setItem("oyinq-profile-import", "completed");
+  let status = "Completed";
+  vi.mocked(api).mockImplementation(async path => {
+    if (path.endsWith("/cancel")) { status = "Confirmed"; return { status }; }
+    if (path.includes("/imports/completed?")) return { status, stage: "Completed", draft: { items: [] }, profileRemovals: [], profileRemovalToken: "reviewed" };
+    if (path.endsWith("/imports/source")) return { source: null };
+    return [];
+  });
+
+  await act(async () => root.render(<ProfileCollectionPage bggAvailable />));
+  await act(async () => button("Отменить импорт").click());
+
+  expect(host.textContent).toContain("Импорт завершён");
+  expect(telegram.success).not.toHaveBeenCalled();
+  expect(localStorage.getItem("oyinq-profile-import")).toBe("completed");
+});
+
+it("keeps a replacement import open when the previous cancellation replies late", async () => {
+  localStorage.setItem("oyinq-profile-import", "previous");
+  let finishCancellation!: (result: { status: string }) => void;
+  const cancellation = new Promise(resolve => { finishCancellation = resolve; });
+  vi.mocked(api).mockImplementation(async path => {
+    if (path.endsWith("/previous/cancel")) return cancellation;
+    if (path.includes("/imports/previous?")) return { status: "Completed", stage: "Completed", draft: { items: [] }, profileRemovals: [], profileRemovalToken: "reviewed" };
+    if (path.includes("/imports/replacement?")) return { status: "Failed", stage: "Failed" };
+    if (path.endsWith("/imports")) return { publicId: "replacement" };
+    if (path.endsWith("/imports/source")) return { source: { bggUsername: "saved-player" } };
+    return [];
+  });
+
+  await act(async () => root.render(<ProfileCollectionPage bggAvailable />));
+  await act(async () => button("Отменить импорт").click());
+  expect(vi.mocked(api).mock.calls.some(([path]) => path.endsWith("/previous/cancel"))).toBe(true);
+  const back = vi.mocked(telegram.back).mock.calls.at(-1)![1];
+  await act(async () => back());
+  await act(async () => button("Добавить").click());
+  await act(async () => button("Обновить из BGG").click());
+  await act(async () => finishCancellation({ status: "Cancelled" }));
+
+  expect(localStorage.getItem("oyinq-profile-import")).toBe("replacement");
+  expect(button("Повторить")?.closest("[hidden]")).toBeNull();
+  expect(telegram.success).not.toHaveBeenCalled();
 });

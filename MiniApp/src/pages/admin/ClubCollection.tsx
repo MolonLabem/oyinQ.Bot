@@ -15,6 +15,29 @@ import { BrowseSearch } from "../../components/BrowseSearch";
 import { ClubGameSheet } from "./ClubGameSheet";
 import { ClubProfileImport } from "./ClubProfileImport";
 
+function runningJob(status?: string) { return status === "Queued" || status === "Running"; }
+
+function pollClubJob<T extends { status: string }>(load: (signal: AbortSignal) => Promise<T>,
+  progress: (value: T) => void, readFailed: (failed: boolean) => void) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  let timer = window.setTimeout(poll, 3000);
+  async function poll() {
+    try {
+      const value = await load(signal);
+      if (signal.aborted) return;
+      readFailed(false);
+      progress(value);
+      if (!runningJob(value.status)) return;
+    } catch {
+      if (signal.aborted) return;
+      readFailed(true);
+    }
+    timer = window.setTimeout(poll, 3000);
+  }
+  return () => { controller.abort(); window.clearTimeout(timer); };
+}
+
 export function ClubCollection({ clubId, bggAvailable, back, initiallyOpenImport }: { clubId: number; bggAvailable: boolean; back: () => void; initiallyOpenImport?: boolean }) {
   const api = useScreenRequest();
   type ClubImport = {
@@ -37,6 +60,8 @@ export function ClubCollection({ clubId, bggAvailable, back, initiallyOpenImport
   const [expandedGameId, setExpandedGameId] = useState<number>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string>();
   const [refresh, setRefresh] = useState<{
     publicId: string;
     status: string;
@@ -48,37 +73,27 @@ export function ClubCollection({ clubId, bggAvailable, back, initiallyOpenImport
   const [bggInput, setBggInput] = useState("");
   const [importSource, setImportSource] = useState("profile");
   const [clubImport, setClubImport] = useState<ClubImport>();
+  const [refreshReadFailed, setRefreshReadFailed] = useState(false);
+  const [importReadFailed, setImportReadFailed] = useState(false);
   useEffect(() => {
-    if (!refresh || !["Queued", "Running"].includes(refresh.status)) return;
-    const timer = window.setInterval(
-      () =>
-        api<typeof refresh>(`/admin/clubs/${clubId}/metadata-refresh/${refresh.publicId}`)
-          .then((value) => {
-            setRefresh(value);
-            if (value.status === "Completed") state.reload();
-          })
-          .catch((reason) => setError(reason instanceof Error ? reason.message : String(reason))),
-      3000,
-    );
-    return () => window.clearInterval(timer);
-  }, [refresh?.publicId, refresh?.status, clubId]);
+    if (!refresh || !runningJob(refresh.status)) return;
+    return pollClubJob(signal => api<typeof refresh>(`/admin/clubs/${clubId}/metadata-refresh/${refresh.publicId}`, { signal }),
+      value => {
+        setRefresh(value);
+        if (value.status === "Completed") void state.reload();
+      }, setRefreshReadFailed);
+  }, [refresh?.publicId, runningJob(refresh?.status), clubId, api, state.reload]);
   useEffect(() => {
-    if (!clubImport || !["Queued", "Running"].includes(clubImport.status)) return;
-    const timer = window.setInterval(
-      () =>
-        api<ClubImport>(`/admin/clubs/${clubId}/bgg-imports/${clubImport.publicId}`)
-          .then((value) => {
-            setClubImport(value);
-            if (value.status === "Completed") {
-              telegram.success("Коллекция BGG обновлена");
-              state.reload();
-            }
-          })
-          .catch((reason) => setError(reason instanceof Error ? reason.message : String(reason))),
-      3000,
-    );
-    return () => window.clearInterval(timer);
-  }, [clubImport?.publicId, clubImport?.status, clubId]);
+    if (!clubImport || !runningJob(clubImport.status)) return;
+    return pollClubJob(signal => api<ClubImport>(`/admin/clubs/${clubId}/bgg-imports/${clubImport.publicId}`, { signal }),
+      value => {
+        setClubImport(value);
+        if (value.status === "Completed") {
+          telegram.success("Коллекция BGG обновлена");
+          void state.reload();
+        }
+      }, setImportReadFailed);
+  }, [clubImport?.publicId, runningJob(clubImport?.status), clubId, api, state.reload]);
   const games = useMemo(() => searchGames(state.data?.collection.games ?? [], query), [state.data, query]);
   async function remove(id: number, name: string) {
     if (busy || !state.data || !(await telegram.confirm(`Удалить «${name}» из ручной коллекции клуба? Если у игры есть связанный источник, она останется в каталоге.`))) return;
@@ -107,6 +122,15 @@ export function ClubCollection({ clubId, bggAvailable, back, initiallyOpenImport
       setError(e instanceof Error ? e.message : String(e));
     } finally { setBusy(false); }
   }
+  async function exportCollection() {
+    if (exporting) return;
+    setExporting(true); setExportError(undefined);
+    try { await download(`/admin/clubs/${clubId}/collection/export`, `club-${clubId}.json`); }
+    catch (failure) { setExportError(failure instanceof Error ? failure.message : String(failure)); }
+    finally { setExporting(false); }
+  }
+  const exportAction = <><button type="button" disabled={exporting} aria-busy={exporting} onClick={() => void exportCollection()}>
+    {exporting ? "Готовим JSON…" : "Скачать JSON"}</button>{exportError && <Notice kind="danger">{exportError}</Notice>}</>;
   async function refreshMetadata() {
     if (busy) return;
     setBusy(true);
@@ -168,20 +192,21 @@ export function ClubCollection({ clubId, bggAvailable, back, initiallyOpenImport
               busy={busy} setBusy={setBusy} /> : <>
             <p className="muted">Повторный импорт сверяет игры и дополнения с отметкой Own в BGG. Игры из других источников сохраняются.</p>
             <Field label="Пользователь BGG" hint="Имя пользователя или ссылка на профиль">
-              <input value={bggInput} maxLength={300} onChange={(event) => setBggInput(event.target.value)} placeholder="RollMoveClub" />
+                <input value={bggInput} disabled={busy} maxLength={300} onChange={(event) => setBggInput(event.target.value)} placeholder="RollMoveClub" />
             </Field>
-            <button disabled={!bggAvailable || busy || !bggInput.trim() || Boolean(clubImport && ["Queued", "Running"].includes(clubImport.status))} onClick={importBgg}>
+            <button disabled={!bggAvailable || busy || !bggInput.trim() || runningJob(clubImport?.status)} onClick={importBgg}>
               {busy ? "Запускаем импорт…" : "Обновить из BGG"}
             </button>
             </>}
             {clubImport && <Notice kind={clubImport.status === "Failed" ? "danger" : clubImport.status === "Completed" ? "success" : "info"}><Badge tone={importStatusTone(clubImport.status, clubImport.stage)}>{clubImport.status === "Queued" ? "В очереди" : clubImport.status === "Running" ? "Выполняется" : clubImport.status === "Completed" ? "Завершён" : "Ошибка"}</Badge><p>{clubImport.status === "Completed" ? clubImportResultText(clubImport) : clubImport.status === "Failed" ? (clubImport.error ?? "Не удалось импортировать коллекцию BGG.") : bggImportProgressText(clubImport)}</p></Notice>}
+            {importReadFailed && <Notice kind="warning">Не удалось проверить текущий статус импорта BGG. Проверим снова автоматически.</Notice>}
             </div>
           </details>
           <details className="club-collection-tools"><summary>Обновление данных и резервная копия</summary>
           <Card className="form-grid">
             <h2>Данные игр из BGG</h2>
             <p className="muted">Обновит названия, описания, обложки и характеристики. Игры и выбранные дополнения останутся в коллекции.</p>
-            <button disabled={!bggAvailable || busy || Boolean(refresh && ["Queued", "Running"].includes(refresh.status))} onClick={refreshMetadata}>
+            <button disabled={!bggAvailable || busy || runningJob(refresh?.status)} onClick={refreshMetadata}>
               Обновить данные из BGG
             </button>
 
@@ -189,7 +214,7 @@ export function ClubCollection({ clubId, bggAvailable, back, initiallyOpenImport
           <Card>
             <h2>Экспорт / восстановление</h2>
             <div className="row">
-              <button onClick={() => download(`/admin/clubs/${clubId}/collection/export`, `club-${clubId}.json`)}>Скачать JSON</button>
+              {exportAction}
               <label className="button backup-file">
                 Восстановить из JSON
                 <input className="visually-hidden" type="file" accept="application/json,.json" onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />
@@ -198,12 +223,13 @@ export function ClubCollection({ clubId, bggAvailable, back, initiallyOpenImport
           </Card>
           </details>
           </>}
-          {state.data.canEdit === false && <button onClick={() => download(`/admin/clubs/${clubId}/collection/export`, `club-${clubId}.json`)}>Скачать JSON</button>}
+          {state.data.canEdit === false && exportAction}
           {refresh && <Notice kind={refresh.status === "Failed" ? "danger" : refresh.status === "Completed" ? "success" : "info"}>
             {refresh.status === "Completed" ? refresh.updatedGames === 0 ? "Данные уже актуальны" : <>Данные BGG обновлены{refresh.updatedGames != null && <p>Обновлено: {plural(refresh.updatedGames, "игра", "игры", "игр")}</p>}</>
               : refresh.status === "Failed" ? "Не удалось обновить данные BGG. Коллекция не изменена; повторите позже."
-              : `Обновляем данные: ${refresh.progressCurrent} из ${refresh.progressTotal}`}
+              : refresh.status === "Queued" ? "Обновление данных в очереди" : `Обновляем данные: ${refresh.progressCurrent} из ${refresh.progressTotal}`}
           </Notice>}
+          {refreshReadFailed && <Notice kind="warning">Не удалось проверить текущий статус обновления BGG. Проверим снова автоматически.</Notice>}
           {Boolean(state.data.collection.games.length || query) && <BrowseSearch label="Поиск по коллекции" value={query} onChange={setQuery} />}
           {error && <Notice kind="danger">{error}</Notice>}
           {!games.length && <Empty>{query ? "Ничего не найдено. Попробуйте другое название." : "В коллекции клуба пока нет игр."}</Empty>}

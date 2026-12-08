@@ -65,7 +65,7 @@ internal static class CampEndpoints
 
     private static async Task<IResult> GetRegistrationAsync(HttpRequest request, string community,
         AppDbContext dbContext, TelegramMiniAppAuthenticator authenticator,
-        CommunityContextResolver resolver, CancellationToken cancellationToken)
+        CommunityContextResolver resolver, TimeProvider timeProvider, CancellationToken cancellationToken)
     {
         var access = await MiniAppEndpointSupport.AuthorizeCommunityAsync(request, community, authenticator,
             resolver, cancellationToken);
@@ -90,14 +90,21 @@ internal static class CampEndpoints
             : selectedDates.Length == 0 && registration.Row.DaysStaying == availableDates.Length
                 ? availableDates : [];
         var baseGameIds = (await new SharedCollectionReader(dbContext).ForCampAsync(camp, cancellationToken)).Games.Select(x => x.BggId).Order().ToArray();
+        var now = timeProvider.GetUtcNow();
+        var timeZoneId = access.Community.TimeZoneId;
+        var restriction = RegistrationRestriction(camp, timeZoneId, now);
+        var registrationComplete = CampParticipationPolicy.IsRegistrationComplete(registration?.Row, camp);
         return Results.Ok(new { CampStatus = camp.Status.ToString(), camp.StartDate, camp.EndDate, camp.StartsAtUtc, camp.EndsAtUtc,
+            RegistrationUnavailableReason = restriction?.Message,
+            CanCreateGathering = registrationComplete && restriction is null
+                && CampParticipationPolicy.HasRemainingAttendanceDate(registration!.Row, timeZoneId, now),
             Configuration = CampConfigurationRules.Read(camp.ConfigurationJson),
             ShareCollection = visibility?.ShareCollection != false, ShareWishes = visibility?.ShareWishes != false,
             DateLabels = CampOperatingWindow.AttendanceLabels(camp),
             AvailableDates = availableDates, BaseGameIds = baseGameIds, DisplayName = participantDisplayName,
             Registration = registration is null ? null : new
             {
-                Registered = CampParticipationPolicy.IsRegistrationComplete(registration.Row, camp),
+                Registered = registrationComplete,
                 registration.Row.DaysStaying,
                 registration.Row.NeedsAccommodation,
                 registration.Row.City,
@@ -120,12 +127,8 @@ internal static class CampEndpoints
         if (access is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
         if (access.Community.Mode != BotMode.Camp) return MiniAppEndpointSupport.Problem("wrong_mode", "Регистрация нужна только для кэмпа.");
         var camp = await dbContext.Camps.SingleAsync(x => x.BotChatKey == body.CommunityKey, cancellationToken);
-        if (camp.Status != CampStatus.Active) return MiniAppEndpointSupport.Problem("camp_closed", "Кэмп не принимает регистрации.");
-        if (CampParticipationPolicy.HasEnded(camp, access.Community.TimeZoneId, timeProvider.GetUtcNow()))
-            return MiniAppEndpointSupport.Problem("camp_ended", "Кэмп уже завершён и не принимает изменения.");
-        if (camp.StartDate is null || camp.EndDate is null)
-            return MiniAppEndpointSupport.Problem("camp_dates_missing",
-                "Организатор ещё не указал даты кэмпа. Откройте настройки кэмпа в админ-панели.");
+        if (RegistrationRestriction(camp, access.Community.TimeZoneId, timeProvider.GetUtcNow()) is { } restriction)
+            return MiniAppEndpointSupport.Problem(restriction.Code, restriction.Message);
         var participant = await MiniAppEndpointSupport.GetOrCreateParticipantAsync(dbContext, access.Identity,
             body.CommunityKey, cancellationToken);
         try
@@ -142,6 +145,16 @@ internal static class CampEndpoints
                 AffectedGatherings = exception.Gatherings }, statusCode: StatusCodes.Status409Conflict);
         }
         catch (Exception exception) { return MiniAppEndpointSupport.FromException(exception); }
+    }
+
+    private static (string Code, string Message)? RegistrationRestriction(Camp camp, string timeZoneId, DateTimeOffset now)
+    {
+        if (camp.Status != CampStatus.Active) return ("camp_closed", "Кэмп не принимает регистрации.");
+        if (!CampParticipationPolicy.CanAcceptMutations(camp, timeZoneId, now))
+            return ("camp_ended", "Кэмп уже завершён и не принимает изменения.");
+        if (camp.StartDate is null || camp.EndDate is null)
+            return ("camp_dates_missing", "Организатор ещё не указал даты кэмпа.");
+        return null;
     }
 
     private static async Task<IResult> QuoteRegistrationAsync(HttpRequest request, CampQuoteRequest body,
@@ -276,8 +289,8 @@ internal static class CampEndpoints
         if (owned.Error is not null) return owned.Error;
         try
         {
-            if (retry) await coordinator.RetryAsync(publicId, owned.CampId, owned.ParticipantId, cancellationToken);
-            else await coordinator.CancelAsync(publicId, owned.CampId, owned.ParticipantId, cancellationToken);
+            if (!retry) return Results.Ok(new { Status = await coordinator.CancelAsync(publicId, owned.CampId, owned.ParticipantId, cancellationToken) });
+            await coordinator.RetryAsync(publicId, owned.CampId, owned.ParticipantId, cancellationToken);
             return Results.NoContent();
         }
         catch (Exception exception) { return MiniAppEndpointSupport.FromException(exception); }

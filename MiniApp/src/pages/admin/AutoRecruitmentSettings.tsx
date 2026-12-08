@@ -30,18 +30,16 @@ export function AutoRecruitmentSettings({ communityKey }: { communityKey: string
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error?: boolean }>();
   const data = state.data;
-  if (state.error) return <ErrorState message={state.error} retry={state.reload} />;
-  if (!data) return <Loading label="Загружаем настройки поиска игроков…" />;
-  const proposed = draft ?? data.settings;
-  const settings = data.topicBound ? { ...proposed, topicOverride: null } : proposed;
-  const game = data.games.find(g => g.id === selected) ?? data.games[0];
+  const proposed = draft ?? data?.settings;
+  const settings = proposed && data?.topicBound ? { ...proposed, topicOverride: null } : proposed;
+  const game = data?.games.find(g => g.id === selected) ?? data?.games[0];
   const previewTitle = game?.text.split("\n", 1)[0] ?? "";
   const pending = busy || state.loading;
-  const changed = settings.enabled !== data.settings.enabled || settings.leadHours !== data.settings.leadHours
-    || settings.topicOverride !== data.settings.topicOverride;
+  const changed = Boolean(settings && data && (settings.enabled !== data.settings.enabled
+    || settings.leadHours !== data.settings.leadHours || settings.topicOverride !== data.settings.topicOverride));
 
   async function save() {
-    if (pending || !changed) return;
+    if (pending || !changed || !settings) return;
     setBusy(true); setFeedback(undefined);
     try {
       const saved = await api<Settings>(base, json("PUT", settings));
@@ -63,6 +61,9 @@ export function AutoRecruitmentSettings({ communityKey }: { communityKey: string
   }
   return <Card className="form-grid">
     <h2>Поиск игроков</h2>
+    {feedback && <Notice kind={feedback.error ? "danger" : "info"}>{feedback.text}</Notice>}
+    {state.error ? <ErrorState message={state.error} retry={state.reload} />
+      : !data || !settings ? <Loading label="Загружаем настройки поиска игроков…" /> : <>
     <label className="check"><input type="checkbox" checked={settings.enabled} disabled={pending}
       onChange={e => setDraft({ ...settings, enabled: e.target.checked,
         leadHours: settings.leadHours >= 1 && settings.leadHours <= 168 ? settings.leadHours : data.settings.leadHours })} /><span>Публиковать автоматически</span></label>
@@ -99,6 +100,6 @@ export function AutoRecruitmentSettings({ communityKey }: { communityKey: string
         disabled={pending} label="Страницы истории" />
       <button type="button" disabled={pending} onClick={() => void state.reload()}>Обновить историю</button>
     </div></details>
-    {feedback && <Notice kind={feedback.error ? "danger" : "info"}>{feedback.text}</Notice>}
+    </>}
   </Card>;
 }

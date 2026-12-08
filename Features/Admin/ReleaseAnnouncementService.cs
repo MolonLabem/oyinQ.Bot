@@ -74,7 +74,7 @@ public sealed partial class ReleaseAnnouncementService(AppDbContext db, IAdminAu
         return new(id, text, targets);
     }
 
-    public async Task QueueAsync(long telegramId, string releaseId, IReadOnlyCollection<string> keys, bool confirmed, bool retryFailed, CancellationToken ct)
+    public async Task<int> QueueAsync(long telegramId, string releaseId, IReadOnlyCollection<string> keys, bool confirmed, bool retryFailed, CancellationToken ct)
     {
         RequireSuperAdmin(telegramId);
         if (releaseId != ReleaseContent.Id)
@@ -82,10 +82,10 @@ public sealed partial class ReleaseAnnouncementService(AppDbContext db, IAdminAu
         if (!confirmed || keys is null || keys.Count is 0 or > 200)
             throw new ArgumentException("Подтвердите текущий выпуск и выберите от 1 до 200 сообществ.");
         var preview = await PreviewAsync(telegramId, ct);
-        await QueueContentAsync(telegramId, preview, keys, retryFailed, ct);
+        return await QueueContentAsync(telegramId, preview, keys, retryFailed, ct);
     }
 
-    private async Task QueueContentAsync(long telegramId, ReleasePreview preview, IReadOnlyCollection<string> keys, bool retryFailed, CancellationToken ct)
+    private async Task<int> QueueContentAsync(long telegramId, ReleasePreview preview, IReadOnlyCollection<string> keys, bool retryFailed, CancellationToken ct)
     {
         var releaseId = preview.ReleaseId;
         var selected = keys.Distinct().ToArray();
@@ -102,16 +102,25 @@ public sealed partial class ReleaseAnnouncementService(AppDbContext db, IAdminAu
         if (release is null) db.ReleaseAnnouncements.Add(new() { Id = releaseId, Text = preview.Text, CreatedByParticipantId = participantId, CreatedAt = clock.GetUtcNow() });
         else if (release.Text != preview.Text) throw new InvalidOperationException("Текст опубликованного выпуска изменился. Нужен новый идентификатор выпуска.");
         var rows = await db.ReleaseAnnouncementDeliveries.Where(x => x.ReleaseId == releaseId).ToDictionaryAsync(x => x.CommunityKey, ct);
+        var queuedCount = 0;
         foreach (var key in selected)
         {
             if (rows.TryGetValue(key, out var row))
             {
-                if (retryFailed && CanRetry(row.State)) { row.State = ReleaseDeliveryState.Pending; row.Error = null; }
+                if (!retryFailed || !CanRetry(row.State)) continue;
+                row.State = ReleaseDeliveryState.Pending;
+                row.Error = null;
             }
-            else if (!retryFailed) db.ReleaseAnnouncementDeliveries.Add(new() { ReleaseId = releaseId, CommunityKey = key });
+            else
+            {
+                if (retryFailed) continue;
+                db.ReleaseAnnouncementDeliveries.Add(new() { ReleaseId = releaseId, CommunityKey = key });
+            }
+            queuedCount++;
         }
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        return queuedCount;
     }
 
     public async Task<bool> DispatchOneAsync(CancellationToken ct)

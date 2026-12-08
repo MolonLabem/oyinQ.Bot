@@ -38,6 +38,16 @@ it("hides stale quotes during a choice change and ignores late responses", async
   expect(host.querySelector(".camp-quote-total")?.textContent).toContain("8 500");
 });
 
+it("shows why an active Camp no longer accepts registration changes", async () => {
+  const ended = { ...state(), registrationUnavailableReason: "Кэмп уже завершён и не принимает изменения." };
+  vi.mocked(api).mockImplementation(async path => path.includes("/quote") ? { quote: quote(7500) } : ended);
+
+  await mount();
+  expect(host.textContent).toContain("Кэмп уже завершён и не принимает изменения.");
+  expect(save().disabled).toBe(true);
+  expect(vi.mocked(api).mock.calls.some(([path]) => path.includes("/quote"))).toBe(false);
+});
+
 it("keeps the registration form before the long programme and reveals the first invalid field on every attempt", async () => {
   const incomplete = { ...state(), registration: { ...state().registration, city: " ", selectedDates: [] } };
   vi.mocked(api).mockImplementation(async path => path.includes("/quote") ? { quote: quote(7500) } : incomplete);

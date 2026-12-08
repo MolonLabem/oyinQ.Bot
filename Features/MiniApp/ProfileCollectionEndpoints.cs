@@ -123,9 +123,9 @@ internal static class ProfileCollectionEndpoints
         var owner = await OwnerAsync(request, authenticator, db, ct);
         try
         {
-            if (action == "retry") await coordinator.RetryAsync(publicId, null, owner, ct);
-            else if (action == "cancel") await coordinator.CancelAsync(publicId, null, owner, ct);
-            else return Results.NotFound();
+            if (action == "cancel") return Results.Ok(new { Status = await coordinator.CancelAsync(publicId, null, owner, ct) });
+            if (action != "retry") return Results.NotFound();
+            await coordinator.RetryAsync(publicId, null, owner, ct);
             return Results.NoContent();
         }
         catch (Exception exception) { return MiniAppEndpointSupport.FromException(exception); }

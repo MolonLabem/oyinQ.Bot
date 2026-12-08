@@ -41,7 +41,8 @@ public sealed record GameDetailsResponse(long BggId, string Name, string? Origin
     int? MinPlayTimeMinutes, int? MaxPlayTimeMinutes, int? MinAge,
     IReadOnlyList<LocalizedTaxonomyItem> Categories, IReadOnlyList<LocalizedTaxonomyItem> Mechanics,
     IReadOnlyList<ClubCollectionExpansion> Expansions, string BggUrl, GameAvailabilityResponse Availability, bool IsWished = false, bool CanWish = true,
-    int ScheduledGatherings = 0, int RecordedPlays = 0, PlayerCountRange? ExpansionPlayerRange = null, ComplexityInfo? ComplexityInfo = null, decimal? BggRating = null, string? ShortDescriptionRu = null);
+    int ScheduledGatherings = 0, int RecordedPlays = 0, PlayerCountRange? ExpansionPlayerRange = null, ComplexityInfo? ComplexityInfo = null, decimal? BggRating = null, string? ShortDescriptionRu = null,
+    bool IsBaseGame = true, bool CanCreateGathering = true, bool CanViewCampWishlist = false);
 public sealed record CatalogFilterOptions(IReadOnlyList<LocalizedTaxonomyItem> Categories,
     IReadOnlyList<KeyValuePair<GameType, string>> Types, IReadOnlyList<CatalogProviderFilter> Providers,
     IReadOnlyList<LocalizedTaxonomyItem>? Mechanics = null, IReadOnlyList<ComplexityInfo>? Complexities = null,
@@ -293,6 +294,22 @@ public sealed class GameCatalogService(AppDbContext dbContext, EffectiveCampCata
         var game = value.Game;
         var presentation = BggTaxonomyCatalog.Present(game);
         var now = (timeProvider ?? TimeProvider.System).GetUtcNow();
+        var canWish = mode == BotMode.Club && value.IsBaseGame;
+        var canCreateGathering = canWish;
+        var canViewCampWishlist = false;
+        if (mode == BotMode.Camp && value.IsBaseGame)
+        {
+            var registration = await dbContext.CampRegistrations.AsNoTracking().Include(x => x.SelectedDays)
+                .Include(x => x.Camp).ThenInclude(camp => camp.BotChat).SingleOrDefaultAsync(x =>
+                    x.Camp.BotChatKey == communityKey && x.Participant.TelegramUserId == telegramUserId, cancellationToken);
+            if (registration is { Camp.BotChat: { IsActive: true, DeletedAt: null } chat }
+                && CampParticipationPolicy.IsRegistrationComplete(registration, registration.Camp))
+            {
+                canViewCampWishlist = true;
+                canWish = CampParticipationPolicy.CanAcceptMutations(registration.Camp, chat.TimeZoneId, now);
+                canCreateGathering = canWish && CampParticipationPolicy.HasRemainingAttendanceDate(registration, chat.TimeZoneId, now);
+            }
+        }
         var plannedSnapshots = await dbContext.GameGatherings.AsNoTracking().Where(x => x.CommunityKey == communityKey
             && x.StartsAtUtc > now && Features.Gatherings.GatheringLifecycle.ScheduledStatuses.Contains(x.Status))
             .Select(x => x.GameSnapshotJson).ToArrayAsync(cancellationToken);
@@ -310,9 +327,10 @@ public sealed class GameCatalogService(AppDbContext dbContext, EffectiveCampCata
             (game.Mechanics ?? []).Select(x => new LocalizedTaxonomyItem(x.BggId, BggTaxonomyCatalog.LocalizeMechanic(x))).ToArray(),
             game.Expansions, BggGameUrl.FromId(game.BggId)!,
             new GameAvailabilityResponse(value.IsInBaseCollection, value.Providers,
-                GameProviderService.Describe(false, value.Providers).IsConfirmed, value.IsOwned), value.IsWished, value.IsBaseGame,
+                GameProviderService.Describe(false, value.Providers).IsConfirmed, value.IsOwned), value.IsWished, canWish,
             scheduledGatherings, recordedPlays, ExpansionRange(game), GameComplexityPresentation.Present(game), ratings.Values.GetValueOrDefault(bggId),
-            value.IsBaseGame && summaries is not null ? await summaries.DemandAsync(bggId, cancellationToken) : null);
+            value.IsBaseGame && summaries is not null ? await summaries.DemandAsync(bggId, cancellationToken) : null,
+            IsBaseGame: value.IsBaseGame, CanCreateGathering: canCreateGathering, CanViewCampWishlist: canViewCampWishlist);
     }
 
     public async Task<IReadOnlyList<EffectiveGame>> LoadAsync(string key, BotMode mode, long telegramUserId,

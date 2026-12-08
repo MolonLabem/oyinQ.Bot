@@ -27,7 +27,7 @@ public sealed class ReleaseAnnouncementTests
         Assert.True(preview.Targets.Single(x => x.Key == "a").CanQueue);
         await Assert.ThrowsAsync<ArgumentException>(() => f.Service.QueueAsync(f.Data.Me.TelegramUserId, old.Id, ["a"], true, false, default));
         Assert.Single(f.Data.Db.ReleaseAnnouncementDeliveries);
-        await f.Service.QueueAsync(f.Data.Me.TelegramUserId, preview.ReleaseId, ["a"], true, false, default);
+        Assert.Equal(1, await f.Service.QueueAsync(f.Data.Me.TelegramUserId, preview.ReleaseId, ["a"], true, false, default));
         Assert.Equal(preview.Text, (await f.Data.Db.ReleaseAnnouncements.SingleAsync(x => x.Id == preview.ReleaseId)).Text);
         Assert.Empty(f.Handler.Sends);
         await f.NewService().DispatchOneAsync(default);
@@ -65,15 +65,15 @@ public sealed class ReleaseAnnouncementTests
         await Assert.ThrowsAsync<ArgumentException>(() => f.Service.QueueCustomAsync(f.Data.Me.TelegramUserId, request, ["a"], false, false, default));
         await Assert.ThrowsAsync<InvalidOperationException>(() => f.Service.QueueCustomAsync(f.Data.Me.TelegramUserId, request, ["unknown"], true, false, default));
         Assert.Empty(f.Data.Db.ReleaseAnnouncementDeliveries);
-        await f.Service.QueueCustomAsync(f.Data.Me.TelegramUserId, request, ["a", "a"], true, false, default);
+        Assert.Equal(1, await f.Service.QueueCustomAsync(f.Data.Me.TelegramUserId, request, ["a", "a"], true, false, default));
         Assert.Single(f.Data.Db.ReleaseAnnouncementDeliveries);
         Assert.Empty(f.Handler.Sends);
         await f.NewService().DispatchOneAsync(default);
         using var sent = System.Text.Json.JsonDocument.Parse(Assert.Single(f.Handler.Sends));
         Assert.Equal("&lt;b&gt;Текст&lt;/b&gt; &amp; друзья", sent.RootElement.GetProperty("text").GetString());
         Assert.Equal(42, sent.RootElement.GetProperty("message_thread_id").GetInt32());
-        await f.Service.QueueCustomAsync(f.Data.Me.TelegramUserId, request, ["a"], true, false, default);
-        await f.Service.QueueCustomAsync(f.Data.Me.TelegramUserId, request, ["a"], true, true, default);
+        Assert.Equal(0, await f.Service.QueueCustomAsync(f.Data.Me.TelegramUserId, request, ["a"], true, false, default));
+        Assert.Equal(0, await f.Service.QueueCustomAsync(f.Data.Me.TelegramUserId, request, ["a"], true, true, default));
         Assert.False(await f.NewService().DispatchOneAsync(default));
         Assert.Single(f.Handler.Sends);
     }
@@ -89,7 +89,7 @@ public sealed class ReleaseAnnouncementTests
         await f.Service.DispatchOneAsync(default);
         Assert.True((await f.Service.PreviewCustomAsync(f.Data.Me.TelegramUserId, request, default)).Targets.Single(x => x.Key == "a").CanRetry);
         f.Handler.FailChat = null; f.Handler.NetworkFailure = true;
-        await f.Service.QueueCustomAsync(f.Data.Me.TelegramUserId, request, ["a"], true, true, default);
+        Assert.Equal(1, await f.Service.QueueCustomAsync(f.Data.Me.TelegramUserId, request, ["a"], true, true, default));
         await f.Service.DispatchOneAsync(default);
         Assert.Equal(ReleaseDeliveryState.DeliveryUnknown, (await f.Data.Db.ReleaseAnnouncementDeliveries.SingleAsync()).State);
         Assert.False((await f.Service.PreviewCustomAsync(f.Data.Me.TelegramUserId, request, default)).Targets.Single(x => x.Key == "a").CanRetry);

@@ -70,6 +70,8 @@ public sealed class NotificationDispatcher(AppDbContext db, TimeProvider time, I
             else if (row.Kind == NotificationKind.WishTimeThreshold && !await PrepareThresholdAsync(row, time.GetUtcNow(), ct)) row.State = NotificationState.Expired;
             else if (row.Kind == NotificationKind.WaitlistPromotion && !await PreparePromotionAsync(row, now, ct)) row.State = NotificationState.Expired;
             else if (row.Kind == NotificationKind.Reminder && !await PrepareReminderAsync(row, prefs, now, ct)) { }
+            else if (row.Kind == NotificationKind.ImportCompleted && row.ImportPublicId is { } importId
+                && !await PrepareImportAsync(row, importId, now, ct)) row.State = NotificationState.Expired;
             else if (row.Kind == NotificationKind.OrganizerMissingProvider && !await PrepareProviderAsync(row, now, ct)) row.State = NotificationState.Expired;
             else if (IsCurrentGatheringNotice(row.Kind) && !await PrepareCurrentGatheringAsync(row, now, ct)) row.State = NotificationState.Expired;
             else if (row.Participant.PrivateChatStartedAt is null || row.Participant.TelegramDeliveryBlockedAt is not null)
@@ -97,6 +99,19 @@ public sealed class NotificationDispatcher(AppDbContext db, TimeProvider time, I
         // Keep the observed response durable even if the HTTP request that initiated work was cancelled.
         await db.SaveChangesAsync(CancellationToken.None);
         return true;
+    }
+
+    private async Task<bool> PrepareImportAsync(Notification row, Guid importId, DateTimeOffset now, CancellationToken ct)
+    {
+        var import = await db.CampBggImports.AsNoTracking().Where(x => x.PublicId == importId && x.ParticipantId == row.ParticipantId)
+            .Select(x => new { x.Status, x.CancellationRequestedAt, x.ExpiresAt }).SingleOrDefaultAsync(ct);
+        if (import?.Status == CampBggImportStatus.Confirmed)
+        {
+            // A queued invitation to review the draft and the confirmation share one notification identity.
+            row.Text = "Импорт из BGG подтверждён\nРезультат доступен в коллекции.";
+            return true;
+        }
+        return import is { Status: CampBggImportStatus.Completed, CancellationRequestedAt: null } && import.ExpiresAt > now;
     }
 
     private async Task<bool> CheckWishTimeMembershipAsync(Notification row, CancellationToken ct)

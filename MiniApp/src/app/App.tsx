@@ -174,19 +174,26 @@ function ActiveApp({ launchContext }: { launchContext: ReturnType<typeof miniApp
     setInitialGatheringId(undefined);
   });
   const listView = tab === "history" ? "history" : "upcoming";
-  const content = tab === "calendar" ? calendar : activeTab === "gatherings" ? <GatheringsPage
+  const communityContent = (canCreate: boolean, needsAttendanceDays = false) => tab === "calendar" ? calendar : activeTab === "gatherings" ? <GatheringsPage
     key={`${community.key}:${gatheringVisit}`} community={community} bggAvailable={capabilities.boardGameGeekAvailable}
+    canCreate={canCreate} needsAttendanceDays={needsAttendanceDays}
     initialView={listView} showCalendar={() => selectGatheringSection("calendar")}
     initialGameId={creationGameId} initialProposal={creationProposal} onGameConsumed={() => { setCreationGameId(undefined); setCreationProposal(undefined); }}
     initialGatheringId={initialGatheringId} onInitialConsumed={() => setInitialGatheringId(undefined)}
     editRegistration={editRegistration} openCollection={openCollection} backFromInitial={backToSource} />
     : activeTab === "games" ? <GamesPage community={community} bggAvailable={capabilities.boardGameGeekAvailable}
-      createGathering={startGathering} openGathering={id => { setInitialGatheringId(id); setTab("gatherings"); }}
+      createGathering={canCreate ? startGathering : undefined} openGathering={id => { setInitialGatheringId(id); setTab("gatherings"); }}
       initialGameId={initialCollectionGameId} onInitialConsumed={() => setInitialCollectionGameId(undefined)} backToGathering={backToGathering} />
     : <ProfilePage community={community} bggAvailable={capabilities.boardGameGeekAvailable} createGathering={startGathering} adminHref={adminHref}
       openGathering={openProfileGathering} editRequest={registrationEditRequest} onEditRequestConsumed={() => setRegistrationEditRequest(0)} />;
   const gatedContent = community.mode === "Camp" && activeTab !== "profile" && tab !== "calendar" ? <CampRegistrationGate community={community}
-    canOpenAdminPanel={bootstrap.canOpenAdminPanel} fallbackNavigation={activeTab === "gatherings" && <GatheringTabs active={listView} select={selectGatheringSection} />}>{content}</CampRegistrationGate> : content;
+    canOpenAdminPanel={bootstrap.canOpenAdminPanel} fallbackNavigation={activeTab === "gatherings" && <GatheringTabs active={listView} select={selectGatheringSection} />}>
+    {registration => {
+      const canCreate = registration.canCreateGathering ?? !registration.registrationUnavailableReason;
+      const needsAttendanceDays = !canCreate && registration.campStatus === "Active" && !registration.registrationUnavailableReason;
+      return communityContent(canCreate, needsAttendanceDays);
+    }}
+  </CampRegistrationGate> : communityContent(true);
   return <div className="app-shell"><header className="context-bar"><button className="context-button" onClick={() => { setCommunityKey(""); setTab("communities"); setGatheringReturn(undefined); }}><span className={`mode-dot ${community.mode.toLowerCase()}`} /><span className="context-name">{community.name}</span><span className="context-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" focusable="false"><path d="m4 6 4 4 4-4" /></svg></span></button><div className="context-actions">{!capabilities.boardGameGeekAvailable && <span className="bgg-off" title={capabilities.boardGameGeekUnavailableReason}>BGG недоступен</span>}<FullscreenButton /></div></header><div className="content"><div ref={profileSource} role="region" aria-label={tabs.find(item => item.id === activeTab)?.label} tabIndex={-1} hidden={Boolean(profileVisit)}><BackButtonScope active={!profileVisit}>{gatedContent}</BackButtonScope></div>{profileVisit && <div ref={profileEntry} role="region" aria-label="Профиль" tabIndex={-1}><ProfilePage key={`${profileVisit.tab}:${profileVisit.game ?? ""}`} community={community} bggAvailable={capabilities.boardGameGeekAvailable} createGathering={startGathering} openGathering={openProfileGathering} initialTab={profileVisit.tab} initialGameId={profileVisit.game} back={() => { const { scroll, trigger } = profileVisit; setProfileVisit(undefined); requestAnimationFrame(() => { (trigger.isConnected && !trigger.closest("[hidden]") ? trigger : profileSource.current)?.focus({ preventScroll: true }); window.scrollTo(0, scroll); }); }} /></div>}</div><Navigation tabs={tabs} active={profileVisit ? "profile" : activeTab} onChange={next => { setProfileVisit(undefined); setGatheringReturn(undefined); setTab(next); }} /></div>;
 }
 

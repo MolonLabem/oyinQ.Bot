@@ -46,6 +46,26 @@ async function profileTab(label: string) {
   await act(async () => tab.click());
 }
 
+it.each([true, false])("keeps the Camp schedule browseable with creation capability %s", async canCreateGathering => {
+  history.replaceState({}, "", "/?community=camp");
+  discovery = async () => ({ communities: [{ key: "camp", name: "Кэмп", mode: "Camp", timeZoneId: "UTC" }],
+    canOpenAdminPanel: false, isSuperAdmin: false });
+  const previous = vi.mocked(api).getMockImplementation()!;
+  vi.mocked(api).mockImplementation(async (path, options) => {
+    if (path.startsWith("/camp/registration")) return { campStatus: "Active", startDate: "2026-12-14",
+      endDate: "2026-12-15", canCreateGathering, registration: { registered: true } };
+    if (path.startsWith("/gatherings?")) return { items: [], page: 1, hasPrevious: false, hasNext: false };
+    return previous(path, options);
+  });
+  await act(() => root.render(<App />));
+  expect(host.textContent).toContain("Предстоящих сборов пока нет");
+  expect([...host.querySelectorAll("button")].some(button => button.textContent === "Создать сбор")).toBe(canCreateGathering);
+  expect(host.textContent?.includes("Изменить дни участия")).toBe(!canCreateGathering);
+  await act(() => [...host.querySelectorAll("button")].find(button => button.textContent === "История")!.click());
+  expect(host.textContent).toContain("История сборов пока пуста.");
+  expect(host.textContent).not.toContain("Изменить дни участия");
+});
+
 it.each([true, false])("shows administration in the Mini App only with the server capability (%s)", async canOpenAdminPanel => {
   history.replaceState({}, "", "/?community=club&tab=profile&profileTab=settings");
   discovery = async () => ({ communities: [{ key: "club", name: "Клуб", mode: "Club", timeZoneId: "UTC" }], canOpenAdminPanel, isSuperAdmin: false });

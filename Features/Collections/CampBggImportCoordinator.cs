@@ -231,23 +231,36 @@ public sealed class CampBggImportCoordinator(
         return BuildConfirmation(draft, selectedBase, selectedExpansions);
     }
 
-    public async Task CancelAsync(Guid publicId, long? campId, long participantId,
+    public async Task<CampBggImportStatus> CancelAsync(Guid publicId, long? campId, long participantId,
         CancellationToken cancellationToken)
     {
-        var import = await RequireOwnedAsync(publicId, campId, participantId, cancellationToken);
-        if (import.Status is CampBggImportStatus.Completed or CampBggImportStatus.Confirmed
-            or CampBggImportStatus.Failed or CampBggImportStatus.Cancelled) return;
-        var now = timeProvider.GetUtcNow();
-        import.CancellationRequestedAt = now;
-        if (import.Status == CampBggImportStatus.Queued) { import.Status = CampBggImportStatus.Cancelled; import.Stage = BggImportStage.Cancelled; }
-        import.UpdatedAt = now;
-        await dbContext.SaveChangesAsync(cancellationToken);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var import = await LockedImportQuery(publicId).SingleOrDefaultAsync(cancellationToken)
+            ?? throw new KeyNotFoundException("Импорт не найден.");
+        EnsureOwner(import, campId, participantId);
+        if (import.Status is not (CampBggImportStatus.Confirmed or CampBggImportStatus.Cancelled))
+        {
+            var now = timeProvider.GetUtcNow();
+            import.Status = CampBggImportStatus.Cancelled;
+            import.Stage = BggImportStage.Cancelled;
+            import.CancellationRequestedAt = now;
+            // A worker that already read the draft must lose its right to publish it.
+            import.LeaseId = null;
+            import.LeaseExpiresAt = null;
+            import.UpdatedAt = now;
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        await transaction.CommitAsync(cancellationToken);
+        return import.Status;
     }
 
     public async Task RetryAsync(Guid publicId, long? campId, long participantId,
         CancellationToken cancellationToken)
     {
-        var import = await RequireOwnedAsync(publicId, campId, participantId, cancellationToken);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var import = await LockedImportQuery(publicId).SingleOrDefaultAsync(cancellationToken)
+            ?? throw new KeyNotFoundException("Импорт не найден.");
+        EnsureOwner(import, campId, participantId);
         if (import.Status != CampBggImportStatus.Failed) throw new InvalidOperationException("Повтор доступен только после ошибки.");
         if (campId is { } eventId) await participationPolicy.RequireCompleteRegistrationAsync(eventId, participantId, cancellationToken);
         var now = timeProvider.GetUtcNow();
@@ -257,6 +270,7 @@ public sealed class CampBggImportCoordinator(
         import.Error = null; import.LeaseId = null; import.LeaseExpiresAt = null;
         import.CancellationRequestedAt = null; import.UpdatedAt = now; import.ExpiresAt = now.AddDays(7);
         await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     private IQueryable<CampBggImport> LockedImportQuery(Guid publicId) => dbContext.Database.IsRelational()

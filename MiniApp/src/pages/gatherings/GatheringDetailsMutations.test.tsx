@@ -81,3 +81,21 @@ it("retries only the card read when signup succeeds but refreshing the card fail
   expect(fetchMock.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(1);
   expect(host.querySelector(".gathering-participation")?.textContent).toContain("Вы записаны на сбор");
 });
+
+it.each([
+  ["DeliveryUnknown", "Telegram не подтвердил отправку объявления."],
+  ["NotRequired", "Для этого сбора объявление больше не требуется."],
+])("shows the actual %s publication outcome in the admin card", async (status, message) => {
+  fetchMock.mockResolvedValueOnce(Response.json({ ...detail, publicationStatus: "Failed", canRetryPublication: true }))
+    .mockResolvedValueOnce(Response.json({ published: false }))
+    .mockResolvedValueOnce(Response.json({ ...detail, publicationStatus: status }));
+  await act(() => root.render(<><ToastViewport /><GatheringDetails readOnly
+    community={{ key: "club", name: "Клуб", mode: "Club", timeZoneId: "UTC" }}
+    id="g" onBack={() => {}} onCancelled={() => {}} editRegistration={() => {}} openCollection={() => {}} /></>));
+  const retry = Array.from(host.querySelectorAll("button")).find(button => button.textContent === "Повторить публикацию");
+  expect(retry).toBeDefined();
+  await act(() => retry!.click());
+  expect(host.querySelector(".toast")).toBeNull();
+  expect(host.textContent).toContain(message);
+  expect(host.textContent).not.toContain("Повторить публикацию");
+});

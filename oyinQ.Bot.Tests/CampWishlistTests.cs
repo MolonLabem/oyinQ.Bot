@@ -13,6 +13,47 @@ namespace oyinQ.Bot.Tests;
 public sealed class CampWishlistTests
 {
     [Fact]
+    public async Task CreationLeavesTheListAndDetailsWhenTheViewersAttendanceDaysPass()
+    {
+        await using var f = new PlanningFixture();
+        var s = await CampWishSeed.Create(f.Db, f.Clock);
+        var service = s.Service(f.Db, f.Clock);
+        Assert.True((await service.ListAsync("camp-wishes", s.A.Id, new(), default)).CanCreateGathering);
+
+        f.Clock.Now = f.Clock.Now.AddDays(2);
+
+        var list = await service.ListAsync("camp-wishes", s.A.Id, new(), default);
+        var details = await service.DetailsAsync("camp-wishes", s.A.Id, 42, default);
+        var profile = System.Text.Json.JsonSerializer.SerializeToElement(await service.ProfileAsync("camp-wishes", s.A.Id, s.Owner.PublicId, null, "games", 1, default));
+        Assert.True(list.CanAct);
+        Assert.True(details.CanAct);
+        Assert.False(list.CanCreateGathering);
+        Assert.False(details.CanCreateGathering);
+        Assert.False(profile.GetProperty("CanCreateGathering").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OwnerAndOutgoingRequestShowUnavailableWhenEitherParticipantDropsRequestedDay(bool requesterDropsDay)
+    {
+        await using var f = new PlanningFixture();
+        var s = await CampWishSeed.Create(f.Db, f.Clock);
+        await s.Act(f.Db, f.Clock, s.A.Id, "request", s.Owner.PublicId, dates: [s.Day]);
+        var changedParticipant = requesterDropsDay ? s.A.Id : s.Owner.Id;
+        var changedDay = await f.Db.CampRegistrationDays.SingleAsync(x =>
+            x.CampRegistration.ParticipantId == changedParticipant && x.Date == s.Day);
+        f.Db.CampRegistrationDays.Remove(changedDay);
+        await f.Db.SaveChangesAsync();
+
+        var details = await s.Service(f.Db, f.Clock).DetailsAsync("camp-wishes", s.A.Id, 42, default);
+
+        Assert.Equal("unavailable", Assert.Single(details.Requests).State);
+        Assert.Equal("unavailable", Assert.Single(details.Owners).RequestState);
+        Assert.True(Assert.Single(details.Requests).CanCancel);
+    }
+
+    [Fact]
     public async Task DemandSortingAndThresholdApplyBeforeTheFirstPage()
     {
         await using var f = new PlanningFixture();
@@ -309,7 +350,9 @@ public sealed class CampWishlistTests
         await s.Act(f.Db, f.Clock, s.Owner.Id, "confirm"); Assert.Empty(f.Db.Notifications);
         Assert.False((await s.Service(f.Db, f.Clock).DetailsAsync("camp-wishes", s.A.Id, 42, default)).Item.Confirmed);
         s.Camp.Status = CampStatus.Closed; await f.Db.SaveChangesAsync();
-        Assert.False((await s.Service(f.Db, f.Clock).ListAsync("camp-wishes", s.A.Id, new(), default)).CanAct);
+        var wishlist = await s.Service(f.Db, f.Clock).ListAsync("camp-wishes", s.A.Id, new(), default);
+        Assert.False(wishlist.CanAct);
+        Assert.Equal("Есть у участников", Assert.Single(wishlist.Items).BoxSummary);
         await Assert.ThrowsAsync<InvalidOperationException>(() => s.Act(f.Db, f.Clock, s.Owner.Id, "offer"));
     }
 

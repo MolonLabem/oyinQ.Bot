@@ -39,24 +39,26 @@ import { GatheringCard } from "../../components/GatheringCard";
 import { gatheringDays } from "./gatheringListPresentation";
 import { GatheringTabs } from "./GatheringTabs";
 
-export function GatheringsPage({ community, bggAvailable, initialGatheringId, initialGameId, initialProposal, initialView = "upcoming", showCalendar, onGameConsumed, onInitialConsumed, editRegistration, openCollection, backFromInitial }: { community: Community; bggAvailable: boolean; initialGatheringId?: string; initialGameId?: number; initialProposal?: ProposalSeed; initialView?: GatheringListView; showCalendar?: () => void; onGameConsumed?: () => void; onInitialConsumed: () => void; editRegistration: () => void; openCollection: (bggId: number, gatheringId: string) => void; backFromInitial?: () => void }) {
-  const [screen, setScreen] = useState<"list" | "create" | "detail">(initialGatheringId ? "detail" : initialGameId ? "create" : "list");
+export function GatheringsPage({ community, bggAvailable, canCreate = true, needsAttendanceDays, initialGatheringId, initialGameId, initialProposal, initialView = "upcoming", showCalendar, onGameConsumed, onInitialConsumed, editRegistration, openCollection, backFromInitial }: { community: Community; bggAvailable: boolean; canCreate?: boolean; needsAttendanceDays?: boolean; initialGatheringId?: string; initialGameId?: number; initialProposal?: ProposalSeed; initialView?: GatheringListView; showCalendar?: () => void; onGameConsumed?: () => void; onInitialConsumed: () => void; editRegistration: () => void; openCollection: (bggId: number, gatheringId: string) => void; backFromInitial?: () => void }) {
+  const [screen, setScreen] = useState<"list" | "create" | "detail">(initialGatheringId ? "detail" : initialGameId && canCreate ? "create" : "list");
   const [proposalSeed, setProposalSeed] = useState(initialProposal);
   const [seedGameId, setSeedGameId] = useState(initialGameId);
   const [copy, setCopy] = useState<GatheringDetail>();
   const [selected, setSelected] = useState<string | undefined>(initialGatheringId);
   const [initialBack, setInitialBack] = useState<(() => void) | undefined>(() => initialGatheringId || initialGameId ? backFromInitial : undefined);
   const [listState, setListState] = useState<GatheringListState>(() => changeGatheringView(initialGatheringListState, initialView));
-  useBackButton(screen !== "list", () => { if (initialBack && (screen === "detail" || (seedGameId && !copy))) initialBack(); else { setScreen("list"); setSelected(undefined); setSeedGameId(undefined); setProposalSeed(undefined); setCopy(undefined); } });
+  const creating = screen === "create" && canCreate;
+  useBackButton(screen === "detail" || creating, () => { if (initialBack && (screen === "detail" || (seedGameId && !copy))) initialBack(); else { setScreen("list"); setSelected(undefined); setSeedGameId(undefined); setProposalSeed(undefined); setCopy(undefined); } });
   useEffect(() => { if (initialGatheringId) onInitialConsumed(); if (initialGameId) onGameConsumed?.(); }, []);
-  if (screen === "create") return <CreateGathering onBack={seedGameId && !copy ? initialBack : undefined} initialProposal={proposalSeed} copy={copy} initialGameId={seedGameId} community={community} bggAvailable={bggAvailable} onDone={() => { setInitialBack(undefined); setScreen("list"); setSeedGameId(undefined); setProposalSeed(undefined); setCopy(undefined); }} editRegistration={editRegistration} />;
-  if (screen === "detail" && selected) return <GatheringDetails onCopy={value => { setCopy(value); setScreen("create"); }} key={`${community.key}-${selected}`} community={community} id={selected} onBack={() => { if (initialBack) initialBack(); else setScreen("list"); }} onCancelled={() => { setListState({ ...listState, scope: "cancelled", page: 1 }); setSelected(undefined); setScreen("list"); }} editRegistration={editRegistration} openCollection={bggId => openCollection(bggId, selected)} />;
-  return <GatheringList showCalendar={showCalendar} hasDraft={Boolean(readGatheringDraft(community.key))} community={community} listState={listState} setListState={setListState} open={id => { setSelected(id); setScreen("detail"); }} create={() => { setCopy(undefined); setScreen("create"); }} />;
+  if (creating) return <CreateGathering onBack={seedGameId && !copy ? initialBack : undefined} initialProposal={proposalSeed} copy={copy} initialGameId={seedGameId} community={community} bggAvailable={bggAvailable} onDone={() => { setInitialBack(undefined); setScreen("list"); setSeedGameId(undefined); setProposalSeed(undefined); setCopy(undefined); }} editRegistration={editRegistration} />;
+  if (screen === "detail" && selected) return <GatheringDetails onCopy={canCreate ? value => { setCopy(value); setScreen("create"); } : undefined} key={`${community.key}-${selected}`} community={community} id={selected} onBack={() => { if (initialBack) initialBack(); else setScreen("list"); }} onCancelled={() => { setListState({ ...listState, scope: "cancelled", page: 1 }); setSelected(undefined); setScreen("list"); }} editRegistration={editRegistration} openCollection={bggId => openCollection(bggId, selected)} />;
+  return <GatheringList showCalendar={showCalendar} hasDraft={canCreate && Boolean(readGatheringDraft(community.key))} community={community} listState={listState} setListState={setListState} open={id => { setSelected(id); setScreen("detail"); }} create={canCreate ? () => { setSeedGameId(undefined); setProposalSeed(undefined); setCopy(undefined); setScreen("create"); } : undefined} editAttendance={needsAttendanceDays ? editRegistration : undefined} />;
 }
 
-export function GatheringList({ community, listState, setListState, open, create, hasDraft, administration, showProposals, showCalendar }: {
+export function GatheringList({ community, listState, setListState, open, create, hasDraft, administration, showProposals, showCalendar, editAttendance }: {
   hasDraft: boolean; community: Community; listState: GatheringListState; setListState: (state: GatheringListState) => void;
   open: (id: string) => void; create?: () => void; administration?: boolean; showProposals?: () => void; showCalendar?: () => void;
+  editAttendance?: () => void;
 }) {
   const { scope, page, seats = "all" } = listState;
   const view = gatheringListView(scope);
@@ -82,6 +84,7 @@ export function GatheringList({ community, listState, setListState, open, create
     </div>
     {view === "upcoming" && !emptyUpcoming && <SegmentedControl label="Наличие мест" active={seats} onChange={id => setListState(changeGatheringSeats(listState, id as GatheringSeatFilter))} items={[{ id: "all", label: "Все" }, { id: "available", label: "Есть места" }, { id: "full", label: "Мест нет" }]} />}
     {view === "history" && <SegmentedControl className="history-filters" label="Фильтр истории" active={historyFilter} onChange={id => selectHistoryFilter(id as GatheringHistoryFilter)} items={[{ id: "all", label: "Все" }, { id: "completed", label: "Завершены" }, { id: "cancelled", label: "Отменены" }]} />}
+    {view === "upcoming" && editAttendance && <Notice kind="warning">Чтобы создать сбор, выберите оставшиеся дни участия в кэмпе. <button type="button" className="ghost" onClick={editAttendance}>Изменить дни участия</button></Notice>}
     {result && state.error && <ErrorState message={state.error} retry={state.reload} />}
     {emptyUpcoming ? <section className="gathering-list-empty"><h2>Предстоящих сборов пока нет</h2>
       {create && <p>{hasDraft ? "У вас сохранён черновик сбора." : "Выберите игру и время, чтобы собрать игроков."}</p>}{create && <button className="primary" onClick={create}>{createLabel}</button>}</section> :
@@ -357,24 +360,38 @@ export function CreateGathering({ community, bggAvailable, onDone, onBack, editR
   </Page></div>;
 }
 
+const publicationProgress: Partial<Record<string, string>> = {
+  Pending: "Объявление в очереди.",
+  Preparing: "Готовим объявление…",
+  Delivering: "Передаём объявление в Telegram…",
+};
+
 export function GatheringDetails({ community, id, onBack, onCancelled, editRegistration, openCollection, onCopy, readOnly = false }: { onCopy?: (value: GatheringDetail) => void; community: Community; id: string; onBack: () => void; onCancelled: () => void; editRegistration: () => void; openCollection: (bggId: number) => void; readOnly?: boolean }) {
   const state = useAsync(() => api<GatheringDetail>(`/gatherings/${id}?community=${encodeURIComponent(community.key)}${readOnly ? "&forAdministration=true" : ""}`), [community.key, id, readOnly]);
-  const [busy, setBusy] = useState(false); const [error, setError] = useState<string>(); const [attendanceRequired, setAttendanceRequired] = useState(false); const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState<string>(); const [error, setError] = useState<string>(); const [attendanceRequired, setAttendanceRequired] = useState(false); const [editing, setEditing] = useState(false);
+  const [publicationRetried, setPublicationRetried] = useState(false);
   async function requestRecruitment() {
     if (busy) return;
-    setBusy(true); setError(undefined);
+    setBusy("recruitment"); setError(undefined);
     try {
       const result = await api<{ queued: boolean; message: string }>(`/gatherings/${id}/recruitment`, json("POST", { communityKey: community.key }));
       const refreshed = await state.reload();
       return result.queued && refreshed ? undefined : result.message;
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
+    finally { setBusy(undefined); }
   }
   const [guestName, setGuestName] = useState("");
   async function action(path: string, reason?: string) {
     if (busy) return false;
-    setBusy(true); setError(undefined); setAttendanceRequired(false);
+    setBusy(path); setError(undefined); setAttendanceRequired(false);
     try {
+      if (path === "publication/retry") {
+        const result = await api<{ published: boolean }>(`/gatherings/${id}/publication/retry`, json("POST", { communityKey: community.key }));
+        setPublicationRetried(true);
+        if (result.published) telegram.success("Объявление опубликовано");
+        await state.reload();
+        return true;
+      }
       await gatheringMutation(`/gatherings/${id}/${path}`, json("POST", { communityKey: community.key, reason }));
       if (path === "join") {
         const refreshed = await state.reloadResult();
@@ -383,19 +400,19 @@ export function GatheringDetails({ community, id, onBack, onCancelled, editRegis
         if (status === "Confirmed") telegram.success("Вы записались на сбор");
         return true;
       }
-      telegram.success(({ leave: "Вы вышли из сбора", close: "Запись закрыта", reopen: "Запись открыта", cancel: "Сбор отменён", "publication/retry": "Объявление опубликовано" } as Record<string, string>)[path] ?? "Изменения сохранены");
+      telegram.success(({ leave: "Вы вышли из сбора", close: "Запись закрыта", reopen: "Запись открыта", cancel: "Сбор отменён" } as Record<string, string>)[path] ?? "Изменения сохранены");
       if (path === "cancel") onCancelled(); else state.reload();
       return true;
     } catch (e) {
       setAttendanceRequired(e instanceof ApiError && e.code === "camp_attendance_date_required");
       setError(e instanceof Error ? e.message : String(e));
       return false;
-    } finally { setBusy(false); }
+    } finally { setBusy(undefined); }
   }
-  async function guestAction(method: "POST" | "PUT" | "DELETE", guestId?: number, displayName?: string) { if (busy) return false; setBusy(true); setError(undefined); try { await api(`/gatherings/${id}/guests${guestId ? `/${guestId}` : ""}`, json(method, { communityKey: community.key, displayName })); telegram.success(method === "DELETE" ? "Гость удалён" : guestId ? "Имя гостя изменено" : "Гость добавлен"); if (method === "POST") setGuestName(""); state.reload(); return true; } catch (e) { setError(e instanceof Error ? e.message : String(e)); return false; } finally { setBusy(false); } }
+  async function guestAction(method: "POST" | "PUT" | "DELETE", guestId?: number, displayName?: string) { if (busy) return false; setBusy("guests"); setError(undefined); try { await api(`/gatherings/${id}/guests${guestId ? `/${guestId}` : ""}`, json(method, { communityKey: community.key, displayName })); telegram.success(method === "DELETE" ? "Гость удалён" : guestId ? "Имя гостя изменено" : "Гость добавлен"); if (method === "POST") setGuestName(""); state.reload(); return true; } catch (e) { setError(e instanceof Error ? e.message : String(e)); return false; } finally { setBusy(undefined); } }
   if (state.loading && !state.data) return <Page title="Сбор"><Loading /></Page>; if (state.error || !state.data) return <Page title="Сбор" actions={<BackButton onClick={onBack} />}><ErrorState message={state.error ?? "Сбор не найден"} retry={state.reload} /></Page>;
   const value = state.data;
-  const working = busy || state.loading;
+  const working = Boolean(busy) || state.loading;
   if (editing && value.canEdit) return <EditGatheringLoader community={community} id={id} done={() => { setEditing(false); state.reload(); }} cancel={() => setEditing(false)} />;
   const organizer = value.confirmedParticipants.find(participant => participant.isOrganizer);
   const freeSeats = Math.max(0, value.maximumPlayers - value.gathering.occupiedSeats);
@@ -404,7 +421,9 @@ export function GatheringDetails({ community, id, onBack, onCancelled, editRegis
   const typeNames = value.gathering.typeNames?.length
     ? value.gathering.typeNames
     : value.gathering.typeName ? [value.gathering.typeName] : [];
-  const canManage = (!readOnly && (value.canEdit || value.canClose || value.canReopen || value.canCancel || value.canRequestRecruitment)) || value.canRetryPublication;
+  const showPublicationStatus = readOnly || publicationRetried || value.canRetryPublication
+    || value.canEdit || value.canClose || value.canReopen || value.canCancel || value.canRequestRecruitment;
+  const publicationProgressText = publicationProgress[value.publicationStatus];
   return <div className="gathering-detail-screen"><Page>
     <Card className="gathering-overview">
       <div className="gathering-overview-top">
@@ -432,7 +451,7 @@ export function GatheringDetails({ community, id, onBack, onCancelled, editRegis
       {value.gathering.rulesText && <p className="gathering-rules"><GameFact kind="rules" label="Правила">{value.gathering.rulesText}</GameFact></p>}
       {community.mode === "Camp" && !value.hasStarted && value.status !== "Cancelled" && value.provider?.warning && <p className="gathering-box-warning"><GameFact kind="box" label="Коробка">{value.provider.warning}</GameFact></p>}
       {!readOnly && (value.canJoin || value.canLeave) && <div className="gathering-participation" aria-label="Участие в сборе">
-        {value.canJoin && <button className="primary" disabled={working} onClick={() => action("join")}>{busy ? "Сохраняем…" : freeSeats > 0 ? "Занять место" : "Встать в лист ожидания"}</button>}
+        {value.canJoin && <button className="primary" disabled={working} onClick={() => action("join")}>{busy === "join" ? "Сохраняем…" : freeSeats > 0 ? "Занять место" : "Встать в лист ожидания"}</button>}
         {value.canLeave && <><Badge tone={participationStatusTone(value.currentUserStatus)}>{value.currentUserStatus === "Waitlisted" ? `Ваше место в очереди: ${value.waitlistPosition ?? "—"}` : "Вы записаны на сбор"}</Badge><button className="danger" disabled={working} onClick={() => action("leave")}>{value.currentUserStatus === "Waitlisted" ? "Выйти из листа ожидания" : "Отказаться от места"}</button></>}
       </div>}
       {value.gathering.cancellationReason && <Notice kind="danger">Причина отмены: {value.gathering.cancellationReason}</Notice>}
@@ -441,13 +460,14 @@ export function GatheringDetails({ community, id, onBack, onCancelled, editRegis
       <GatheringDescription value={value} />
     </Card>
     <div className="gathering-feedback">
-    {canManage && value.publicationStatus === "Failed" && <Notice kind="danger">
+    {showPublicationStatus && value.publicationStatus === "Failed" && <Notice kind="danger">
       <p>Не удалось опубликовать или обновить объявление в Telegram.</p>
-      {value.canRetryPublication && <button disabled={working} onClick={() => action("publication/retry")}>Повторить публикацию</button>}
+      {value.canRetryPublication && <button disabled={working} onClick={() => action("publication/retry")}>{busy === "publication/retry" ? "Публикуем…" : "Повторить публикацию"}</button>}
     </Notice>}
-    {canManage && value.publicationStatus === "DeliveryUnknown" && <Notice kind="warning">Telegram не подтвердил отправку. Проверьте объявление в группе.</Notice>}
-    {canManage && ["Pending", "Preparing", "Delivering"].includes(value.publicationStatus) && <Notice>
-      Объявление обновляется. <button className="ghost" disabled={working} onClick={state.reload}>Проверить статус</button>
+    {showPublicationStatus && value.publicationStatus === "DeliveryUnknown" && <Notice kind="warning">Telegram не подтвердил отправку объявления. Проверьте сообщения в группе.</Notice>}
+    {publicationRetried && value.publicationStatus === "NotRequired" && <Notice>Для этого сбора объявление больше не требуется.</Notice>}
+    {showPublicationStatus && publicationProgressText && <Notice>
+      {publicationProgressText} <button className="ghost" disabled={working} onClick={state.reload}>Проверить статус</button>
     </Notice>}
     {!readOnly && <BotStartNotice required={value.botStartRequired} startUrl={value.startUrl} refresh={state.reload} />}
     {error && <Notice kind="danger"><p>{error}</p>{attendanceRequired && <button onClick={editRegistration}>Изменить дни участия</button>}</Notice>}

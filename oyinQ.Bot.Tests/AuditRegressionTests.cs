@@ -86,7 +86,70 @@ public sealed class AuditRegressionTests
         f.Db.CampBggImports.Add(import); await f.Db.SaveChangesAsync();
         var policy = new CampParticipationPolicy(f.Db, f.Clock);
         var coordinator = new CampBggImportCoordinator(f.Db, new(f.Db, policy, f.Clock), policy, f.Clock);
+        await coordinator.CancelAsync(import.PublicId, null, f.Me.Id, default);
         Assert.True((await coordinator.ConfirmAsync(import.PublicId, null, f.Me.Id, [], [], default)).WasAlreadyConfirmed);
+    }
+
+    [Fact]
+    public async Task CancelledImportDoesNotSendAnInvitationToReviewItsDraft()
+    {
+        await using var f = new PlanningFixture();
+        f.Me.PrivateChatStartedAt = f.Clock.Now;
+        var import = new CampBggImport { Participant = f.Me, PublicId = Guid.NewGuid(), BggUsername = "owner",
+            Status = CampBggImportStatus.Cancelled, Stage = BggImportStage.Cancelled, ExpiresAt = f.Clock.Now.AddDays(1),
+            CancellationRequestedAt = f.Clock.Now };
+        f.Db.CampBggImports.Add(import);
+        await f.Db.SaveChangesAsync();
+        await new NotificationService(f.Db, f.Clock).EnqueueAsync(new(f.Me.TelegramUserId, NotificationKind.ImportCompleted,
+            import.PublicId.ToString("N"), "Выберите игры для импорта", ImportPublicId: import.PublicId), default);
+
+        var transport = new Transport();
+        await new NotificationDispatcher(f.Db, f.Clock, transport).ProcessOneAsync(default);
+
+        Assert.Equal(0, transport.Calls);
+        Assert.Equal(NotificationState.Expired, (await f.Db.Notifications.SingleAsync()).State);
+    }
+
+    [Fact]
+    public async Task AQueuedImportNoticeDescribesTheAlreadyConfirmedResult()
+    {
+        await using var f = new PlanningFixture();
+        f.Me.PrivateChatStartedAt = f.Clock.Now;
+        var import = new CampBggImport { Participant = f.Me, PublicId = Guid.NewGuid(), BggUsername = "owner",
+            Status = CampBggImportStatus.Confirmed, Stage = BggImportStage.Completed, ExpiresAt = f.Clock.Now.AddDays(-1) };
+        f.Db.CampBggImports.Add(import);
+        await f.Db.SaveChangesAsync();
+        await new NotificationService(f.Db, f.Clock).EnqueueAsync(new(f.Me.TelegramUserId, NotificationKind.ImportCompleted,
+            import.PublicId.ToString("N"), "Выберите игры для импорта", ImportPublicId: import.PublicId), default);
+
+        var transport = new Transport();
+        await new NotificationDispatcher(f.Db, f.Clock, transport).ProcessOneAsync(default);
+
+        Assert.Equal(1, transport.Calls);
+        Assert.Contains("Импорт из BGG подтверждён", (await f.Db.Notifications.SingleAsync()).Text);
+    }
+
+    [Fact]
+    public async Task CancellingACompletedImportRevokesTheDraftWithoutTouchingAnotherOwnersImport()
+    {
+        await using var f = new PlanningFixture();
+        var import = new CampBggImport { Participant = f.Me, PublicId = Guid.NewGuid(), BggUsername = "owner",
+            Status = CampBggImportStatus.Completed, Stage = BggImportStage.Completed, ExpiresAt = f.Clock.Now.AddDays(1),
+            DraftJson = CampBggImportDraftSerializer.Serialize(new(CampBggImportDraft.CurrentVersion, "owner", [])) };
+        f.Db.CampBggImports.Add(import);
+        await f.Db.SaveChangesAsync();
+        var policy = new CampParticipationPolicy(f.Db, f.Clock);
+        var coordinator = new CampBggImportCoordinator(f.Db, new(f.Db, policy, f.Clock), policy, f.Clock);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => coordinator.CancelAsync(import.PublicId, null, f.Other.Id, default));
+        await coordinator.CancelAsync(import.PublicId, null, f.Me.Id, default);
+        await coordinator.CancelAsync(import.PublicId, null, f.Me.Id, default);
+
+        var view = await coordinator.GetAsync(import.PublicId, null, f.Me.Id, default);
+        Assert.Equal(CampBggImportStatus.Cancelled, view.Status);
+        Assert.Null(view.Draft);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.ConfirmAsync(import.PublicId, null, f.Me.Id, [], [], default));
+        Assert.Empty(f.Db.ParticipantCollectionItems);
     }
 
     private sealed class Transport : INotificationTransport

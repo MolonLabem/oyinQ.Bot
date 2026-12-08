@@ -42,6 +42,51 @@ it("defaults to all, keeps picker closed, sends filters and pagination to the se
   expect(api).toHaveBeenCalledWith(expect.stringContaining("view=outgoing"));
 });
 
+it("shows obsolete request dates and resumes awaiting an answer after the dates are updated", async () => {
+  let state = "unavailable";
+  vi.mocked(api).mockImplementation(async (path, options) => {
+    if (path === "/camp-wishlist?community=camp" && options?.method === "POST") {
+      state = "pending";
+      return { saved: true };
+    }
+    if (path.includes("&game=")) return { ...detail, owners: [{ person, status: "owned", dates: person.dates, isMe: false, requestState: state }],
+      requests: [{ bggId: 42, owner: person, dates: [state === "pending" ? person.dates[0] : "2026-09-23"], state, canCancel: true }] };
+    if (path.includes("&view=")) return [];
+    return result;
+  });
+  await mount();
+  await click(game.game.name);
+  expect(host.querySelector('[data-wish-section="owners"]')?.textContent).toContain("Нет общих дней по просьбе");
+  expect(visible("button").some(button => button.textContent === "Попросить привезти")).toBe(false);
+  expect(visible("button").some(button => button.textContent === "Отменить свою просьбу")).toBe(true);
+  await click("Изменить дни просьбы");
+  await click("Отправить просьбу");
+  expect(host.querySelector('[data-wish-section="owners"] [role="status"]')?.textContent).toBe("Ожидаем ответа");
+});
+
+it("leaves wishes editable but removes gathering creation when the participant's attendance days have passed", async () => {
+  vi.mocked(api).mockImplementation(async path => path.includes("&game=") ? { ...detail, canCreateGathering: false }
+    : path.includes("&view=") ? [] : result);
+  await mount();
+  await click(game.game.name);
+  expect(host.querySelector('[data-wish-section="create"] a')).toBeNull();
+  expect(host.querySelector(".wish-detail .wishlist-button")).not.toBeNull();
+});
+
+it.each([
+  [false, false, false],
+  [false, false, true],
+  [true, false, true],
+])("opens the game normally when its list action is unavailable (canAct=%s, canCreate=%s, confirmed=%s)", async (canAct, canCreateGathering, confirmed) => {
+  const item = { ...game, confirmed };
+  vi.mocked(api).mockImplementation(async path => path.includes("&game=") ? { ...detail, item, canAct, canCreateGathering }
+    : path.includes("&view=") ? [] : { ...result, items: [item], canAct, canCreateGathering });
+  await mount();
+  await click("Открыть игру");
+  expect(visible("h1, h2")[0].textContent).toBe(game.game.name);
+  expect(host.querySelector('[data-wish-section="create"] a')).toBeNull();
+});
+
 it.each(["cards", "compact", "grid"])("links visible names and keeps the anonymous count in %s wish cards", async view => {
   await mount();
   const picker = host.querySelector<HTMLSelectElement>('[aria-label="Вид списка игр"]')!;
