@@ -29,8 +29,9 @@ export function CommunityDemand({ communityKey, timeZone, create, open }: WishPl
   const filters = useClubWishFilters();
   const matches = findClubWishes(Array.from(groups.values(), row => ({ ...row, interestedParticipants: row.demand?.interestedParticipants, scheduledGatherings: row.demand?.scheduledGatherings })), query, filters.options);
   return <section className="club-demand">
-    <div className="browse-toolbar"><GameBrowseSearch wishes view={view} value={query} onChange={setQuery} /><BrowseFilterButton active={filters.active} expanded={filters.open} open={filters.show} /></div>
-    <div className="wish-list-meta"><span role="status">{filters.summary || `Игры: ${matches.length}`}</span>
+    <div className="browse-toolbar"><GameBrowseSearch wishes view={view} value={query} onChange={setQuery} /><BrowseFilterButton ref={filters.buttonRef} active={filters.active} expanded={filters.open} open={filters.show} /></div>
+    {filters.chips}
+    <div className="wish-list-meta"><span role="status">Игры: {matches.length}</span>
       <RefreshButton busy={state.loading || proposals.loading} label="Обновить список" onClick={() => { void state.reload(); void proposals.reload(); }} />
     </div>{filters.dialog}
     {state.error && <ErrorState message={state.error} retry={state.reload} />}

@@ -836,6 +836,8 @@ dialog:is(.catalog-dialog, .catalog-filter-dialog) {
 .camp-wishlist [hidden] { display: none !important; }
 .wish-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 12px; }
 .wish-filters .active { background: var(--tone-accent-bg); }
+.club-wish-filters .filter-chip { max-inline-size: 100%; white-space: normal; text-align: start; }
+.club-wish-filters .close-icon { inline-size: 1rem; block-size: 1rem; }
 .wish-refresh { min-height: 44px; border: var(--surface-border); background: var(--surface); }
 .wish-refresh:focus-visible, .person-link:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .wish-card p, .camp-wishlist h2 { overflow-wrap: anywhere; }
