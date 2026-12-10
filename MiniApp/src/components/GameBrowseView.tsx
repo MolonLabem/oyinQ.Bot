@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type Ref } from "react";
 import { BrowseSearch } from "./BrowseSearch";
 
 const labels = { cards: "Карточки", compact: "Компактный список", grid: "Сетка" } as const;
@@ -44,10 +44,10 @@ export function GameBrowseSearch({ view, value, onChange, wishes = false, placeh
   </div>;
 }
 
-export function BrowseFilterButton({ open, active, expanded, disabled, controls, text = "Фильтры" }: {
-  open: () => void; active?: boolean; expanded?: boolean; disabled?: boolean; controls?: string; text?: string;
+export function BrowseFilterButton({ open, active, expanded, disabled, controls, ref, text = "Фильтры" }: {
+  open: () => void; active?: boolean; expanded?: boolean; disabled?: boolean; controls?: string; ref?: Ref<HTMLButtonElement>; text?: string;
 }) {
-  return <button type="button" className={`filter-button browse-filter${active ? " active" : ""}`} disabled={disabled}
+  return <button ref={ref} type="button" className={`filter-button browse-filter${active ? " active" : ""}`} disabled={disabled}
     aria-label={text} aria-haspopup="dialog" aria-expanded={expanded} aria-controls={controls} onClick={open} title={text}>
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M3 7h8m4 0h6M3 17h3m4 0h11"/><circle cx="13" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg><span>{text}</span>
   </button>;

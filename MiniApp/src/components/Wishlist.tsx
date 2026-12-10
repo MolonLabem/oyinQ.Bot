@@ -26,8 +26,9 @@ export function WishlistPanel({ community, bggAvailable, create, open }: WishPla
   const filters = useClubWishFilters();
   const matches = findClubWishes((state.data?.items ?? []).map(game => ({ game, interestedParticipants: game.interestedParticipants, scheduledGatherings: game.scheduledGatherings })), query, filters.options);
   return <><div hidden={detail !== undefined}><BackButtonScope active={detail === undefined}><section className="wishlist-panel" aria-label={wishlistCopy.title}>
-    <div className="browse-toolbar"><GameBrowseSearch wishes view={view} value={query} onChange={setQuery} /><BrowseFilterButton active={filters.active} expanded={filters.open} open={filters.show} /></div>
-    <div className="wish-list-meta"><span role="status">{filters.summary || `Игры: ${matches.length}`}</span>
+    <div className="browse-toolbar"><GameBrowseSearch wishes view={view} value={query} onChange={setQuery} /><BrowseFilterButton ref={filters.buttonRef} active={filters.active} expanded={filters.open} open={filters.show} /></div>
+    {filters.chips}
+    <div className="wish-list-meta"><span role="status">Игры: {matches.length}</span>
       <button type="button" className="wish-add" aria-label={wishlistCopy.add} aria-expanded={adding === true} onClick={() => setAdding(!adding)}>Добавить</button>
     </div>{filters.dialog}
     {adding !== undefined && <div hidden={!adding}><AddClubWish community={community} bggAvailable={bggAvailable} changed={state.reload} /></div>}

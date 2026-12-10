@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { CloseIcon } from "../../components/CloseIcon";
 import { Field } from "../../components/Ui";
 import { useMobileDialog } from "../../hooks/useMobileDialog";
 import { matchesWishTitle, normalizeGameSearch } from "../../components/gameSearch";
@@ -50,8 +51,27 @@ export function findClubWishes<T extends WishRow>(rows: T[], query: string, opti
 export function useClubWishFilters() {
   const [options, setOptions] = useState(defaultWishOptions);
   const [open, setOpen] = useState(false);
-  const active = options.sort !== "demand" || options.minInterested > 0 || options.withoutGathering;
-  const summary = [options.sort !== "demand" && wishSortLabels[options.sort], options.minInterested > 0 && `Желающих: от ${options.minInterested}`, options.withoutGathering && "Без сбора"].filter(Boolean).join(" · ");
-  return { options, active, summary, open, show: () => setOpen(true),
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const applied = ([
+    { key: "withoutGathering", label: "Без сбора", active: options.withoutGathering },
+    { key: "minInterested", label: `От ${options.minInterested} желающих`, active: options.minInterested > 0 },
+    { key: "sort", label: wishSortLabels[options.sort], active: options.sort !== defaultWishOptions.sort }
+  ] as const).filter(filter => filter.active);
+  const active = applied.length > 0;
+
+  function remove(key: keyof WishBrowseOptions, button: HTMLButtonElement) {
+    if (document.activeElement === button) {
+      const next = button.nextElementSibling ?? button.previousElementSibling;
+      (next instanceof HTMLButtonElement ? next : buttonRef.current)?.focus({ preventScroll: true });
+    }
+    setOptions(current => ({ ...current, [key]: defaultWishOptions[key] }));
+  }
+
+  return { options, active, buttonRef, open, show: () => setOpen(true),
+    chips: active && <div className="wish-filters club-wish-filters" role="group" aria-label="Активные фильтры хотелок">
+      {applied.map(({ key, label }) => <button type="button" className="filter-chip active" key={key}
+        aria-label={`${key === "sort" ? "Сбросить сортировку" : "Убрать фильтр"}: ${label}`}
+        onClick={event => remove(key, event.currentTarget)}><span>{label}</span><CloseIcon /></button>)}
+    </div>,
     dialog: open && <ClubWishFilters value={options} apply={next => { setOptions(next); setOpen(false); }} close={() => setOpen(false)} /> };
 }

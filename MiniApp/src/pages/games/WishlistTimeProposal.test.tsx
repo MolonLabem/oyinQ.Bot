@@ -49,7 +49,7 @@ it.each(["community", "personal"])("shows who wants to play on %s wish cards", a
   expect(link?.closest("button")).toBeNull();
 });
 
-it.each(["community", "personal"])("applies demand filters and sorting to every %s wish", async scope => {
+it.each(["community", "personal"])("applies and removes individual filters in %s wish results", async scope => {
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; };
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
@@ -76,6 +76,30 @@ it.each(["community", "personal"])("applies demand filters and sorting to every 
   expect(names()[0]).toBe("Игра 6");
   expect(names().at(-1)).toBe("Игра 30");
   expect(names()).not.toContain("Игра 28");
+
+  await searchWishes("Игра 2");
+  const reads = vi.mocked(api).mock.calls.length;
+  const remove = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  const unscheduled = remove("Убрать фильтр: Без сбора")!;
+  const minimum = remove("Убрать фильтр: От 6 желающих")!;
+  const sort = remove("Сбросить сортировку: Меньше желающих")!;
+  expect(minimum).not.toBeNull();
+  expect(names()).not.toContain("Игра 2");
+  expect(names()).not.toContain("Игра 28");
+  await act(async () => { minimum.focus(); minimum.click(); });
+  expect(document.activeElement).toBe(sort);
+  expect(names()[0]).toBe("Игра 2");
+  expect(names()).not.toContain("Игра 28");
+  expect(unscheduled.isConnected).toBe(true);
+  await act(async () => unscheduled.click());
+  expect(names()).toContain("Игра 28");
+  await act(async () => sort.click());
+  expect(names()[0]).toBe("Игра 29");
+  expect(host.querySelector(".wish-filters")).toBeNull();
+  expect(document.activeElement).toBe(button("Фильтры"));
+  expect(host.querySelector<HTMLInputElement>('input[type="search"]')!.value).toBe("Игра 2");
+  expect(host.querySelector("dialog")).toBeNull();
+  expect(vi.mocked(api).mock.calls).toHaveLength(reads);
 });
 
 it("searches the complete club list including poll-only games and keeps the query on layout changes", async () => {
