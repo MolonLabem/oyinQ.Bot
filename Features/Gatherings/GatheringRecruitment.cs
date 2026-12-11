@@ -9,10 +9,13 @@ public sealed record RecruitmentState(int Priority, string Text, int FreeSeats, 
 
 public static class GatheringRecruitment
 {
-    private enum Wording { Compact, Invitation, TelegramStatus }
+    private enum Wording { Compact, AlongsideStatus, Invitation, TelegramStatus }
 
     public static RecruitmentState Describe(GameGathering g, bool forAnnouncement = false) =>
         Describe(g, forAnnouncement ? Wording.Invitation : Wording.Compact);
+
+    internal static RecruitmentState DescribeAlongsideStatus(GameGathering gathering) =>
+        Describe(gathering, Wording.AlongsideStatus);
 
     private static RecruitmentState Describe(GameGathering g, Wording wording)
     {
@@ -38,6 +41,7 @@ public static class GatheringRecruitment
             {
                 Wording.TelegramStatus => $"🟡 {invitation}",
                 Wording.Invitation => $"Минимум набран. {invitation}.",
+                Wording.AlongsideStatus => $"+{desired} до оптимального",
                 _ => $"Набрано · +{desired} до оптимального"
             };
             return new(1, text, free, true);

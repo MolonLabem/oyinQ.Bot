@@ -133,6 +133,24 @@ public sealed class GatheringPresentationServiceTests
     }
 
     [Fact]
+    public void ReadyGatheringShowsStatusAndRemainingPlayersOnce()
+    {
+        var gathering = CreateGathering(canTeachRules: true);
+        gathering.MinimumPlayers = 2;
+        gathering.DesiredPlayers = 3;
+        var service = new GatheringPresentationService();
+
+        var card = service.BuildCard(gathering, Community);
+        var detail = service.BuildDetails(gathering, Community);
+
+        Assert.Equal("✅ Набрано · есть места", card.StatusText);
+        Assert.Equal(card.StatusText, detail.StatusText);
+        Assert.Equal("+1 до оптимального", card.Recruitment?.Text);
+        Assert.Equal(card.Recruitment, detail.Recruitment);
+        Assert.Equal("Набрано · +1 до оптимального", GatheringRecruitment.Describe(gathering).Text);
+    }
+
+    [Fact]
     public void ClubAndCampGatheringsExposeTheSameGameMetadata()
     {
         var gathering = CreateGathering(canTeachRules: true);

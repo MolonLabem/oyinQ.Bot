@@ -146,7 +146,7 @@ public sealed class GatheringPresentationService
 
     private static RecruitmentState? Recruitment(GameGathering gathering) =>
         gathering.Status is GatheringStatus.Recruiting or GatheringStatus.Ready or GatheringStatus.Full
-            ? GatheringRecruitment.Describe(gathering) : null;
+            ? GatheringRecruitment.DescribeAlongsideStatus(gathering) : null;
 
     public static string FormatLocalDateTime(DateTimeOffset startsAtUtc, string timeZoneId)
     {

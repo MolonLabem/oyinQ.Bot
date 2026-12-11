@@ -32,7 +32,6 @@ export function CatalogFilters({ community, applied, options, search, sort, onAp
   const [preview, setPreview] = useState<{ request: { params: string; retry: number }; total?: number; error?: boolean }>();
   const [retry, setRetry] = useState(0);
   const dialog = useMobileDialog(onClose);
-  const sections = useRef<HTMLDivElement>(null);
   const normalized = normalizeFilters(draft, community.mode, options);
   const yearError = yearFilterError(draft);
   const playerError = playerFilterError(draft);
@@ -65,10 +64,7 @@ export function CatalogFilters({ community, applied, options, search, sort, onAp
   return <dialog ref={dialog} id="catalog-filters" className="catalog-dialog" aria-labelledby="catalog-filter-title" onCancel={e => { e.preventDefault(); onClose(); }} onClick={e => { if (e.target === e.currentTarget) onClose(); }}>
     <div className="catalog-dialog-layout">
       <header><h2 id="catalog-filter-title">Фильтры</h2><button className="catalog-filter-close" type="button" aria-label="Закрыть без применения" onClick={onClose}><CloseIcon /></button></header>
-      <div className="catalog-dialog-scroll" ref={sections}>
-        <button type="button" className="ghost catalog-expand-filters" onClick={() => {
-          sections.current?.querySelectorAll<HTMLDetailsElement>(".catalog-filter-section").forEach(section => { section.open = true; });
-        }}>Развернуть все фильтры</button>
+      <div className="catalog-dialog-scroll">
         <label className="field catalog-sort">Сортировка<select value={order} onChange={event => setOrder(event.target.value)}><option value="rating">Рейтинг BGG</option><option value="popular">Популярность</option><option value="name">По алфавиту</option></select></label>
         {community.mode === "Club" && <ClubCatalogQuickFilters filters={draft} options={options} change={setDraft} />}
         {community.mode === "Camp" && <FilterSection title="День кэмпа" summary={normalized.attendanceDate ? formatDate(normalized.attendanceDate) : undefined}><Field label="День кэмпа"><DateInput min={community.startDate} max={community.endDate} value={normalized.attendanceDate ?? ""} onChange={value => setDraft({ ...draft, attendanceDate: value })} /></Field></FilterSection>}
