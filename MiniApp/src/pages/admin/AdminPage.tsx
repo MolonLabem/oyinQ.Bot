@@ -8,6 +8,7 @@ import { api, download, json } from "../../api/client";
 import { Navigation, type Tab } from "../../components/Navigation";
 import { adminCommunityOptions, adminCommunityStorageKey, adminGatheringCommunity, adminSectionForCommunity, rememberAdminPath, resolveAdminCommunity, restoreAdminPath, type AdminCommunityOption, type AdminSection as Section } from "./adminNavigation";
 import { AdminCommunitySwitcher } from "./AdminCommunitySwitcher";
+import { CommunityAvatar } from "../../components/CommunityAvatar";
 import { useScreenRequest } from "../../hooks/useScreenRequest";
 import { RecruitmentSettings } from "./RecruitmentSettings";
 import { AutoRecruitmentSettings } from "./AutoRecruitmentSettings";
@@ -207,7 +208,7 @@ function CommunityOverview({ selected, state, registration, open, inspect }: {
     catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
   }
   return <Page title={selected.name} hideTitle>
-    <section className="admin-community-summary"><h2>Обзор</h2>
+    <section className="admin-community-summary"><div className="admin-community-heading"><CommunityAvatar community={selected} decorative /><h2>Обзор</h2></div>
       {club ? <Badge tone={club.isActive ? "success" : "neutral"}>{club.isActive ? "Активен" : "Архив"}</Badge>
         : camp && <Badge tone={campStatusTone(camp.status)}>{campStatusLabel(camp.status)}</Badge>}
       <p>{club ? club.usesSharedCollection === false ? "Сборы без общей коллекции" : plural(club.gameCount, "игра", "игры", "игр") : plural(camp!.registrations, "регистрация", "регистрации", "регистраций")}

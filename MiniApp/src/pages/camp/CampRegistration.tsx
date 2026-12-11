@@ -45,8 +45,8 @@ export function CampRegistrationForm({ community, state, done, cancel }: { commu
   const summaryId = useId();
   const validated = validationAttempt > 0;
   const missing = [
-    ...(!city.trim() ? ["Город"] : []),
     ...(!selectedDates.length ? ["Дни участия"] : []),
+    ...(!city.trim() ? ["Город"] : []),
     ...fields.filter(field => !requiredAnswersComplete([field], answers)).map(field => field.label)
   ];
   useLayoutEffect(() => {
@@ -91,13 +91,8 @@ export function CampRegistrationForm({ community, state, done, cancel }: { commu
       {state.registrationUnavailableReason && <Notice kind="warning">{state.registrationUnavailableReason}</Notice>}
       <fieldset className="form-grid settings-fields" disabled={!canEdit}>
         <legend className="visually-hidden">Данные регистрации</legend>
-        <Field label="Имя на кэмпе"><input maxLength={128} value={name} onChange={e => setName(e.target.value)} /></Field>
-        <Field label="Город" hint="Его увидят только участники этого кэмпа" error={validated && !city.trim() ? "Укажите город." : undefined}>
-          <input required maxLength={100} aria-invalid={validated && !city.trim()} value={city} onChange={e => setCity(e.target.value)} placeholder="Например, Астана" />
-        </Field>
         <fieldset className="registration-days" tabIndex={-1} aria-invalid={validated && !selectedDates.length}>
-          <legend>Когда вы будете на кэмпе?</legend>
-          <p className="muted">В выбранные дни можно создавать сборы и участвовать в них.</p>
+          <legend>Дни участия</legend>
           {state.availableDates.map(date => <label className={`check registration-day${selectedDates.includes(date) ? " selected" : ""}`} key={date}>
             <input type="checkbox" checked={selectedDates.includes(date)} onChange={() => setSelectedDates(current => toggleRegistrationDate(current, date))} />
             {formatCalendarDate(date, { weekday: "short", day: "numeric", month: "long" })}{state.dateLabels?.[date] ? ` · ${state.dateLabels[date]}` : ""}
@@ -105,6 +100,10 @@ export function CampRegistrationForm({ community, state, done, cancel }: { commu
           {validated && !selectedDates.length && <small className="field-error" role="alert">Выберите хотя бы один день.</small>}
         </fieldset>
         <label className="check"><input type="checkbox" checked={housing} onChange={e => setHousing(e.target.checked)} />Нужно жильё</label>
+        <Field label="Имя на кэмпе"><input maxLength={128} value={name} onChange={e => setName(e.target.value)} /></Field>
+        <Field label="Город" hint="Виден участникам кэмпа" error={validated && !city.trim() ? "Укажите город." : undefined}>
+          <input required maxLength={100} aria-invalid={validated && !city.trim()} value={city} onChange={e => setCity(e.target.value)} placeholder="Например, Астана" />
+        </Field>
         {fields.length > 0 && <p className="muted">Ответы и стоимость видны только вам и администраторам кэмпа.</p>}
         <CampRegistrationFields fields={fields} answers={answers} onChange={setAnswers} validated={validated} currency={state.configuration?.pricing?.currency} />
       </fieldset>
@@ -115,8 +114,8 @@ export function CampRegistrationForm({ community, state, done, cancel }: { commu
       </div>}
       {error && <Notice kind="danger"><span className="pre-line">{error}</span></Notice>}
       <p className="muted">{state.shareCollection !== false && state.shareWishes !== false ? "Участники кэмпа видят ваши игры и хотелки. Видимость меняется в профиле." : "Видимость игр и хотелок можно изменить в профиле."}</p>
-      {validated && missing.length > 0 && <div id={summaryId} className="notice danger" role="alert">Заполните: {missing.join(", ")}. Незаполненное поле выделено выше.</div>}
-      <button type="submit" className="primary" disabled={busy || !canEdit} aria-busy={busy}>
+      {validated && missing.length > 0 && <div id={summaryId} className="notice danger" role="alert">Заполните: {missing.join(", ")}.</div>}
+      <button type="submit" className="primary sticky-action" disabled={busy || !canEdit} aria-busy={busy}>
         {busy ? "Сохраняем…" : state.registration?.registered ? "Сохранить изменения" : "Зарегистрироваться"}
       </button>
     </form></Card>

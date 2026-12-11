@@ -44,10 +44,14 @@ export function DateTimeField({ label, value, onChange, min, max, hint, error, r
   return <fieldset className={`field datetime-field${error ? " invalid" : ""}`} disabled={disabled} aria-describedby={hint || error ? `${id}-help` : undefined}>
     <legend>{label}</legend>
     <div className="datetime-controls">
-      <DateInput calendar aria-label={`${label}: дата`} min={min?.slice(0, 10)} max={max?.slice(0, 10)}
-        required={required} aria-invalid={Boolean(error)} value={date} onChange={changeDate} />
-      <TimeControls label={label} value={value.slice(11)} onChange={time => onChange(`${date}T${time}`)}
-        valid={time => valid(`${date}T${time}`)} />
+      <div className="datetime-part"><span aria-hidden="true">Дата</span>
+        <DateInput calendar aria-label={`${label}: дата`} min={min?.slice(0, 10)} max={max?.slice(0, 10)}
+          required={required} aria-invalid={Boolean(error)} value={date} onChange={changeDate} />
+      </div>
+      <div className="datetime-part"><span aria-hidden="true">Время</span>
+        <TimeControls label={label} value={value.slice(11)} onChange={time => onChange(`${date}T${time}`)}
+          valid={time => valid(`${date}T${time}`)} />
+      </div>
     </div>
     {(hint || error) && <div id={`${id}-help`}>{hint && <small>{hint}</small>}{error && <small className="field-error" role="alert">{error}</small>}</div>}
   </fieldset>;

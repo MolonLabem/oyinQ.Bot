@@ -97,12 +97,15 @@ function CalendarMonth({ items, communities, timeZoneId, contextKey, open }: {
   }
   return <>
     <div className="calendar-month-toolbar">
-      <button type="button" aria-label="Предыдущий месяц" onClick={() => month(-1)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 4-4 4 4 4" /></svg></button>
       <h2 id={monthId} aria-live="polite">{monthLabel}</h2>
-      <button type="button" aria-label="Следующий месяц" onClick={() => month(1)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4" /></svg></button>
-      <button type="button" disabled={exporting} aria-busy={exporting} aria-label="Скачать календарь" title="Скачать календарь (.ics). После изменений скачайте заново; окончание игр оценочное." onClick={() => void exportCalendar()}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m-4-4 4 4 4-4M4 13v4h12v-4" /></svg></button>
+      <div className="calendar-month-actions">
+        <button type="button" className="ghost" onClick={() => choose(today)}>Сегодня</button>
+        <button type="button" className="calendar-icon-button" aria-label="Предыдущий месяц" onClick={() => month(-1)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 4-4 4 4 4" /></svg></button>
+        <button type="button" className="calendar-icon-button" aria-label="Следующий месяц" onClick={() => month(1)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4" /></svg></button>
+        <button type="button" className="calendar-icon-button" disabled={exporting} aria-busy={exporting} aria-label="Скачать календарь" title="Скачать календарь (.ics)" onClick={() => void exportCalendar()}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m-4-4 4 4 4-4M4 13v4h12v-4" /></svg></button>
+      </div>
     </div>
-    {exported && <Notice>Скачивание календаря началось. После изменений скачайте его заново. Время окончания примерное.</Notice>}
+    {exported && <Notice>Скачивание календаря началось. После изменений скачайте его заново.</Notice>}
     {error && <Notice kind="danger">{error}</Notice>}
     <table ref={grid} className="calendar-grid" role="grid" aria-labelledby={monthId}>
       <thead><tr>{["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map(day => <th scope="col" key={day}>{day}</th>)}</tr></thead>
@@ -119,7 +122,7 @@ function CalendarMonth({ items, communities, timeZoneId, contextKey, open }: {
     </table>
     {items.length > 0 && <div className="calendar-legend" aria-label="Обозначения календаря">{scheduleRoles.filter(role => items.some(item => scheduleRole(item) === role.key)).map(role => <span key={role.key} data-schedule-role={role.key}><i aria-hidden="true" />{role.label}</span>)}</div>}
     <section className="calendar-selected-day" aria-label="Сборы выбранного дня">
-      <header><div><h3><time dateTime={selected}>{formatScheduleDay(selected)}</time></h3><small className="visually-hidden">Местное время сообществ</small></div><button type="button" className="ghost" onClick={() => choose(today)}>Сегодня</button></header>
+      <header><div><h3><time dateTime={selected}>{formatScheduleDay(selected)}</time></h3><small className="visually-hidden">Местное время сообществ</small></div></header>
       {selectedItems.length ? <ProfileScheduleList compact items={selectedItems} communities={communities} open={open} />
         : !items.length ? <Empty>{profileScheduleEmptyText}</Empty> : <div className="calendar-empty"><p>На этот день сборов нет.</p>{nearest && <button type="button" className="ghost" onClick={() => choose(nearest)}>К ближайшему сбору</button>}</div>}
     </section>

@@ -30,7 +30,8 @@ export function CommunityPicker({ communities, choose, selectedKey, id, classNam
         <small>{community.mode === "Club" ? "Клуб" : "Кэмп"}{community.statusLabel && ` · ${community.statusLabel}`}</small>
         {community.topicLabel && <small>{community.topicLabel}</small>}
       </span>
-      {community.key === selectedKey && <span className="community-option-check" aria-hidden>✓</span>}
+      {community.key === selectedKey ? <span className="community-option-check" aria-hidden>✓</span>
+        : <svg className="community-option-chevron" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="m6 4 4 4-4 4" /></svg>}
     </button>)}
   </div>;
 }

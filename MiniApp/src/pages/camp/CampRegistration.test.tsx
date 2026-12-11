@@ -55,18 +55,20 @@ it("keeps the registration form before the long programme and reveals the first 
   expect(host.querySelector<HTMLDetailsElement>(".camp-information-summary details")!.open).toBe(false);
   expect(host.querySelector(".camp-information-summary")!.textContent).toContain("7 500");
   await act(async () => save().click());
+  const days = host.querySelector(".registration-days");
+  expect(document.activeElement).toBe(days);
+  expect(days?.getAttribute("aria-invalid")).toBe("true");
   const city = host.querySelector<HTMLInputElement>('input[required]')!;
+  expect(host.querySelector('form [role="alert"].notice')?.textContent).toContain("Дни участия, Город, Будете в костюме?");
+  await act(async () => host.querySelector<HTMLInputElement>('.registration-days input')!.click());
+  await act(async () => save().click());
   expect(document.activeElement).toBe(city);
   expect(city.getAttribute("aria-invalid")).toBe("true");
   expect(city.scrollIntoView).toHaveBeenCalledWith({ block: "center", behavior: "auto" });
-  expect(host.querySelector('form [role="alert"].notice')?.textContent).toContain("Город, Дни участия, Будете в костюме?");
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(city, "Астана");
     city.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await act(async () => save().click());
-  expect(document.activeElement).toBe(host.querySelector(".registration-days"));
-  await act(async () => host.querySelector<HTMLInputElement>('.registration-days input')!.click());
   await act(async () => save().click());
   expect(document.activeElement).toBe(host.querySelector("select"));
   expect(vi.mocked(api).mock.calls.some(([, options]) => options?.method === "PUT")).toBe(false);

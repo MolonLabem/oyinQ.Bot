@@ -22,6 +22,19 @@ export function formatLocalDateTime(value?: string, separator: "." | "/" = ".") 
   return `${formatDate(date).replaceAll(".", separator)}, ${formatLocalTime(time)}`;
 }
 
+export function formatGatheringStart(value: string, timeZoneId: string, now = new Date()) {
+  const [date, time] = value.split("T");
+  const today = currentLocalMinute(timeZoneId, now).slice(0, 10);
+  const monday = new Date(`${today}T12:00:00Z`);
+  monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
+  const weekStart = monday.toISOString().slice(0, 10);
+  monday.setUTCDate(monday.getUTCDate() + 7);
+  const weekEnd = monday.toISOString().slice(0, 10);
+  return date >= weekStart && date < weekEnd
+    ? `${formatCalendarDate(date, { weekday: "long" })}, ${formatLocalTime(time)}`
+    : formatLocalDateTime(value);
+}
+
 export function formatShortDate(value: string) {
   return formatDate(value);
 }

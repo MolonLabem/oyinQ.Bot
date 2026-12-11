@@ -21,7 +21,7 @@ export function DateInput({ value, onChange, min, max, calendar = false, ...prop
   const [draft, setDraft] = useState(() => ({ value, text: displayDate(value) }));
   if (draft.value !== value) setDraft({ value, text: displayDate(value) });
   if (calendar) return <span className="calendar-input">
-    <span aria-hidden="true">{value ? value.split("-").reverse().join("/") : "ДД/ММ/ГГГГ"}</span>
+    <span aria-hidden="true">{displayDate(value) || "ДД.ММ.ГГГГ"}</span>
     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
       <rect x="3.5" y="5" width="17" height="15.5" rx="2" /><path d="M8 3.5v3M16 3.5v3M4 10h16" />
     </svg>

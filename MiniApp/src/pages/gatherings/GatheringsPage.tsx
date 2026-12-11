@@ -25,7 +25,7 @@ import { Pagination, BackButton, Badge, Card, ContactLink, Cover, Empty, ErrorSt
 import { GameMeta, GamePicker } from "../../components/GamePicker";
 import { useAsync } from "../../hooks/useAsync";
 import { telegram } from "../../telegram/webApp";
-import { currentLocalMinute, formatLocalDateTime, isFutureLocalDateTime } from "../../app/format";
+import { currentLocalMinute, formatGatheringStart, formatLocalDateTime, isFutureLocalDateTime } from "../../app/format";
 import { changeGatheringSeats, type GatheringSeatFilter, buildGatheringListQuery, changeGatheringHistoryFilter, changeGatheringView, gatheringHistoryFilter, gatheringListView, initialGatheringListState, type GatheringHistoryFilter, type GatheringListState, type GatheringListView } from "./gatheringListState";
 import { resolvePlayerCountRange, fitPlayerLimits, type PlayerLimits } from "./playerCountRange";
 import { GatheringPlayerLimits } from "./GatheringPlayerLimits";
@@ -36,6 +36,7 @@ import { BotStartNotice } from "../../components/BotStartNotice";
 import { GameTaxonomy } from "../../components/GameTaxonomy";
 import { gatheringStatusTone, participationStatusTone } from "../../app/semanticTones";
 import { GatheringCard } from "../../components/GatheringCard";
+import { GatheringSeatMeter } from "../../components/GatheringSeatMeter";
 import { gatheringDays } from "./gatheringListPresentation";
 import { GatheringTabs } from "./GatheringTabs";
 
@@ -80,6 +81,7 @@ export function GatheringList({ community, listState, setListState, open, create
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
         {hasDraft ? <path d="m14.5 5.5 4 4M4 20l4.5-1 12-12a2.8 2.8 0 0 0-4-4l-12 12L4 20Z" /> : <path d="M12 5v14M5 12h14" />}
       </svg>
+      <span>{createLabel}</span>
     </button>}
     </div>
     {view === "upcoming" && !emptyUpcoming && <SegmentedControl label="Наличие мест" active={seats} onChange={id => setListState(changeGatheringSeats(listState, id as GatheringSeatFilter))} items={[{ id: "all", label: "Все" }, { id: "available", label: "Есть места" }, { id: "full", label: "Мест нет" }]} />}
@@ -87,8 +89,10 @@ export function GatheringList({ community, listState, setListState, open, create
     {view === "upcoming" && editAttendance && <Notice kind="warning">Чтобы создать сбор, выберите оставшиеся дни участия в кэмпе. <button type="button" className="ghost" onClick={editAttendance}>Изменить дни участия</button></Notice>}
     {result && state.error && <ErrorState message={state.error} retry={state.reload} />}
     {emptyUpcoming ? <section className="gathering-list-empty"><h2>Предстоящих сборов пока нет</h2>
-      {create && <p>{hasDraft ? "У вас сохранён черновик сбора." : "Выберите игру и время, чтобы собрать игроков."}</p>}{create && <button className="primary" onClick={create}>{createLabel}</button>}</section> :
-      !result && state.loading ? <Loading /> : !result && state.error ? <ErrorState message={state.error} retry={state.reload} /> : !result?.items.length ? view === "upcoming" ? seats !== "all" ? <><Empty>{seats === "available" ? "Сборов со свободными местами пока нет" : "Полных сборов пока нет"}</Empty><button onClick={() => setListState(changeGatheringSeats(listState, "all"))}>Показать все</button></> : <Empty>Предстоящих сборов пока нет.</Empty> : <Empty>{historyFilter === "completed" ? "Завершённых сборов пока нет." : historyFilter === "cancelled" ? "Отменённых сборов нет." : "История сборов пока пуста."}</Empty> :
+      {hasDraft && <p>У вас сохранён черновик сбора.</p>}{create && <button className="primary" onClick={create}>{createLabel}</button>}</section> :
+      !result && state.loading ? <Loading /> : !result && state.error ? <ErrorState message={state.error} retry={state.reload} /> : !result?.items.length ? view === "upcoming" ? seats !== "all" ? <><Empty>{seats === "available" ? "Сборов со свободными местами пока нет" : "Полных сборов пока нет"}</Empty><button onClick={() => setListState(changeGatheringSeats(listState, "all"))}>Показать все</button></> : <Empty>Предстоящих сборов пока нет.</Empty> :
+      <div className="gathering-list-empty"><Empty>{historyFilter === "completed" ? "Завершённых сборов пока нет." : historyFilter === "cancelled" ? "Отменённых сборов нет." : "История сборов пока пуста."}</Empty>
+        <button type="button" onClick={() => selectView("upcoming")}>К предстоящим сборам</button></div> :
       <><div className="gathering-days">{gatheringDays(result.items, community.timeZoneId).map((day, index) => <section className="gathering-day" key={`${day.date ?? "undated"}:${index}`}>
         {day.label && <h2 className="gathering-day-heading"><time dateTime={day.date}>{day.label}</time></h2>}
         <div className="stack">{day.items.map(({ item, time }) => <GatheringCard key={item.card.publicId} item={item} time={time} open={open} />)}</div>
@@ -318,13 +322,13 @@ export function CreateGathering({ community, bggAvailable, onDone, onBack, editR
     {repeating && <Notice>Укажите дату и коробку. Игроки запишутся заново.</Notice>}
     {!bggAvailable && (!chosen || changingGame) && <Notice kind="warning">BGG недоступен. Выберите игру из каталога.</Notice>}
     {chosen && !changingGame ? <section className="content-section gathering-selected-game">
-      <Cover src={chosen.thumbnailImageUrl} name={chosen.name} /><div><h2>{chosen.name}</h2>{!proposal && <button ref={changeGameButton} type="button" disabled={busy} onClick={() => setChangingGame(true)}>Изменить игру</button>}</div>
+      <Cover src={chosen.thumbnailImageUrl ?? chosen.imageUrl} name={chosen.name} /><div><h2>{chosen.name}</h2>{!proposal && <button ref={changeGameButton} type="button" disabled={busy} onClick={() => setChangingGame(true)}>Изменить игру</button>}</div>
     </section> : <section ref={picker} className="content-section gathering-create-section"><GamePicker catalog={games.data} catalogLoading={games.loading} catalogError={games.error}
       bggAvailable={bggAvailable} selected={chosen} preferSavedGame onSelect={chooseGame}
       hint="Название, ссылка или ID в BGG" />
       {changingGame && <button type="button" onClick={closePicker}>Оставить выбранную игру</button>}
     </section>}
-    <section ref={dateSection} className="content-section gathering-create-section form-grid"><h2>Когда и с кем играем</h2>
+    <section ref={dateSection} className="content-section gathering-create-section form-grid" aria-label="Время и места">
       {proposal ? <Field label="Предложенное время" error={dateError}>
         <select value={starts} onChange={event => changeStart(event.target.value)} disabled={busy}>
           {proposal.availableTimes.map(time => <option key={time} value={time} disabled={!isFutureLocalDateTime(time, community.timeZoneId)}>{formatLocalDateTime(time, "/")}</option>)}
@@ -356,7 +360,7 @@ export function CreateGathering({ community, bggAvailable, onDone, onBack, editR
       <label className="check"><input type="checkbox" disabled={busy} checked={teach} onChange={e => setTeach(e.target.checked)} />Правила объясню</label>
     </section>
     {error && <Notice kind="danger"><p>{error}</p>{attendanceRequired && <button onClick={editRegistration}>Изменить дни участия</button>}</Notice>}
-    <div className="gathering-create-submit sticky-action">{chosen && !changingGame && starts && <p>{formatLocalDateTime(starts)} · {plural(desired, "игрок", "игрока", "игроков")}, считая вас</p>}<button className="primary" disabled={busy || !chosen || changingGame} onClick={() => void submit()}>{busy ? "Создаём…" : "Создать сбор"}</button></div>
+    <div className="gathering-create-submit sticky-action">{chosen && !changingGame && starts && <p>{formatLocalDateTime(starts)} · {plural(desired, "игрок", "игрока", "игроков")}</p>}<button className="primary" disabled={busy || !chosen || changingGame} onClick={() => void submit()}>{busy ? "Создаём…" : "Создать сбор"}</button></div>
   </Page></div>;
 }
 
@@ -416,7 +420,6 @@ export function GatheringDetails({ community, id, onBack, onCancelled, editRegis
   if (editing && value.canEdit) return <EditGatheringLoader community={community} id={id} done={() => { setEditing(false); state.reload(); }} cancel={() => setEditing(false)} />;
   const organizer = value.confirmedParticipants.find(participant => participant.isOrganizer);
   const freeSeats = Math.max(0, value.maximumPlayers - value.gathering.occupiedSeats);
-  const occupiedPercent = Math.min(100, Math.round(value.gathering.occupiedSeats / value.maximumPlayers * 100));
   const statusTone = gatheringStatusTone(value.status);
   const typeNames = value.gathering.typeNames?.length
     ? value.gathering.typeNames
@@ -428,7 +431,9 @@ export function GatheringDetails({ community, id, onBack, onCancelled, editRegis
     <Card className="gathering-overview">
       <div className="gathering-overview-top">
         <BackButton onClick={onBack} />
-        <p className="gathering-date"><GameFact kind="date" label="Начало">{value.startsAtLocal ? formatLocalDateTime(value.startsAtLocal) : value.gathering.localDateTime}</GameFact></p>
+        <p className="gathering-date"><GameFact kind="date" label="Начало">{value.startsAtLocal
+          ? <time dateTime={value.startsAtLocal} title={formatLocalDateTime(value.startsAtLocal)}>{formatGatheringStart(value.startsAtLocal, community.timeZoneId)}</time>
+          : value.gathering.localDateTime}</GameFact></p>
         {!readOnly && <GatheringActions value={value} busy={working} error={error} change={action} recruit={requestRecruitment}
           edit={() => setEditing(true)} copy={value.canCopy && onCopy ? () => onCopy(value) : undefined}
           refresh={() => { setError(undefined); state.reload(); }} />}
@@ -443,8 +448,8 @@ export function GatheringDetails({ community, id, onBack, onCancelled, editRegis
       </div>
       <div className="gathering-summary">
         <GameFacts players={<strong>{value.gathering.occupiedSeats} из {value.maximumPlayers}</strong>} playersLabel="Занято мест" duration={formatDuration(value.gathering.minPlayTimeMinutes, value.gathering.maxPlayTimeMinutes)} />
-        <div className={`seat-meter ${statusTone}`} role="progressbar" aria-label="Занятые места" aria-valuemin={0} aria-valuemax={value.maximumPlayers} aria-valuenow={value.gathering.occupiedSeats}><span style={{ width: `${occupiedPercent}%` }} /></div>
-        <p className={`gathering-seat-status ${statusTone === "danger" ? "danger-text" : "muted"}`}>{value.gathering.statusText}</p>
+        <GatheringSeatMeter occupied={value.gathering.occupiedSeats} maximum={value.maximumPlayers} status={value.status} />
+        <p className={`gathering-seat-status ${statusTone === "danger" ? "danger-text" : statusTone === "success" ? "success-text" : "muted"}`}>{value.gathering.statusText}</p>
         {value.gathering.recruitment?.belowDesired && value.status === "Ready" && <p className="gathering-recruitment-summary">{value.gathering.recruitment.text}</p>}
         <p className="capacity-caption">Для начала: {plural(value.minimumPlayers, "игрок", "игрока", "игроков")}{value.desiredPlayers !== value.minimumPlayers && <> · собираем {value.desiredPlayers}</>}</p>
       </div>

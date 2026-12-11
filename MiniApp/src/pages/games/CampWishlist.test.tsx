@@ -15,7 +15,8 @@ const person = { id: "owner", name: "Виктор", dates: ["2026-09-24"], conta
 const result = { items: [{ ...game, interestedNames: [person.name], interestedPeople: [person] }], total: 48, suggestions: 3, hasMore: true, canAct: true, shareCollection: false, shareWishes: false, myDates: person.dates, updatedAt: "2026-09-23T12:00:00Z" };
 const detail = { item: game, interested: [person], anonymousCount: 7, owners: [], requests: [], canAct: true, myDates: person.dates };
 const visible = (selector: string) => [...host.querySelectorAll<HTMLElement>(selector)].filter(x => !x.closest("[hidden]"));
-async function click(text: string) { const button = visible("button").find(x => x.getAttribute("aria-label") === text || x.textContent?.trim() === text || x.getAttribute("role") === "tab" && x.textContent?.startsWith(`${text} ·`) || x.querySelector("strong")?.textContent === text); expect(button, text).toBeTruthy(); await act(async () => button!.click()); }
+const modes = '[role="group"][aria-label="Хотелки кэмпа"]';
+async function click(text: string) { const button = visible("button").find(x => x.getAttribute("aria-label") === text || x.textContent?.trim() === text || x.closest(modes) && x.textContent?.startsWith(`${text} ·`) || x.querySelector("strong")?.textContent === text); expect(button, text).toBeTruthy(); await act(async () => button!.click()); }
 async function mount() { await act(async () => root.render(<CampWishlist community={community} bggAvailable={false} />)); }
 beforeEach(() => {
   vi.stubGlobal("navigator", { languages: ["ru-RU"], language: "ru-RU" });
@@ -34,11 +35,11 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 it("defaults to all, keeps picker closed, sends filters and pagination to the server", async () => {
-  await mount(); expect(visible('[aria-selected="true"]')[0].textContent).toBe("Все");
+  await mount(); expect(visible(`${modes} [aria-pressed="true"]`)[0].textContent).toBe("Весь кэмп");
   expect(host.querySelector("dialog")).toBeNull(); expect(host.textContent).toContain("Игры: 48");
   await applyFilter("Нужна коробка"); expect(api).toHaveBeenLastCalledWith(expect.stringContaining("needsBox=true"));
   await click("Следующая страница"); expect(api).toHaveBeenLastCalledWith(expect.stringContaining("page=2"));
-  await click("Мои"); expect(api).toHaveBeenCalledWith(expect.stringContaining("mode=mine"));
+  await click("Мои хотелки"); expect(api).toHaveBeenCalledWith(expect.stringContaining("mode=mine"));
   expect(api).toHaveBeenCalledWith(expect.stringContaining("view=outgoing"));
 });
 
@@ -103,7 +104,7 @@ it.each(["cards", "compact", "grid"])("links visible names and keeps the anonymo
 
 it("keeps one What to bring entry and puts creation before people without requiring a confirmed box", async () => {
   await mount();
-  const bring = visible('[role="tab"]').filter(x => x.textContent?.startsWith("Что взять"));
+  const bring = visible(`${modes} button`).filter(x => x.textContent?.startsWith("Что взять"));
   expect(bring).toHaveLength(1); expect(bring[0].textContent).toBe("Что взять · 3");
   expect(visible("button.person-link").some(x => x.textContent?.startsWith("Что взять"))).toBe(false);
   await click(game.game.name);
@@ -134,7 +135,7 @@ it("game to participant to game and back retains list mode and filters", async (
   await click(game.game.name); await click("Назад"); expect(visible("h1, h2")[0].textContent).toBe("Виктор");
   await click("Назад"); await click("Назад");
   expect(visible('[aria-label="Убрать: Нужна коробка"]')[0].textContent).toContain("Нужна коробка");
-  expect(visible('[aria-selected="true"]')[0].textContent).toBe("Все");
+  expect(visible(`${modes} [aria-pressed="true"]`)[0].textContent).toBe("Весь кэмп");
 });
 
 it("switching Camp cannot display an old delayed response", async () => {
@@ -159,7 +160,7 @@ it("keeps draft filters unapplied on dismiss, shows chips after apply and clears
   await click("Что взять"); expect(api).toHaveBeenCalledWith(expect.stringMatching(/mode=bring.*owned=false/));
   await click("Фильтры"); expect([...host.querySelectorAll("dialog label")].some(x => x.textContent === "Есть у меня")).toBe(false);
   await toggleFilter("Включая те, что не беру"); await click("Применить");
-  await click("Все"); expect(api).toHaveBeenCalledWith(expect.stringMatching(/mode=all.*showDeclined=false/));
+  await click("Весь кэмп"); expect(api).toHaveBeenCalledWith(expect.stringMatching(/mode=all.*showDeclined=false/));
 });
 
 it("resets filter draft and sorting only when applied and allows removing individual chips", async () => {
@@ -218,8 +219,8 @@ it("preserves Camp search, page and the native box action when switching to the 
   localStorage.removeItem("oyinq-game-browse-view");
 });
 
-it.each(["Все", "Мои", "Что взять"])("saves own box in place in %s and reloads the summary without resetting page or mode", async mode => {
-  ownGames(); await mount(); if (mode !== "Все") await click(mode);
+it.each(["Весь кэмп", "Мои хотелки", "Что взять"])("saves own box in place in %s and reloads the summary without resetting page or mode", async mode => {
+  ownGames(); await mount(); if (mode !== "Весь кэмп") await click(mode);
   await click("Следующая страница"); expect(host.textContent).toContain("Страница 2");
   expect(box().selectedOptions[0].textContent).toBe("Предложить свою игру");
   await choose("Bringing");
@@ -229,7 +230,7 @@ it.each(["Все", "Мои", "Что взять"])("saves own box in place in %s
   expect(box().value).toBe("Bringing"); expect(visible(".wish-card")[0].textContent).toContain("Вы точно привезёте");
   expect(visible(".wish-card")[0].textContent).not.toContain("Коробку пока не нашли");
   expect(visible("h1, h2")).toHaveLength(0); expect(host.textContent).toContain("Страница 2");
-  expect(visible('[aria-selected="true"]')[0].textContent).toBe(mode === "Что взять" ? "Что взять · 3" : mode);
+  expect(visible(`${modes} [aria-pressed="true"]`)[0].textContent).toBe(mode === "Что взять" ? "Что взять · 3" : mode);
   await choose("Bringing"); expect(writes()).toHaveLength(1);
 });
 

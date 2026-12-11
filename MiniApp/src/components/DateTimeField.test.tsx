@@ -38,7 +38,7 @@ it("keeps the chosen time when clearing the calendar and round-trips a saved wal
   await act(async () => root.render(<Form />));
   const date = host.querySelector<HTMLInputElement>('[data-date-input]')!;
   expect(date.type).toBe("date");
-  expect(host.querySelector(".calendar-input")!.textContent).toBe("07/08/2026");
+  expect(host.querySelector(".calendar-input")!.textContent).toBe("07.08.2026");
   async function enter(text: string) {
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(date, text); date.dispatchEvent(new Event("input", { bubbles: true })); });
   }

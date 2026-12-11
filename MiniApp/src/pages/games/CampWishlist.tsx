@@ -9,7 +9,8 @@ import { useCampWishlistAction } from "../../hooks/useCampWishlistAction";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { ClubGame, Community, Contribution, WishInterestData, WishInterestPerson } from "../../api/types";
-import { Pagination, BackButton, Card, ContactLink, Empty, ErrorState, Loading, Notice, Tabs } from "../../components/Ui";
+import { Pagination, BackButton, Card, ContactLink, Empty, ErrorState, Loading, Notice, SegmentedControl, Tabs } from "../../components/Ui";
+import { wishlistCopy } from "../../app/productCopy";
 import { WishButton } from "../../components/Wishlist";
 import { GamePicker } from "../../components/GamePicker";
 import { useAsync, useDebouncedValue } from "../../hooks/useAsync";
@@ -62,7 +63,7 @@ function CampWishBrowser(props: Props) {
   const openGame = (id: number, section?: string) => push("game", String(id), section);
   return <section className="camp-wishlist">
     <div hidden={frames.length > 0}>
-      {!props.personal && <Tabs label="Хотелки кэмпа" active={selection.mode} onChange={mode => change({ mode })} items={[{ id: "all", label: "Все" }, { id: "mine", label: "Мои" }, { id: "bring", label: `Что взять${result?.suggestions ? ` · ${result.suggestions}` : ""}` }]} />}
+      {!props.personal && <SegmentedControl label="Хотелки кэмпа" active={selection.mode} onChange={mode => change({ mode })} items={[{ id: "all", label: "Весь кэмп" }, { id: "mine", label: wishlistCopy.mine }, { id: "bring", label: `Что взять${result?.suggestions ? ` · ${result.suggestions}` : ""}` }]} />}
       <div className="browse-toolbar"><GameBrowseSearch wishes view={view} value={selection.search} onChange={search => change({ search })} />
         <BrowseFilterButton open={() => setFiltersOpen(true)} expanded={filtersOpen} active={hasFilters} text={hasFilters ? "Фильтры •" : "Фильтры"} />
       </div>
@@ -85,7 +86,7 @@ function CampWishBrowser(props: Props) {
       {selection.mode === "mine" && <OutgoingRequests communityKey={props.community.key} open={openGame} openProfile={id => push("profile", id)} canAct={result?.canAct ?? false} />}
       {!result && state.loading && <Loading />}
       {state.error && <ErrorState message={state.error} retry={state.reload} />}
-      {result && <><div className="stack" data-game-view={view} ref={anchor.list}>{!result.items.length ? <Empty>{selection.search.trim() ? "По вашему запросу ничего не найдено." : "Таких игр пока нет. Добавьте хотелку или измените фильтры."}</Empty> : result.items.map(item => <WishCard view={view} key={item.game.bggId} communityKey={props.community.key} canAct={result.canAct} canCreateGathering={result.canCreateGathering} canBrowseGatherings={Boolean(props.openGathering)} changed={state.reload} beforeChange={() => anchor.capture(String(item.game.bggId))} item={item} open={section => openGame(item.game.bggId, section)} />)}</div>
+      {result && <><div className="stack" data-game-view={view} ref={anchor.list}>{!result.items.length ? <Empty>{selection.search.trim() || hasFilters ? "Игры не найдены." : selection.mode === "bring" ? "Пока нечего взять." : "Пока нет хотелок."}</Empty> : result.items.map(item => <WishCard view={view} key={item.game.bggId} communityKey={props.community.key} canAct={result.canAct} canCreateGathering={result.canCreateGathering} canBrowseGatherings={Boolean(props.openGathering)} changed={state.reload} beforeChange={() => anchor.capture(String(item.game.bggId))} item={item} open={section => openGame(item.game.bggId, section)} />)}</div>
         {anchor.notice && <p role="status">{anchor.notice}</p>}
         <Pagination page={selection.page} hasPrevious={selection.page > 1} hasNext={result.hasMore} onChange={page => change({ page })} label="Страницы хотелок" />
       </>}

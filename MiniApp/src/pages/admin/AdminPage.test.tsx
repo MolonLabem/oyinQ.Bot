@@ -548,7 +548,7 @@ describe("camp creation", () => {
   it("keeps exact local times, shows the locked timezone once and blocks invalid ranges", async () => {
     await mount(); await switchTo("camp-3"); await click("Настройки");
     expect(readDateTime(host)).toBe("2026-10-01T05:00");
-    expect(host.querySelector(".calendar-input")?.textContent).toBe("01/10/2026");
+    expect(host.querySelector(".calendar-input")?.textContent).toBe("01.10.2026");
     expect(host.querySelector(".date-range")?.textContent).not.toContain("Asia/Almaty");
     expect(host.querySelector(".settings-zone-lock")?.textContent).toContain("Алматы · UTC+05:00");
     await changeDate(0, "2026-10-01T18:30"); await changeDate(1, "2026-10-01T18:00");

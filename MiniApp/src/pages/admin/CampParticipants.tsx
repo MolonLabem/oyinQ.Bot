@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ApiError, download, json } from "../../api/client";
 import type { CampAdminParticipants, CampParticipantDmResult } from "../../api/types";
 import { BackButton, ContactLink, Empty, ErrorState, Field, Loading, Notice, Page } from "../../components/Ui";
@@ -29,6 +29,8 @@ function CampRoster({ campId, back }: Props) {
   const activeFilters = Boolean(search || date || accommodation);
   const [scope, setScope] = useState("all");
   const [format, setFormat] = useState("xlsx");
+  const [exportOpen, setExportOpen] = useState(false);
+  const exportPanel = useId();
   const [busy, setBusy] = useState<string>();
   const busyRef = useRef(false);
   const [error, setError] = useState<string>();
@@ -66,22 +68,10 @@ function CampRoster({ campId, back }: Props) {
     }
   }
 
-  return <Page title="Участники кэмпа" actions={<BackButton onClick={back} />}>
-    <section className="camp-roster-filters" aria-label="Фильтры участников">
-      <BrowseSearch label="Поиск участников" placeholder="Имя, Telegram или город" maxLength={200} value={search} onChange={setSearch} />
-      <div className="camp-roster-filter-row">
-        <Field label="Дата участия"><select value={date} onChange={event => setDate(event.target.value)}><option value="">Все даты</option>
-          {(data?.availableDates ?? []).map(value => <option key={value} value={value}>{formatDate(value)}</option>)}
-        </select></Field>
-        <Field label="Жильё"><select value={accommodation} onChange={event => setAccommodation(event.target.value)}>
-          <option value="">Любое</option><option value="needed">Нужно</option><option value="not-needed">Не нужно</option><option value="unanswered">Не указано</option>
-        </select></Field>
-      </div>
-      <div className="row"><span role="status">{current && data ? `Показано ${data.participants.length} из ${data.totalCount}` : "Обновляем список…"}</span>
-        {activeFilters && <button className="ghost" onClick={() => { setSearch(""); setDate(""); setAccommodation(""); }}>Сбросить фильтры</button>}
-      </div>
-    </section>
-    <details className="camp-roster-export"><summary>Экспорт и отправка</summary><div className="camp-roster-export-options">
+  return <Page title="Участники кэмпа" actions={<div className="camp-roster-heading-actions"><BackButton onClick={back} />
+    <button type="button" aria-expanded={exportOpen} aria-controls={exportPanel} onClick={() => setExportOpen(open => !open)}>Экспорт</button>
+  </div>}>
+    <section id={exportPanel} aria-label="Экспорт и отправка" className="camp-roster-export" hidden={!exportOpen}><div className="camp-roster-export-options">
       <Field label="Кого включить"><select value={scope} onChange={event => setScope(event.target.value)} disabled={Boolean(busy)}>
         <option value="all">Все участники кэмпа</option><option value="filtered">Текущий результат фильтра</option>
       </select></Field>
@@ -97,24 +87,39 @@ function CampRoster({ campId, back }: Props) {
       <p className="muted">В личный чат с ботом.</p>
       {error && <Notice kind="danger">{error}</Notice>}
       {checkDelivery && <button onClick={() => setCheckDelivery(false)}>Проверил личный чат</button>}
-      </div></details>
+      </div></section>
+    <section className="camp-roster-filters" aria-label="Фильтры участников">
+      <BrowseSearch label="Поиск участников" placeholder="Имя, Telegram или город" maxLength={200} value={search} onChange={setSearch} />
+      <div className="camp-roster-filter-row">
+        <Field label="Дата участия"><select value={date} onChange={event => setDate(event.target.value)}><option value="">Все даты</option>
+          {(data?.availableDates ?? []).map(value => <option key={value} value={value}>{formatDate(value)}</option>)}
+        </select></Field>
+        <Field label="Жильё"><select value={accommodation} onChange={event => setAccommodation(event.target.value)}>
+          <option value="">Любое</option><option value="needed">Нужно</option><option value="not-needed">Не нужно</option><option value="unanswered">Не указано</option>
+        </select></Field>
+      </div>
+      <div className="row"><span role="status">{current && data ? `Показано ${data.participants.length} из ${data.totalCount}` : "Обновляем список…"}</span>
+        {activeFilters && <button className="ghost" onClick={() => { setSearch(""); setDate(""); setAccommodation(""); }}>Сбросить фильтры</button>}
+      </div>
+    </section>
     {!current && !state.error ? <Loading /> : state.error ? <ErrorState message={state.error} retry={state.reload} />
       : !data?.participants.length ? <Empty>{data?.totalCount ? "По выбранным условиям участников нет. Измените или сбросьте фильтры." : "Пока никто не зарегистрировался."}</Empty>
       : <div className="camp-roster-scroll" role="region" aria-label="Список участников" tabIndex={0}>
-        <table className="camp-roster-table">
+        <table className="camp-roster-table" role="table">
           <caption className="visually-hidden">Участники кэмпа · {data.campName}</caption>
-          <thead><tr><th scope="col">Участник</th><th scope="col" className="camp-roster-wide">Город</th><th scope="col" className="camp-roster-wide">Telegram</th><th scope="col" className="camp-roster-dates">Даты</th><th scope="col" className="camp-roster-housing">Жильё</th></tr></thead>
-          <tbody>{data.participants.map(person => <tr key={person.participantId}>
-            <th scope="row"><ContactLink url={person.contactUrl}>{person.displayName}</ContactLink>
+          <thead role="rowgroup"><tr role="row"><th scope="col">Участник</th><th scope="col" className="camp-roster-wide">Город</th><th scope="col" className="camp-roster-wide">Telegram</th><th scope="col" className="camp-roster-dates">Даты</th><th scope="col" className="camp-roster-housing">Жильё</th></tr></thead>
+          <tbody role="rowgroup">{data.participants.map(person => <tr key={person.participantId} role="row">
+            <th scope="row" role="rowheader"><ContactLink url={person.contactUrl}>{person.displayName}</ContactLink>
               <span className="camp-roster-secondary camp-roster-mobile">{person.city || "Город не указан"}<br />{person.telegramUsername ? `@${person.telegramUsername}` : "Telegram не указан"}</span>
               {Boolean(data.registrationFields?.length) && <details className="camp-roster-secondary"><summary>Ответы регистрации</summary>{data.registrationFields?.map(field => <p key={field.id}><strong>{field.label}</strong>: {person.customAnswers?.[field.id] ?? "Не указано"}</p>)}</details>}
               {person.quote && <span className="camp-roster-secondary">Расчёт: {formatMoney(person.quote.total, person.quote.currency)}</span>}
             </th>
             <td className="camp-roster-wide">{person.city || "Не указан"}</td>
             <td className="camp-roster-wide"><ContactLink url={person.contactUrl}>{person.telegramUsername ? `@${person.telegramUsername}` : "Открыть профиль"}</ContactLink></td>
-            <td>{person.selectedDates.length ? person.selectedDates.map(value => <time className="camp-roster-date" dateTime={value} title={formatDate(value)} key={value}>{formatShortDate(value)}</time>) : "Не указаны"}
+            <td role="cell" className="camp-roster-attendance"><span className="camp-roster-mobile camp-roster-caption" aria-hidden="true">Даты</span>
+              {person.selectedDates.length ? person.selectedDates.map(value => <time className="camp-roster-date" dateTime={value} title={formatDate(value)} key={value}>{formatShortDate(value)}</time>) : "Не указаны"}
               <span className="camp-roster-secondary">Дней: {person.dayCount}</span></td>
-            <td><span className={person.needsAccommodation === true ? "camp-roster-needed" : undefined}>{person.needsAccommodation === true ? "Нужно" : person.needsAccommodation === false ? "Не нужно" : "Не указано"}</span></td>
+            <td role="cell"><span className="camp-roster-mobile camp-roster-caption" aria-hidden="true">Жильё</span><span className={person.needsAccommodation === true ? "camp-roster-needed" : undefined}>{person.needsAccommodation === true ? "Нужно" : person.needsAccommodation === false ? "Не нужно" : "Не указано"}</span></td>
           </tr>)}</tbody>
         </table>
       </div>}
