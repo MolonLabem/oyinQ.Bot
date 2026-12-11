@@ -8,9 +8,9 @@ import {
 
 describe("semantic tones", () => {
   it("maps gathering lifecycle without treating every active state as accent", () => {
-    expect(gatheringStatusTone("Recruiting")).toBe("attention");
+    expect(gatheringStatusTone("Recruiting")).toBe("accent");
     expect(gatheringStatusTone("Ready")).toBe("success");
-    expect(gatheringStatusTone("Full")).toBe("success");
+    expect(gatheringStatusTone("Full")).toBe("attention");
     expect(gatheringStatusTone("Closed")).toBe("neutral");
     expect(gatheringStatusTone("Completed")).toBe("neutral");
     expect(gatheringStatusTone("Cancelled")).toBe("danger");

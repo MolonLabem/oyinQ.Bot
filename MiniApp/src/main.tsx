@@ -6,6 +6,6 @@ import { telegram } from "./telegram/webApp";
 import { ToastViewport } from "./components/Ui";
 import { observeVisibleViewport } from "./app/visibleViewport";
 
-telegram.initialize();
 observeVisibleViewport();
+telegram.initialize();
 createRoot(document.getElementById("root")!).render(<StrictMode><App /><ToastViewport /></StrictMode>);

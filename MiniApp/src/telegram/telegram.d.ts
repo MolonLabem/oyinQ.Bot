@@ -8,7 +8,7 @@ declare global {
     themeParams?: { bg_color?: string };
     ready(): void; expand(): void; requestFullscreen?(): void; exitFullscreen?(): void;
     openLink?(url: string): void;
-    isFullscreen?: boolean; viewportStableHeight?: number;
+    isFullscreen?: boolean; isActive?: boolean; viewportStableHeight?: number;
     onEvent(event: string, callback: (payload?: unknown) => void): void; offEvent(event: string, callback: (payload?: unknown) => void): void;
     requestChat(preparedButtonId: string, callback?: (sent: boolean) => void): void;
     BackButton: TelegramBackButton; MainButton: TelegramMainButton; HapticFeedback?: TelegramHaptic;

@@ -36,6 +36,17 @@ export const telegram = {
     app.onEvent("fullscreenChanged", changed);
     return () => app.offEvent("fullscreenChanged", changed);
   },
+  onStableViewportChanged(handler: (height?: number) => void) {
+    if (!app) return;
+    app.onEvent("viewportChanged", event => {
+      if (app.isActive !== false && (event as { isStateStable?: boolean } | undefined)?.isStateStable) {
+        handler(app.viewportStableHeight);
+      }
+    });
+    const clear = () => handler();
+    app.onEvent("deactivated", clear);
+    app.onEvent("activated", clear);
+  },
   requestPeer(preparedId: string): Promise<boolean> {
     if (!app?.requestChat) return Promise.resolve(false);
     return new Promise(resolve => app.requestChat(preparedId, resolve));

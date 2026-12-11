@@ -1,14 +1,16 @@
+import { telegram } from "../telegram/webApp";
+
 const textEntry = 'textarea, [contenteditable="true"], input:not([type]), input:is([type="text"], [type="search"], [type="email"], [type="number"], [type="password"], [type="tel"], [type="url"])';
 
 export function observeVisibleViewport() {
   const root = document.documentElement;
   const viewport = window.visualViewport;
-  if (!viewport) return;
 
   let frame = 0;
   let revealFocus = false;
   const update = () => {
     frame = 0;
+    if (!viewport) return;
     const layoutHeight = window.innerHeight;
     const active = document.activeElement;
     const editing = active instanceof HTMLElement && active.matches(textEntry);
@@ -48,9 +50,24 @@ export function observeVisibleViewport() {
     schedule();
   }
 
-  viewport.addEventListener("resize", resizeOrFocus);
-  viewport.addEventListener("scroll", schedule, { passive: true });
+  function setStableSheetHeight(height?: number) {
+    // A restored WebView can still expose Telegram's last minimized height.
+    if (height !== undefined && Number.isFinite(height) && height > 0) {
+      root.style.setProperty("--stable-sheet-height", `${height}px`);
+    } else {
+      root.style.removeProperty("--stable-sheet-height");
+    }
+    schedule();
+  }
+
+  telegram.onStableViewportChanged(setStableSheetHeight);
+  viewport?.addEventListener("resize", resizeOrFocus);
+  viewport?.addEventListener("scroll", schedule, { passive: true });
   window.addEventListener("resize", resizeOrFocus);
+  window.addEventListener("focus", schedule);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") setStableSheetHeight();
+  });
   document.addEventListener("focusin", resizeOrFocus);
   document.addEventListener("focusout", schedule);
   update();

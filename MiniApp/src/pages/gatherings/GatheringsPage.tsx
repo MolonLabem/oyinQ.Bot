@@ -449,7 +449,7 @@ export function GatheringDetails({ community, id, onBack, onCancelled, editRegis
       <div className="gathering-summary">
         <GameFacts players={<strong>{value.gathering.occupiedSeats} из {value.maximumPlayers}</strong>} playersLabel="Занято мест" duration={formatDuration(value.gathering.minPlayTimeMinutes, value.gathering.maxPlayTimeMinutes)} />
         <GatheringSeatMeter occupied={value.gathering.occupiedSeats} maximum={value.maximumPlayers} status={value.status} />
-        <p className={`gathering-seat-status ${statusTone === "danger" ? "danger-text" : statusTone === "success" ? "success-text" : "muted"}`}>{value.gathering.statusText}</p>
+        <p className={`gathering-seat-status ${statusTone}`}>{value.gathering.statusText}</p>
         {value.gathering.recruitment?.belowDesired && value.status === "Ready" && <p className="gathering-recruitment-summary">{value.gathering.recruitment.text}</p>}
         <p className="capacity-caption">Для начала: {plural(value.minimumPlayers, "игрок", "игрока", "игроков")}{value.desiredPlayers !== value.minimumPlayers && <> · собираем {value.desiredPlayers}</>}</p>
       </div>

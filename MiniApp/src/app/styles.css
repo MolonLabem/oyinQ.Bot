@@ -32,7 +32,7 @@
   --safe-right: calc(max(env(safe-area-inset-right, 0px), var(--tg-safe-area-inset-right, 0px)) + var(--tg-content-safe-area-inset-right, 0px));
   --safe-bottom: calc(max(env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px)) + var(--tg-content-safe-area-inset-bottom, 0px));
   --safe-left: calc(max(env(safe-area-inset-left, 0px), var(--tg-safe-area-inset-left, 0px)) + var(--tg-content-safe-area-inset-left, 0px));
-  --shell-height: min(100dvh, var(--tg-viewport-stable-height, 100dvh));
+  --shell-height: min(100dvh, var(--stable-sheet-height, 100dvh));
   --viewport-top: 0px; --viewport-bottom: 0px; --viewport-left: 0px; --viewport-right: 0px;
   --anchor-bottom: max(var(--viewport-bottom), 100dvh - var(--shell-height));
   --overlay-top: max(var(--safe-top), var(--viewport-top));
@@ -202,9 +202,9 @@ a { color: var(--color-accent-ink); }
 .gathering-own { color: var(--color-accent-ink); font-size: .75rem; font-weight: 600; }
 .game-facts strong { font-weight: 650; }
 .gathering-card-status { font-size: var(--font-small); color: var(--muted); }
-.gathering-card-status.danger { color: var(--danger); }
-.gathering-card-status.success, .gathering-own.success, .gathering-seat-status.success-text { color: var(--color-success); }
-.gathering-own.attention { color: var(--color-attention); }
+.gathering-card-status.danger, .gathering-seat-status.danger { color: var(--danger); }
+.gathering-card-status.success, .gathering-seat-status.success, .gathering-own.success { color: var(--color-success); }
+.gathering-card-status.attention, .gathering-seat-status.attention, .gathering-own.attention { color: var(--color-attention); }
 .gathering-card-activity { color: var(--text); font-size: .85rem; line-height: 1.4; }
 .gathering-card-meta { color: var(--muted); font-size: var(--font-small); line-height: 1.4; }
 .gathering-card-cancellation { color: var(--danger); font-size: .85rem; overflow-wrap: anywhere; }
@@ -223,13 +223,13 @@ a { color: var(--color-accent-ink); }
 .gathering-detail-hero { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 20px; align-items: start; }
 .gathering-detail-hero > .cover { width: 110px; height: auto; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 8px; }
 .gathering-summary { min-width: 0; margin-top: var(--space-4); padding-top: var(--space-4); border-top: var(--surface-border); font-size: var(--font-small); }
-.gathering-seat-status { margin: var(--space-2) 0 0; }
-.gathering-seat-status.danger-text { color: var(--danger); }
+.gathering-seat-status { margin: var(--space-2) 0 0; color: var(--muted); }
 .gathering-recruitment-summary { margin: 12px 0 0; font-size: var(--font-small); }
 .seat-meter { display: block; height: 5px; margin-top: var(--space-3); overflow: hidden; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--muted) 15%, transparent); }
 .seat-meter > span { display: block; height: 100%; border-radius: inherit; background: var(--color-accent); transition: width .25s ease; }
 .seat-meter.danger > span { background: var(--color-danger); }.seat-meter.neutral > span { background: var(--color-neutral); }
 .seat-meter.success > span { background: var(--color-success); }
+.seat-meter.attention > span { background: var(--color-attention); }
 .capacity-caption { color: var(--muted); font-size: var(--font-xs); }
 .gathering-organizer { display: flex; gap: 5px; flex-wrap: wrap; margin: 0; font-size: var(--font-small); }
 .gathering-rules { margin-bottom: 0; font-size: var(--font-small); }

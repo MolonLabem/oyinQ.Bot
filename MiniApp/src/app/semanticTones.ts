@@ -2,9 +2,9 @@ export type BadgeTone = "neutral" | "accent" | "success" | "attention" | "danger
 
 export function gatheringStatusTone(status: string | undefined): BadgeTone {
   switch (status) {
-    case "Recruiting": return "attention";
-    case "Ready":
-    case "Full": return "success";
+    case "Recruiting": return "accent";
+    case "Ready": return "success";
+    case "Full": return "attention";
     case "Cancelled": return "danger";
     case "Closed":
     case "Completed":
