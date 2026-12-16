@@ -288,10 +288,14 @@ export function CreateGathering({ community, bggAvailable, onDone, onBack, editR
       const operationId = retry ?? creationOperation(community.key, request);
       await gatheringMutation("/gatherings", json("POST", { ...request, operationId }));
       if (draftGeneration !== profileGeneration()) return;
-      draftFinished.current = true; clearGatheringDraft(community.key, draft);
+      // A discarded draft can be recreated with identical values and a different operation.
+      if (!mounted.current && pendingCreationId(community.key, request) !== operationId) return;
+      draftFinished.current = true;
+      const cleared = clearGatheringDraft(community.key, draft);
       // A resumed form may still hold the submitted values. Retain the retry
       // identity when this instance has gone away so resubmission stays safe.
       if (mounted.current) completeCreation(community.key, operationId);
+      else if (!cleared) return;
       telegram.success("Сбор создан"); if (mounted.current) onDone();
     } catch (e) {
       if (proposal && e instanceof ApiError && e.code === "proposal_roster_changed") {

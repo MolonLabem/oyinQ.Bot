@@ -233,7 +233,7 @@ internal static class GatheringEndpoints
         });
     }
 
-    private static async Task<IResult> CreateAsync(HttpRequest request, CreateGatheringRequest body,
+    internal static async Task<IResult> CreateAsync(HttpRequest request, CreateGatheringRequest body,
         TelegramMiniAppAuthenticator authenticator, CommunityContextResolver resolver,
         GatheringManagementService management, GatheringPublicationService publication,
         ILogger<BoardGameGeekClient> logger, CancellationToken cancellationToken)

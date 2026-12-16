@@ -185,7 +185,7 @@ public sealed class CampConfigurationApiTests
         }
         finally { await app.StopAsync(); }
     }
-    private static string Signed(long actor, TimeProvider clock)
+    internal static string Signed(long actor, TimeProvider clock)
     {
         var values = new SortedDictionary<string, string>(StringComparer.Ordinal) { ["auth_date"] = clock.GetUtcNow().ToUnixTimeSeconds().ToString(), ["user"] = JsonSerializer.Serialize(new { id = actor, first_name = "Игрок" }) };
         var secret = HMACSHA256.HashData(Encoding.UTF8.GetBytes("WebAppData"), Encoding.UTF8.GetBytes("123:test"));

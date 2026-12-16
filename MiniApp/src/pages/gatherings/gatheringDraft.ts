@@ -67,7 +67,8 @@ export function saveGatheringDraft(communityKey: string, draft: GatheringDraft) 
 export function clearGatheringDraft(communityKey: string, expected?: GatheringDraft) {
   const key = storageKey(communityKey);
   // A response from a form left during submission must not erase newer edits.
-  if (expected && JSON.stringify(readGatheringDraft(communityKey)) !== JSON.stringify(expected)) return;
+  if (expected && JSON.stringify(readGatheringDraft(communityKey)) !== JSON.stringify(expected)) return false;
   try { sessionStorage.removeItem(key); fallback.delete(key); }
   catch { fallback.set(key, undefined); }
+  return true;
 }

@@ -4,16 +4,20 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { BggDetails, ClubGame, Community, GatheringDetail } from "../../api/types";
 import { changeDateTime, readDateTime } from "../../components/dateTimeTestHelper";
+import { ToastViewport } from "../../components/Ui";
 
 vi.mock("../../api/client", async original => ({ ...await original<object>(), api: vi.fn(), gatheringMutation: vi.fn() }));
-vi.mock("../../telegram/webApp", () => ({ telegram: { back: vi.fn(), success: vi.fn(), confirm: vi.fn(async () => true) }, successEventName: "success" }));
+vi.mock("../../telegram/webApp", async original => {
+  const { telegram, successEventName } = await original<typeof import("../../telegram/webApp")>();
+  return { telegram: { back: vi.fn(), success: vi.fn(telegram.success), confirm: vi.fn(async () => true) }, successEventName };
+});
 vi.mock("../../components/GamePicker", () => ({ GameMeta: () => null, GamePicker: () => <p>Выберите игру</p> }));
 import { ApiError, api, gatheringMutation } from "../../api/client";
 import { telegram } from "../../telegram/webApp";
 import { profileWasDeleted } from "../../app/profileLifecycle";
 import { CreateGathering, EditGathering, GatheringsPage } from "./GatheringsPage";
 import { clearGatheringDraft, readGatheringDraft, saveGatheringDraft, type GatheringDraft } from "./gatheringDraft";
-import { creationOperation } from "./gatheringCreationOperation";
+import { pendingCreationId } from "./gatheringCreationOperation";
 import type { TimeProposal } from "../games/timeProposal";
 import { proposalSeed } from "../games/timeProposal";
 
@@ -292,17 +296,60 @@ it("retains repeat-gathering intent after leaving the form", async () => {
   expect(JSON.parse(vi.mocked(gatheringMutation).mock.calls[0][1]!.body as string)).toMatchObject({ copyFromPublicId: "original", selectedExpansionIds: [20], desiredPlayers: 3, canTeachRules: false });
 });
 
-it("a late success cannot close a resumed form or remove its newer draft and operation", async () => {
+it.each(["edited", "recreated"])("a late success cannot mask a rejection or clear the %s draft before correction", async mode => {
   let finish!: () => void;
   vi.mocked(gatheringMutation).mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({}); }));
   const oldDone = vi.fn(); const newDone = vi.fn();
   await create(club, oldDone, game.bggId); await changeDateTime(host, "2030-09-10T18:30");
-  await act(async () => button("Создать сбор").click()); await leave(); await create(club, newDone); await description("Новые данные");
-  const newerBody = { description: "Новые данные" }; const newerOperation = creationOperation(club.key, newerBody);
+  if (mode === "recreated") await description("Новые данные");
+  await act(async () => button("Создать сбор").click());
+  await leave();
+  if (mode === "recreated") {
+    await create();
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Удалить черновик"]')!.click());
+    await leave();
+  }
+  await act(async () => root.render(<><ToastViewport /><CreateGathering community={club} initialGameId={game.bggId} bggAvailable onDone={newDone} editRegistration={vi.fn()} /></>));
+  if (mode === "recreated") await changeDateTime(host, "2030-09-10T18:30");
+  await description("Новые данные");
+  const error = "Для «Дюна» максимум игроков — 3.";
+  vi.mocked(gatheringMutation).mockRejectedValueOnce(new ApiError(error, 400, "invalid_operation"));
+  await act(async () => button("Создать сбор").click());
+  const { operationId, ...newerBody } = JSON.parse(String(vi.mocked(gatheringMutation).mock.calls[1][1].body));
+  expect(operationId).not.toBe(JSON.parse(String(vi.mocked(gatheringMutation).mock.calls[0][1].body)).operationId);
+  expect(host.querySelector(".notice.danger")?.textContent).toBe(error);
+  expect(host.querySelector(".toast")).toBeNull();
   await act(async () => finish());
+  expect(readGatheringDraft(club.key)?.description).toBe("Новые данные");
+  expect(host.querySelector(".toast")).toBeNull();
+  expect(host.querySelector(".notice.danger")?.textContent).toBe(error);
   expect(oldDone).not.toHaveBeenCalled(); expect(newDone).not.toHaveBeenCalled();
-  expect(readGatheringDraft(club.key)!.description).toBe("Новые данные");
-  expect(creationOperation(club.key, newerBody)).toBe(newerOperation);
+  expect(pendingCreationId(club.key, newerBody)).toBe(operationId);
+
+  for (const label of ["Оптимально", "Максимум"]) {
+    const limit = host.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
+    await act(async () => { limit.value = "3"; limit.dispatchEvent(new Event("change", { bubbles: true })); });
+  }
+  await act(async () => button("Создать сбор").click());
+  expect(gatheringMutation).toHaveBeenCalledTimes(3);
+  const corrected = JSON.parse(String(vi.mocked(gatheringMutation).mock.calls[2][1].body));
+  expect(corrected).toMatchObject({ description: "Новые данные", maximumPlayers: 3 });
+  expect(corrected.operationId).not.toBe(operationId);
+  expect(host.querySelector(".notice.danger")).toBeNull();
+  expect(host.querySelector(".toast")?.textContent).toBe("✓ Сбор создан");
+  expect(newDone).toHaveBeenCalledOnce();
+  expect(readGatheringDraft(club.key)).toBeUndefined();
+});
+
+it("a late success stays silent while the resumed draft has unsent edits", async () => {
+  let finish!: () => void;
+  vi.mocked(gatheringMutation).mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({}); }));
+  await create(club, vi.fn(), game.bggId); await changeDateTime(host, "2030-09-10T18:30");
+  await act(async () => button("Создать сбор").click());
+  await leave(); await create(); await description("Ещё не отправлено");
+  await act(async () => finish());
+  expect(telegram.success).not.toHaveBeenCalled();
+  expect(readGatheringDraft(club.key)?.description).toBe("Ещё не отправлено");
 });
 
 it("a late success retains the identity for a resumed unchanged submission", async () => {
@@ -359,6 +406,7 @@ it("gives an explicitly new form a new identity after a background success", asy
   vi.mocked(gatheringMutation).mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({}); }));
   await create(club, vi.fn(), game.bggId); await changeDateTime(host, "2030-09-10T18:30");
   await act(async () => button("Создать сбор").click()); await leave(); await act(async () => finish());
+  expect(telegram.success).toHaveBeenCalledExactlyOnceWith("Сбор создан");
   expect(readGatheringDraft(club.key)).toBeUndefined();
   await create(club, vi.fn(), game.bggId); await changeDateTime(host, "2030-09-10T18:30");
   await act(async () => button("Создать сбор").click());
