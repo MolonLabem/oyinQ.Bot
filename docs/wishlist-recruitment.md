@@ -13,7 +13,7 @@
 - `NotificationKind`, `NotificationPreferences`, `NotificationPolicy`, `NotificationDispatcher`, `NotificationEndpoints`: настройка «Уведомлять, когда собирают игры из моего вишлиста», включённая по умолчанию; проверка текущей допустимости перед доставкой. Транспорт и дедупликация общие с остальными DM.
 - `GatheringRecruitment`, `RecruitmentDigestFormatter`, `RecruitmentDigestService`, `RecruitmentDigestWorker`, `RecruitmentEndpoints`: общая проекция набора, ранжирование, очередь доставки и административный интервал.
 - Mini App: общий `WishButton` / `WishlistPanel`, интеграция в каталог, создание и детали сбора, профиль; действие «🔔 Напомнить о сборе», статус доставки и настройка интервала в Club/Camp administration.
-- `AGENTS.md`: новые инварианты; тесты в `WishlistRecruitmentTests.cs` и `PostgreSqlRecruitmentTests.cs`.
+- Тесты набора и доставки находятся в `WishlistRecruitmentTests.cs` и `PostgreSqlRecruitmentTests.cs`.
 
 ## Семантика доставки
 

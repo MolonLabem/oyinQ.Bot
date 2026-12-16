@@ -237,6 +237,38 @@ it("keeps a failed submission and its retry identity across navigation", async (
   expect(retry).toEqual(first); expect(readGatheringDraft(club.key)).toBeUndefined();
 });
 
+it("recovers a lost receipt after reload without creating a second gathering", async () => {
+  const saved = new Map<string, string>();
+  vi.mocked(gatheringMutation).mockImplementation(async (_, options) => {
+    const { operationId, description } = JSON.parse(String(options.body));
+    if (!saved.has(operationId)) saved.set(operationId, description);
+    if (vi.mocked(gatheringMutation).mock.calls.length === 1) throw new Error("Ответ потерян");
+    return {};
+  });
+  const done = vi.fn();
+  await create(club, done, game.bggId);
+  await changeDateTime(host, "2030-09-10T18:30");
+  await description("Встреча у входа");
+  await act(async () => button("Создать сбор").click());
+  expect(host.textContent).toContain("Ответ потерян");
+  expect(telegram.success).not.toHaveBeenCalled();
+  expect(done).not.toHaveBeenCalled();
+
+  // A remount alone leaves the in-memory retry identity alive.
+  await leave();
+  vi.resetModules();
+  const { CreateGathering: Resumed } = await import("./GatheringsPage");
+  await act(async () => root.render(<Resumed community={club} bggAvailable onDone={done} editRegistration={vi.fn()} />));
+  expect(host.querySelector("textarea")!.value).toBe("Встреча у входа");
+  await act(async () => button("Создать сбор").click());
+  expect(telegram.success).toHaveBeenCalledExactlyOnceWith("Сбор создан");
+  expect(done).toHaveBeenCalledOnce();
+  expect(gatheringMutation).toHaveBeenCalledTimes(2);
+  expect([...saved.values()]).toEqual(["Встреча у входа"]);
+  expect([...saved.keys()]).toEqual([expect.stringMatching(/^[a-f0-9-]{36}$/)]);
+  expect(readGatheringDraft(club.key)).toBeUndefined();
+});
+
 it("does not replace a saved draft with a preselected game without confirmed discard", async () => {
   await create(club, vi.fn(), game.bggId); await description("Мой черновик"); await leave();
   await create(club, vi.fn(), 99);
