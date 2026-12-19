@@ -38,14 +38,18 @@ export const telegram = {
   },
   onStableViewportChanged(handler: (height?: number) => void) {
     if (!app) return;
+    // Only a partially opened sheet needs a lower edge inside the WebView.
+    // After expansion Telegram can still report the previous minimized height.
+    const sync = () => handler(app.isActive === false || app.isExpanded || app.isFullscreen
+      ? undefined : app.viewportStableHeight);
+    sync();
     app.onEvent("viewportChanged", event => {
-      if (app.isActive !== false && (event as { isStateStable?: boolean } | undefined)?.isStateStable) {
-        handler(app.viewportStableHeight);
-      }
+      if ((event as { isStateStable?: boolean } | undefined)?.isStateStable) sync();
     });
     const clear = () => handler();
     app.onEvent("deactivated", clear);
     app.onEvent("activated", clear);
+    app.onEvent("fullscreenChanged", clear);
   },
   requestPeer(preparedId: string): Promise<boolean> {
     if (!app?.requestChat) return Promise.resolve(false);

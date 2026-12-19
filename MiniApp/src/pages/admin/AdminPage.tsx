@@ -135,7 +135,7 @@ export function AdminPage({ bggAvailable, isSuperAdmin, initialSetupChatId }: { 
         : <strong className="admin-context-title">Настройка Telegram-группы</strong>}
       <FullscreenButton />
     </header>}
-    <div className="admin-shell"><div className="admin-main" key={current === "release" ? "announcements" : `${selected?.id ?? "none"}:${current}`}>
+    <div className="admin-shell" data-page-scroll><div className="admin-main" key={current === "release" ? "announcements" : `${selected?.id ?? "none"}:${current}`}>
       <BackButtonScope>
         {setupChatId ? directory
           : current === "release" && isSuperAdmin ? <><BackButton onClick={back} /><AnnouncementsPage /></>

@@ -17,6 +17,23 @@ beforeEach(() => {
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); });
+it("restores the shell scroll only once after returning from a gathering", async () => {
+  host.className = "app-shell";
+  vi.mocked(api).mockImplementation(async path => path.startsWith("/gatherings?") ? { items: [fullTable] }
+    : { gathering: { ...fullTable.card, expansions: [] }, confirmedParticipants: [], guestParticipants: [], waitlistedParticipants: [] });
+  await act(async () => root.render(<div data-page-scroll><GatheringsPage community={community} bggAvailable={false}
+    onInitialConsumed={() => {}} editRegistration={() => {}} openCollection={() => {}} /></div>));
+  const scroller = host.querySelector<HTMLElement>("[data-page-scroll]")!;
+  scroller.scrollTop = 380;
+  await act(async () => host.querySelector<HTMLButtonElement>(".gathering-card")!.click());
+  expect(scroller.scrollTop).toBe(0);
+  await act(async () => host.querySelector<HTMLButtonElement>(".page-back")!.click());
+  expect(host.querySelector(".gathering-card")).not.toBeNull();
+  expect(scroller.scrollTop).toBe(380);
+  scroller.scrollTop = 50;
+  await act(async () => window.dispatchEvent(new Event("success")));
+  expect(scroller.scrollTop).toBe(50);
+});
 it("shows the viewer's signup, queue position and one organizer label, then refreshes after changes", async () => {
   const card = { publicId: "g", gameName: "Игра", organizerName: "Анна", occupiedSeats: 3, maximumPlayers: 4,
     rulesText: "Правила объясню", localDateTime: "14 ноября, 18:00", boxWarning: "Коробка пока не подтверждена", minPlayTimeMinutes: 90, maxPlayTimeMinutes: 120 };

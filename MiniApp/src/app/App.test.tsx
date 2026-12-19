@@ -152,7 +152,6 @@ it.each([
   sessionStorage.clear(); history.replaceState({}, "", "/?community=camp&tab=games");
   sessionStorage.setItem("oyinq-profile-tab:camp", savedTab);
   if (importId) localStorage.setItem("oyinq-profile-import", importId);
-  vi.stubGlobal("scrollY", 143);
   const frames: FrameRequestCallback[] = [];
   vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => { frames.push(callback); return frames.length; });
   const community = { key: "camp", name: "Текущий кэмп", mode: "Camp" as const, timeZoneId: "UTC" };
@@ -169,11 +168,14 @@ it.each([
   });
   await act(async () => root.render(<App />));
   const link = host.querySelector<HTMLAnchorElement>('.empty a[data-profile-nav]')!;
+  const scroller = link.closest<HTMLElement>("[data-page-scroll]")!;
+  scroller.scrollTop = 143;
   expect(link.textContent).toBe("Открыть «Игры» в профиле");
   expect(new URL(link.href).searchParams.get("community")).toBe("camp");
   expect(new URL(link.href).searchParams.get("profileTab")).toBe("collection");
   link.focus();
   await act(async () => link.click());
+  expect(scroller.scrollTop).toBe(0);
   expect(document.activeElement).toBe(host.querySelector('[role="region"][aria-label="Профиль"]'));
   expect(link.closest("[hidden]")).not.toBeNull();
   expect(host.querySelector('.profile-tabs [aria-selected="true"]')?.textContent).toBe("Игры");
@@ -200,7 +202,7 @@ it.each([
   expect(link.closest("[hidden]")).toBeNull();
   await act(async () => frames.splice(0).forEach(callback => callback(0)));
   expect(document.activeElement).toBe(refresh ? host.querySelector('[role="region"][aria-label="Игры"]') : link);
-  expect(window.scrollTo).toHaveBeenCalledWith(0, 143);
+  expect(scroller.scrollTop).toBe(143);
   expect(localStorage.getItem("oyinq-profile-import")).toBe(importId ?? null);
   expect(vi.mocked(api).mock.calls.some(([, options]) => options?.method && options.method !== "GET")).toBe(false);
 });

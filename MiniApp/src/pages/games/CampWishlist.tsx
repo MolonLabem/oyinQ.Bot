@@ -1,3 +1,4 @@
+import { pageScrollTop, scrollPageTo } from "../../app/pageScroll";
 import { GameCard } from "../../components/GameCard";
 import { WishInterestPreview } from "../../components/WishInterest";
 import { RefreshButton } from "../../components/RefreshButton";
@@ -54,8 +55,13 @@ function CampWishBrowser(props: Props) {
   const anchor = useListAnchor(result);
   useRefresh(state.reload);
   useEffect(() => { try { sessionStorage.setItem(key, JSON.stringify(selection)); } catch { /* Optional storage. */ } }, [selection, key]);
-  useEffect(() => { if (restoreScroll.current !== undefined) { window.scrollTo(0, restoreScroll.current); restoreScroll.current = undefined; } }, [frames]);
-  function push(type: Frame["type"], id?: string, section?: string) { if (!frames.length) rootScroll.current = window.scrollY; restoreScroll.current = 0; setFrames(current => [...current.map((f, i) => i === current.length - 1 ? { ...f, scroll: window.scrollY } : f), { type, id, scroll: 0, section }]); }
+  useEffect(() => { if (restoreScroll.current !== undefined) { scrollPageTo(restoreScroll.current); restoreScroll.current = undefined; } }, [frames]);
+  function push(type: Frame["type"], id?: string, section?: string) {
+    const scroll = pageScrollTop();
+    if (!frames.length) rootScroll.current = scroll;
+    restoreScroll.current = 0;
+    setFrames(current => [...current.map((f, i) => i === current.length - 1 ? { ...f, scroll } : f), { type, id, scroll: 0, section }]);
+  }
   function back() { if (frames.length === 1 && (props.initialGameId || props.initialPersonId !== undefined) && props.back) { props.back(); return; } restoreScroll.current = frames.length > 1 ? frames[frames.length - 2].scroll : rootScroll.current; setFrames(frames.slice(0, -1)); state.reload(); window.dispatchEvent(new Event(successEventName)); }
   useBackButton(frames.length > 0, back);
   const change = (patch: Partial<Selection>) => setSelection(s => normalizeSelection({ ...s, ...patch, page: patch.page ?? 1 }));

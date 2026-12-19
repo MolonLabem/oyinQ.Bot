@@ -14,7 +14,8 @@ import { GuestRow } from "./GuestRow";
 import { ParticipantNameEditor } from "./ParticipantNameEditor";
 import { PlayPanel } from "./PlayPanel";
 import { GameProviderNotice } from "../../components/GameProviderNotice";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { pageScrollTop, scrollPageTo } from "../../app/pageScroll";
 import { profileGeneration } from "../../app/profileLifecycle";
 import type { ProposalSeed, TimeProposal } from "../games/timeProposal";
 import { ProposalRoster, rankVoters } from "./ProposalRoster";
@@ -48,15 +49,17 @@ export function GatheringsPage({ community, bggAvailable, canCreate = true, need
   const [selected, setSelected] = useState<string | undefined>(initialGatheringId);
   const [initialBack, setInitialBack] = useState<(() => void) | undefined>(() => initialGatheringId || initialGameId ? backFromInitial : undefined);
   const [listState, setListState] = useState<GatheringListState>(() => changeGatheringView(initialGatheringListState, initialView));
+  const listScroll = useRef(0);
   const creating = screen === "create" && canCreate;
   useBackButton(screen === "detail" || creating, () => { if (initialBack && (screen === "detail" || (seedGameId && !copy))) initialBack(); else { setScreen("list"); setSelected(undefined); setSeedGameId(undefined); setProposalSeed(undefined); setCopy(undefined); } });
   useEffect(() => { if (initialGatheringId) onInitialConsumed(); if (initialGameId) onGameConsumed?.(); }, []);
   if (creating) return <CreateGathering onBack={seedGameId && !copy ? initialBack : undefined} initialProposal={proposalSeed} copy={copy} initialGameId={seedGameId} community={community} bggAvailable={bggAvailable} onDone={() => { setInitialBack(undefined); setScreen("list"); setSeedGameId(undefined); setProposalSeed(undefined); setCopy(undefined); }} editRegistration={editRegistration} />;
-  if (screen === "detail" && selected) return <GatheringDetails onCopy={canCreate ? value => { setCopy(value); setScreen("create"); } : undefined} key={`${community.key}-${selected}`} community={community} id={selected} onBack={() => { if (initialBack) initialBack(); else setScreen("list"); }} onCancelled={() => { setListState({ ...listState, scope: "cancelled", page: 1 }); setSelected(undefined); setScreen("list"); }} editRegistration={editRegistration} openCollection={bggId => openCollection(bggId, selected)} />;
-  return <GatheringList showCalendar={showCalendar} hasDraft={canCreate && Boolean(readGatheringDraft(community.key))} community={community} listState={listState} setListState={setListState} open={id => { setSelected(id); setScreen("detail"); }} create={canCreate ? () => { setSeedGameId(undefined); setProposalSeed(undefined); setCopy(undefined); setScreen("create"); } : undefined} editAttendance={needsAttendanceDays ? editRegistration : undefined} />;
+  if (screen === "detail" && selected) return <GatheringDetails onCopy={canCreate ? value => { listScroll.current = 0; setCopy(value); setScreen("create"); } : undefined} key={`${community.key}-${selected}`} community={community} id={selected} onBack={() => { if (initialBack) initialBack(); else setScreen("list"); }} onCancelled={() => { listScroll.current = 0; setListState({ ...listState, scope: "cancelled", page: 1 }); setSelected(undefined); setScreen("list"); }} editRegistration={editRegistration} openCollection={bggId => openCollection(bggId, selected)} />;
+  return <GatheringList showCalendar={showCalendar} hasDraft={canCreate && Boolean(readGatheringDraft(community.key))} community={community} listState={listState} setListState={setListState} listScroll={listScroll} open={id => { listScroll.current = pageScrollTop(); setSelected(id); setScreen("detail"); }} create={canCreate ? () => { setSeedGameId(undefined); setProposalSeed(undefined); setCopy(undefined); setScreen("create"); } : undefined} editAttendance={needsAttendanceDays ? editRegistration : undefined} />;
 }
 
-export function GatheringList({ community, listState, setListState, open, create, hasDraft, administration, showProposals, showCalendar, editAttendance }: {
+export function GatheringList({ community, listState, setListState, listScroll, open, create, hasDraft, administration, showProposals, showCalendar, editAttendance }: {
+  listScroll?: RefObject<number>;
   hasDraft: boolean; community: Community; listState: GatheringListState; setListState: (state: GatheringListState) => void;
   open: (id: string) => void; create?: () => void; administration?: boolean; showProposals?: () => void; showCalendar?: () => void;
   editAttendance?: () => void;
@@ -67,6 +70,11 @@ export function GatheringList({ community, listState, setListState, open, create
   const params = buildGatheringListQuery(community.key, listState);
   const state = useAsync(async () => ({ params, result: await api<GatheringListPage>(`${administration ? "/admin" : ""}/gatherings?${params}`, { cache: "no-store" }) }), [params, administration]);
   const result = state.data?.params === params ? state.data.result : undefined;
+  useLayoutEffect(() => {
+    if (!result || !listScroll?.current) return;
+    scrollPageTo(listScroll.current);
+    listScroll.current = 0;
+  }, [result, listScroll]);
   const emptyUpcoming = view === "upcoming" && seats === "all" && page === 1 && result?.items.length === 0 && !state.error;
   const createLabel = hasDraft ? "Продолжить сбор" : "Создать сбор";
   useRefresh(state.reload);

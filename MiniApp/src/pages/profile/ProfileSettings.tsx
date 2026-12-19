@@ -1,3 +1,4 @@
+import { scrollPageTo } from "../../app/pageScroll";
 import { ProfileSharing } from "./ProfileSharing";
 import { useEffect, useRef, useState } from "react";
 import { api, json } from "../../api/client";
@@ -29,7 +30,7 @@ export function ProfileSettings({ community, profile, reloadProfile, section, op
   const lastSection = useRef(section);
   useBackButton(Boolean(section), () => open());
   useEffect(() => {
-    if (section) window.scrollTo({ top: 0, behavior: "auto" });
+    if (section) scrollPageTo(0);
     else if (lastSection.current) (overview.current?.querySelector<HTMLButtonElement>(`[data-setting="${lastSection.current}"]`)
       ?? overview.current?.querySelector<HTMLButtonElement>("[data-setting]"))?.focus({ preventScroll: true });
     lastSection.current = section;

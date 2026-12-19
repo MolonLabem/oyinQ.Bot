@@ -1,3 +1,4 @@
+import { pageScrollTop, scrollPageTo } from "../../app/pageScroll";
 import { formatUpdatedAt } from "../../app/format";
 import { useBackButton } from "../../hooks/useBackButton";
 import { CampBoxControl, attendanceLabel } from "../../components/CampBoxControl";
@@ -69,13 +70,13 @@ export function ProfileCollectionPage({ community, bggAvailable, editRegistratio
   const detailTrigger = useRef<HTMLElement | null>(null);
   const personalItem = state.data?.find(item => collectionItemKey(item) === personalDetail);
   function openPersonal(item: PersonalCollectionItem) {
-    if (!personalDetail) { detailScroll.current = window.scrollY; detailTrigger.current = document.activeElement as HTMLElement; }
-    setPersonalDetail(collectionItemKey(item)); window.scrollTo(0, 0);
+    if (!personalDetail) { detailScroll.current = pageScrollTop(); detailTrigger.current = document.activeElement as HTMLElement; }
+    setPersonalDetail(collectionItemKey(item)); scrollPageTo(0);
   }
   function closePersonal() { restoreDetailScroll.current = true; setPersonalDetail(undefined); }
   const [focusGame, setFocusGame] = useState<number | undefined>(() => initialGameId ?? (Number(new URLSearchParams(location.search).get("box")) || undefined));
-  function openDetail(value: { game?: number; person?: string }) { detailScroll.current = window.scrollY; setDetail(value); window.scrollTo(0, 0); }
-  useEffect(() => { if (!detail && !personalDetail && restoreDetailScroll.current) { restoreDetailScroll.current = false; window.scrollTo(0, detailScroll.current); detailTrigger.current?.focus({ preventScroll: true }); } }, [detail, personalDetail]);
+  function openDetail(value: { game?: number; person?: string }) { detailScroll.current = pageScrollTop(); setDetail(value); scrollPageTo(0); }
+  useEffect(() => { if (!detail && !personalDetail && restoreDetailScroll.current) { restoreDetailScroll.current = false; scrollPageTo(detailScroll.current); detailTrigger.current?.focus({ preventScroll: true }); } }, [detail, personalDetail]);
   useEffect(() => { if (personalDetail && state.data && !personalItem) closePersonal(); }, [personalDetail, personalItem, state.data]);
   useRefresh(state.reload); useRefresh(campState.reload);
   useEffect(() => { sessionStorage.setItem(`oyinq-collection-search:${community?.key ?? "global"}`, listQuery); }, [listQuery, community?.key]);

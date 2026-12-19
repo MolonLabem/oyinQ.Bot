@@ -1,3 +1,4 @@
+import { pageScrollTop, scrollPageTo } from "../app/pageScroll";
 import { useLayoutEffect, useRef, useState } from "react";
 
 // Capture the changed card and its neighbours before refreshing server ordering.
@@ -24,7 +25,7 @@ export function useListAnchor(result: unknown) {
     const cards = [...list.current.querySelectorAll<HTMLElement>("[data-box-game]")];
     for (const candidate of saved.candidates) {
       const card = cards.find(card => card.dataset.boxGame === candidate.id);
-      if (card) { window.scrollTo(0, Math.max(0, window.scrollY + card.getBoundingClientRect().top - candidate.top)); break; }
+      if (card) { scrollPageTo(Math.max(0, pageScrollTop() + card.getBoundingClientRect().top - candidate.top)); break; }
     }
     if (!cards.some(card => card.dataset.boxGame === saved.id)) setNotice("Решение сохранено. Игра больше не входит в текущую страницу списка.");
   }, [result]);

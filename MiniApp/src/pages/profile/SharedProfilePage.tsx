@@ -21,7 +21,7 @@ export function SharedProfilePage({ id, back }: { id: string; back: () => void }
   const matches = profile.data?.items.filter(item => matchesWishTitle(item.snapshot, term)) ?? [];
   useBackButton(true, back);
   const missing = profile.failure instanceof ApiError && profile.failure.status === 404;
-  return <div className="app-shell"><div className="content"><Page title={profile.data?.displayName ?? "Профиль игрока"}>
+  return <div className="app-shell"><div className="content" data-page-scroll><Page title={profile.data?.displayName ?? "Профиль игрока"}>
     <BackButton onClick={back} />
     {profile.loading ? <Loading /> : missing ? <Empty>Профиль недоступен. Возможно, владелец закрыл его или удалил.</Empty>
       : profile.error ? <ErrorState message={profile.error} retry={profile.reload} /> : profile.data && <>

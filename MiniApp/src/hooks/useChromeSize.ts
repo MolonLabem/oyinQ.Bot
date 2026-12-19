@@ -1,7 +1,7 @@
 import { useCallback } from "react";
+import { discardMinimizedHeight } from "../app/visibleViewport";
 
-// A translated label can add lines to either bar. Reserve its actual size for
-// scroll targets and for actions anchored above the bottom navigation.
+// Menus, toasts and the Telegram viewport guard need the actual wrapped sizes.
 export function useChromeSize<T extends HTMLElement>(property: "--context-height" | "--nav-height") {
   return useCallback((node: T | null) => {
     if (!node) return;
@@ -9,7 +9,7 @@ export function useChromeSize<T extends HTMLElement>(property: "--context-height
     const measure = () => {
       const height = node.getBoundingClientRect().height;
       style.setProperty(property, `${height}px`);
-      if (property === "--context-height") node.toggleAttribute("data-tall-context", height > window.innerHeight / 4);
+      discardMinimizedHeight();
     };
     const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
     measure();

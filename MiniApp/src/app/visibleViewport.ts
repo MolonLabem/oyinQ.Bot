@@ -1,4 +1,18 @@
 import { telegram } from "../telegram/webApp";
+import { pageScroller } from "./pageScroll";
+
+// The host can send a minimized size before the bars mount, or after activation
+// on clients that don't report expansion. Recheck when their measurements arrive.
+export function discardMinimizedHeight() {
+  const root = document.documentElement;
+  const height = parseFloat(root.style.getPropertyValue("--stable-sheet-height"));
+  if (!height) return;
+  const style = getComputedStyle(root);
+  const pixels = (key: string) => parseFloat(style.getPropertyValue(key)) || 0;
+  if (height < pixels("--context-height") + pixels("--nav-height") + pixels("--touch-target")) {
+    root.style.removeProperty("--stable-sheet-height");
+  }
+}
 
 const textEntry = 'textarea, [contenteditable="true"], input:not([type]), input:is([type="text"], [type="search"], [type="email"], [type="number"], [type="password"], [type="tel"], [type="url"])';
 
@@ -15,7 +29,10 @@ export function observeVisibleViewport() {
     const active = document.activeElement;
     const editing = active instanceof HTMLElement && active.matches(textEntry);
     // Remove the size change caused by pinch alone before looking for an overlapping keyboard.
-    const keyboardOpen = editing && layoutHeight - viewport.height * viewport.scale >= Math.min(120, layoutHeight / 5);
+    // Blur can precede pointerup. Keep the dialog layout until the keyboard
+    // actually recedes so the action under the pointer doesn't move.
+    const keyboardOpen = (editing || root.hasAttribute("data-keyboard-open"))
+      && layoutHeight - viewport.height * viewport.scale >= Math.min(120, layoutHeight / 5);
     const useVisibleViewport = viewport.scale === 1 || keyboardOpen;
     const height = useVisibleViewport ? viewport.height : layoutHeight;
     const top = useVisibleViewport ? Math.max(0, viewport.offsetTop) : 0;
@@ -32,9 +49,10 @@ export function observeVisibleViewport() {
 
     if (revealFocus && editing && useVisibleViewport) {
       const bounds = active.getBoundingClientRect();
-      const padding = getComputedStyle(root);
-      const visibleTop = Math.max(top, parseFloat(padding.scrollPaddingBlockStart) || 0);
-      const visibleBottom = Math.min(top + height, layoutHeight - (parseFloat(padding.scrollPaddingBlockEnd) || 0));
+      const scroller = active.closest("dialog, .game-picker.search-mode") ?? pageScroller();
+      const area = scroller?.getBoundingClientRect();
+      const visibleTop = Math.max(top, area?.top ?? 0);
+      const visibleBottom = Math.min(top + height, area?.bottom ?? layoutHeight);
       if (bounds.top < visibleTop || bounds.bottom > visibleBottom) {
         active.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
       }
@@ -54,10 +72,11 @@ export function observeVisibleViewport() {
     // A restored WebView can still expose Telegram's last minimized height.
     if (height !== undefined && Number.isFinite(height) && height > 0) {
       root.style.setProperty("--stable-sheet-height", `${height}px`);
+      discardMinimizedHeight();
     } else {
       root.style.removeProperty("--stable-sheet-height");
     }
-    schedule();
+    resizeOrFocus();
   }
 
   telegram.onStableViewportChanged(setStableSheetHeight);
